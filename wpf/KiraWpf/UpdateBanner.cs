@@ -13,7 +13,7 @@ namespace KiraWpf;
 /// </summary>
 public partial class MainWindow
 {
-    private readonly DispatcherTimer _updTimer = new() { Interval = TimeSpan.FromMinutes(10) };
+    private readonly DispatcherTimer _updTimer = new() { Interval = TimeSpan.FromMinutes(1) };  // 2026-11-29: era 10 min (achava a versão e o aviso demorava)
     private string _updShown = "";
     private Border? _updCard;
 

@@ -155,7 +155,23 @@ public static partial class Views
         {
             updText.Text = "Procurando…";
             var u = (await Api.Get("/api/update/status?check=true")).At("data");
-            updText.Text = u.At("disponivel").Bool() ? $"Tem a versão {u.At("nova").Str()}! O aviso aparece no canto em instantes." : u.At("erro").Str() is { Length: > 0 } ? "Sem internet agora; tento mais tarde." : "Você já está na versão mais nova.";
+            if (!u.At("disponivel").Bool()) { updText.Text = u.At("erro").Str() is { Length: > 0 } ? "Sem internet agora; tento mais tarde." : "Você já está na versão mais nova."; return; }
+            // 2026-11-29: atualiza daqui mesmo (antes só avisava "o aviso aparece no canto" e o aviso demorava até 10 min)
+            updText.Text = $"Tem a versão {u.At("nova").Str()}!";
+            var go = Pill("Atualizar agora", "#38BDF8", true, async () =>
+            {
+                updText.Text = "Baixando a atualização… a Kira vai fechar e abrir sozinha.";
+                await Api.Send("/api/update/apply", new { });
+                for (var i = 0; i < 600; i++)
+                {
+                    await Task.Delay(1500);
+                    var s = (await Api.Get("/api/update/status")).At("data");
+                    if (s.At("erro").Str() is { Length: > 0 } err) { updText.Text = "Não deu para atualizar: " + err; return; }
+                    if (s.At("progresso").Str() is { Length: > 0 } p) updText.Text = p;
+                }
+            });
+            go.Margin = new Thickness(0, 8, 0, 0);
+            h.Children.Add(go);
         }), Pill("Refazer configuração inicial", "#38BDF8", false, () => { if (Application.Current.MainWindow is MainWindow mw) _ = Onboarding.Reopen(mw.Root); }));
         h.Add(verText, Label("Chave do Gemini, nome, personalidade, voz e rosto ficam na configuração inicial."), instBtns, updText);
         return Staggered(Columns(2, rec, voz, brief, at, inst));
