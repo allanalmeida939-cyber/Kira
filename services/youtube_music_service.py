@@ -248,6 +248,9 @@ class YouTubeMusicService:
         if not sanitized:
             raise MusicServiceError("Consulta de música vazia.")
         print(f"[KIRA MUSIC] youtube_search_started query={sanitized!r}", flush=True)
+        if not str(os.getenv(self._api_key_env, "") or "").strip():
+            # 2026-11-29 (instalador): sem chave do YouTube a aba Música não funcionava; agora busca pelo yt-dlp
+            return self._search_ytdlp(sanitized, max_results)
         data = self._http_get_json(
             "search",
             {
@@ -267,6 +270,45 @@ class YouTubeMusicService:
             f"[KIRA MUSIC] youtube_search_success query={sanitized!r} results={len(out)}",
             flush=True,
         )
+        return out
+
+    def _search_ytdlp(self, query: str, max_results: int = 10) -> list[dict[str, Any]]:
+        """Busca sem chave da API: o próprio yt-dlp procura no YouTube (mesmo formato de resultado)."""
+        try:
+            import yt_dlp
+        except Exception as exc:  # noqa: BLE001
+            raise MusicServiceError("Busca de músicas indisponível (yt-dlp não encontrado).") from exc
+        n = max(1, min(int(max_results or 10), 25))
+        opts = {"quiet": True, "no_warnings": True, "extract_flat": "in_playlist", "skip_download": True}
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(f"ytsearch{n}:{query}", download=False) or {}
+        except Exception as exc:  # noqa: BLE001
+            raise MusicServiceError(f"Falha ao buscar no YouTube: {type(exc).__name__}") from exc
+        out: list[dict[str, Any]] = []
+        for e in info.get("entries") or []:
+            vid = str((e or {}).get("id") or "").strip()
+            if not vid or len(vid) != 11:
+                continue
+            secs = int(float(e.get("duration") or 0))
+            if e.get("live_status") == "is_live":
+                continue
+            thumbs = e.get("thumbnails") or []
+            thumb = f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg" if not thumbs else str((thumbs[len(thumbs) // 2] or {}).get("url") or "")
+            out.append({
+                "videoId": vid,
+                "title": str(e.get("title") or "").strip(),
+                "channel": str(e.get("channel") or e.get("uploader") or "").strip(),
+                "thumbnail": thumb,
+                "publishedAt": "",
+                "watchUrl": self.build_watch_url(vid),
+                "duration": f"{secs // 3600:02d}:{secs % 3600 // 60:02d}:{secs % 60:02d}",
+                "durationSeconds": secs,
+                "embeddable": True,
+                "isReproducible": True,
+                "oembedEmbeddable": True,
+            })
+        print(f"[KIRA MUSIC] youtube_search_success_ytdlp query={query!r} results={len(out)}", flush=True)
         return out
 
     def latest_from_channel(self, channel: str) -> list[dict[str, Any]]:

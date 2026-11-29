@@ -50,6 +50,8 @@ public static partial class Views
                     if (doc.RootElement.TryGetProperty("appearance", out var a))
                     {
                         _ = Api.Send("/api/wpf/appearance", new { patch = JsonSerializer.Deserialize<Dictionary<string, object>>(a.GetRawText()) });
+                        if (Application.Current.MainWindow is MainWindow mwLook && (a.TryGetProperty("orb", out JsonElement _) || a.TryGetProperty("bg", out JsonElement _) || a.TryGetProperty("ui", out JsonElement _)))
+                            _ = mwLook.ApplyLookAsync(a.GetRawText(), a.TryGetProperty("bg", out JsonElement _));
                         if (a.TryGetProperty("accent", out var acc) && acc.ValueKind == JsonValueKind.String && Application.Current.MainWindow is MainWindow mw)
                         {
                             MainWindow.SaveCustomAccent("");  // escolheu uma das cores prontas

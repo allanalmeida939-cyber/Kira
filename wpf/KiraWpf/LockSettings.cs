@@ -108,19 +108,30 @@ public static partial class Views
         var newPw = Pw();
         var faceMsg = Note("");
         var faceState = Note("");
+        // 2026-11-29: sem senha ainda = só "Nova senha" + "Criar senha" (antes pedia "senha atual" e confundia quem nunca criou)
+        var pwState = Note("");
+        var oldBox = Labeled("Senha atual", oldPw);
+        var hasPw = false;
         async void RefreshFace()
         {
             var st = await Api.Get("/api/lock/state");
             faceState.Text = st is not null && st.At("has_face").Bool() ? "✓ Rosto cadastrado" : "Nenhum rosto cadastrado";
+            hasPw = st is not null && st.At("has_password").Bool();
+            oldBox.Visibility = hasPw ? Visibility.Visible : Visibility.Collapsed;
+            pwState.Text = hasPw ? "✓ Já existe uma senha. Para trocar, digite a atual e a nova. Esqueceu? Use \"Esqueci a senha\"." : "Nenhuma senha criada ainda. Digite uma nova senha e clique em Criar senha.";
         }
         RefreshFace();
-        col.Children.Add(new WrapPanel { Children = { Labeled("Senha atual", oldPw), Labeled("Nova senha (só letras, mín. 4)", newPw) } });
+        col.Children.Add(pwState);
+        col.Children.Add(new WrapPanel { Children = { oldBox, Labeled("Nova senha (só letras, mín. 4)", newPw) } });
         var pwRow = new WrapPanel { Margin = new Thickness(0, 2, 0, 0) };
-        pwRow.Children.Add(Pill("Salvar senha", "#A855F7", true, async () =>
+        pwRow.Children.Add(Pill("Salvar / criar senha", "#A855F7", true, async () =>
         {
-            var r = await Api.Send("/api/lock/password", new { old = oldPw.Password, @new = newPw.Password });
-            faceMsg.Text = r.At("ok").Bool() ? "Senha salva." : r.At("error").Str("Não consegui salvar.");
+            if (newPw.Password.Length == 0) { faceMsg.Text = "Digite a nova senha."; newPw.Focus(); return; }
+            faceMsg.Text = "Salvando…";
+            var r = await Api.Send("/api/lock/password", new { old = hasPw ? oldPw.Password : "", @new = newPw.Password });
+            faceMsg.Text = r is null ? "A Kira não respondeu. Tente de novo." : r.At("ok").Bool() ? (hasPw ? "Senha trocada." : "Senha criada! Use ela para destravar a Kira.") : r.At("error").Str("Não consegui salvar.");
             oldPw.Clear(); newPw.Clear();
+            RefreshFace();
         }));
         pwRow.Children.Add(Pill("Esqueci a senha: redefinir", "#F59E0B", false, async () =>
         {
@@ -129,6 +140,7 @@ public static partial class Views
             var r = await Api.Send("/api/lock/password_reset", new { @new = newPw.Password });
             faceMsg.Text = r.At("ok").Bool() ? "Senha redefinida." : r.At("error").Str("Não consegui redefinir.");
             newPw.Clear();
+            RefreshFace();
         }));
         col.Children.Add(pwRow);
         col.Children.Add(faceState);

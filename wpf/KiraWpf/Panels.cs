@@ -189,21 +189,38 @@ public static partial class Views
     /// <summary>Cartões em colunas (as linhas crescem conforme o maior cartão).</summary>
     static StackPanel Columns(int n, params UIElement[] cards)
     {
+        // 2026-11-29: em tela menor (1366x768) 3 colunas espremiam os cartões e cortavam o texto: cada coluna precisa de
+        // pelo menos ~300 px; com menos espaço, menos colunas (relayout quando a janela muda de tamanho)
         var stack = new StackPanel();
-        for (var i = 0; i < cards.Length; i += n)
+        var current = -1;
+        void Layout(int cols)
         {
-            var row = new System.Windows.Controls.Grid { Margin = new Thickness(0, 0, 0, 14) };
-            for (var c = 0; c < n; c++)
-                row.ColumnDefinitions.Add(new ColumnDefinition());
-            for (var c = 0; c < n && i + c < cards.Length; c++)
+            if (cols == current) return;
+            current = cols;
+            foreach (var g in stack.Children.OfType<System.Windows.Controls.Grid>()) g.Children.Clear();
+            stack.Children.Clear();
+            for (var i = 0; i < cards.Length; i += cols)
             {
-                var el = (FrameworkElement)cards[i + c];
-                el.Margin = new Thickness(c == 0 ? 0 : 7, 0, c == n - 1 ? 0 : 7, 0);
-                System.Windows.Controls.Grid.SetColumn(el, c);
-                row.Children.Add(el);
+                var row = new System.Windows.Controls.Grid { Margin = new Thickness(0, 0, 0, 14) };
+                for (var c = 0; c < cols; c++)
+                    row.ColumnDefinitions.Add(new ColumnDefinition());
+                for (var c = 0; c < cols && i + c < cards.Length; c++)
+                {
+                    var el = (FrameworkElement)cards[i + c];
+                    el.Margin = new Thickness(c == 0 ? 0 : 7, 0, c == cols - 1 ? 0 : 7, 0);
+                    System.Windows.Controls.Grid.SetColumn(el, c);
+                    row.Children.Add(el);
+                }
+                stack.Children.Add(row);
             }
-            stack.Children.Add(row);
         }
+        Layout(n);
+        stack.SizeChanged += (_, e) =>
+        {
+            if (e.NewSize.Width < 10) return;
+            var fit = Math.Max(1, Math.Min(n, (int)(e.NewSize.Width / 300)));
+            if (fit != current) stack.Dispatcher.BeginInvoke(() => Layout(fit));
+        };
         return stack;
     }
 

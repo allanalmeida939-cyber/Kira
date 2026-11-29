@@ -160,7 +160,16 @@ public partial class MainWindow : Window
                 {
                     _orbReady = true;
                     // 2026-11-26: a cor escolhida em Aparência vale aqui também (orbe e céu)
-                    try { var cur = await Api.Get("/api/wpf/appearance"); var acc = LoadCustomAccent() is { Length: 7 } custom ? custom : cur.At("prefs", "accent").Str("roxo"); await Orb.CoreWebView2.ExecuteScriptAsync($"window.kiraSetAccent && kiraSetAccent({JsonSerializer.Serialize(acc)})"); } catch (Exception) { }
+                    try
+                    {
+                        var cur = await Api.Get("/api/wpf/appearance");
+                        var acc = LoadCustomAccent() is { Length: 7 } custom ? custom : cur.At("prefs", "accent").Str("roxo");
+                        await Orb.CoreWebView2.ExecuteScriptAsync($"window.kiraSetAccent && kiraSetAccent({JsonSerializer.Serialize(acc)})");
+                        // 2026-11-29: estilo do orbe e fundo escolhidos em Aparência (antes era sempre plasma + galáxia)
+                        if (cur.At("prefs") is JsonElement prefs && prefs.ValueKind == JsonValueKind.Object)
+                            await Orb.CoreWebView2.ExecuteScriptAsync($"window.kiraSetLook && kiraSetLook({JsonSerializer.Serialize(new { orb = ((JsonElement?)prefs).At("orb").Str("nuvem"), bg = ((JsonElement?)prefs).At("bg").Str("galaxy"), ui = ((JsonElement?)prefs).At("ui").Str("padrao") })})");
+                    }
+                    catch (Exception) { }
                     await PaintSkyAsync();
                 }
             };
@@ -170,6 +179,18 @@ public partial class MainWindow : Window
         {
             ShowOrbError("O orb não abriu: " + ex.Message);
         }
+    }
+
+    /// <summary>2026-11-29: escolha feita em Aparência vale na hora no orbe e no fundo desta janela.</summary>
+    public async Task ApplyLookAsync(string patchJson, bool repaintSky)
+    {
+        if (!_orbReady || Orb.CoreWebView2 is null) return;
+        try
+        {
+            await Orb.CoreWebView2.ExecuteScriptAsync($"window.kiraSetLook && kiraSetLook({patchJson})");
+            if (repaintSky) await PaintSkyAsync();
+        }
+        catch (Exception) { }
     }
 
     private void ShowOrbError(string text)

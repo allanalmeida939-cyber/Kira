@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -243,6 +243,57 @@ public static partial class Views
 
         TextBlock Section(string t) { var x = T(t, 16, "#FFFFFF", FontWeights.Bold); x.Margin = new Thickness(0, 10, 0, 12); return x; }
 
+        // 2026-11-29 (instalador): sem chave do YouTube a música já funciona; o cartão explica como pôr a chave (opcional)
+        async Task<Border?> YtKeyCard()
+        {
+            var hideFile = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KiraWpf", "yt-key-card-hidden");
+            if (System.IO.File.Exists(hideFile)) return null;
+            var st = await Api.Get("/api/keys/status");
+            var yt = st.At("data", "keys").Items().Select(k => (JsonElement?)k).FirstOrDefault(k => k.At("name").Str() == "YOUTUBE_API_KEY");
+            if (yt is null || yt.At("set").Bool()) return null;
+            var col = new StackPanel();
+            col.Children.Add(T("🔑  Chave do YouTube (opcional)", 14, "#FFFFFF", FontWeights.Bold));
+            var info = T("A música já funciona sem ela. Com a chave, as buscas ficam mais rápidas e vêm sugestões melhores.", 12.5, "#C9BEEA");
+            info.TextWrapping = TextWrapping.Wrap;
+            info.Margin = new Thickness(0, 4, 0, 8);
+            col.Children.Add(info);
+            string[] steps =
+            {
+                "1. Clique em \"Abrir o Google Cloud\" e entre com sua conta Google.",
+                "2. Crie um projeto (qualquer nome) se pedir.",
+                "3. Em \"Biblioteca\", procure YouTube Data API v3 e clique em Ativar.",
+                "4. Em \"Credenciais\", clique em Criar credenciais > Chave de API.",
+                "5. Copie a chave (começa com AIza) e cole aqui embaixo.",
+            };
+            foreach (var s in steps) { var t = T(s, 12, "#A99BD6"); t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(0, 1, 0, 1); col.Children.Add(t); }
+            var box = new TextBox { Margin = new Thickness(0, 10, 0, 8), Padding = new Thickness(10, 7, 10, 7), Background = BA("#000000", 0x55), Foreground = Brushes.White, BorderBrush = BA("#A855F7", 0x88), CaretBrush = Brushes.White, FontSize = 13 };
+            col.Children.Add(box);
+            var status = T("", 12, "#FBBF24");
+            status.TextWrapping = TextWrapping.Wrap;
+            var card = new Border { Child = col, Padding = new Thickness(16, 14, 16, 14), Margin = new Thickness(0, 4, 0, 6), CornerRadius = new CornerRadius(14), Background = BA("#A855F7", 0x1C), BorderBrush = BA("#A855F7", 0x66), BorderThickness = new Thickness(1) };
+            var row = new WrapPanel();
+            row.Children.Add(K.Pill("Abrir o Google Cloud", "#A855F7", false, () =>
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://console.cloud.google.com/apis/library/youtube.googleapis.com") { UseShellExecute = true }); } catch (Exception) { }
+            }));
+            row.Children.Add(K.Pill("Salvar chave", "#A855F7", true, async () =>
+            {
+                var key = box.Text.Trim();
+                if (key.Length < 20) { status.Text = "Cole a chave inteira (começa com AIza)."; return; }
+                var r = await Api.Send("/api/keys/save", new { keys = new Dictionary<string, string> { ["YOUTUBE_API_KEY"] = key } });
+                if (r.At("success").Bool()) { status.Foreground = BA("#4ADE80", 0xFF); status.Text = "Chave salva! Já está valendo."; await Task.Delay(1500); main.Children.Remove(card); }
+                else status.Text = "Não aceitei essa chave. Confira se copiou certo.";
+            }).Also2(p => p.Margin = new Thickness(8, 0, 0, 0)));
+            row.Children.Add(K.Pill("Agora não", "#A855F7", false, () =>
+            {
+                try { System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(hideFile)!); System.IO.File.WriteAllText(hideFile, "1"); } catch (Exception) { }
+                main.Children.Remove(card);
+            }).Also2(p => p.Margin = new Thickness(8, 0, 0, 0)));
+            col.Children.Add(row);
+            col.Children.Add(status);
+            return card;
+        }
+
         async Task LoadLists()
         {
             playlists = (await Api.Get("/api/music/playlists")).At("data", "playlists").Items().ToList();
@@ -304,6 +355,7 @@ public static partial class Views
         {
             main.Children.Clear();
             main.Children.Add(search);
+            if (await YtKeyCard() is Border keyCard) main.Children.Add(keyCard);
             main.Children.Add(Section("Sugestões do seu YouTube"));
             var g = Grid0();
             main.Children.Add(g);

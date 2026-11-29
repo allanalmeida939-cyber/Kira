@@ -41,7 +41,11 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;heigh
 
 /* 2026-11-26: Aparência organizada — ícone colorido ao lado do título, descrição embaixo, cartões com a cor de cada um */
 .kira-settings-grid-look{display:grid!important;grid-template-columns:1fr!important;gap:16px!important;align-items:start;max-width:860px}
-.kira-settings-card [data-appearance-group]{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(118px,1fr))!important;gap:10px!important}
+/* 2026-11-29: cartões com "span 3" criavam 3 colunas e espremiam Interface/Orbe/Fundo; e as opções ficavam presas numa coluna de 118 px */
+.kira-settings-grid-look>*{grid-column:1/-1!important;min-width:0}
+.kira-settings-card [data-appearance-group]{display:block!important}
+.kira-settings-card .appearance-options{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(112px,1fr))!important;gap:10px!important;width:100%}
+.kira-settings-card .appearance-options>*{min-width:0}
 .kira-color-row{display:flex;align-items:center;gap:14px;padding:10px;border-radius:12px;background:rgba(255,255,255,.04)}
 .kira-color-row input[type=color]{width:52px;height:52px;border:2px solid rgba(255,255,255,.25);border-radius:14px;padding:0;background:none;cursor:pointer}
 .kira-color-row input[type=color]::-webkit-color-swatch-wrapper{padding:0}.kira-color-row input[type=color]::-webkit-color-swatch{border:none;border-radius:12px}

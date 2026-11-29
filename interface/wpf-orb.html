@@ -71,7 +71,65 @@ window.kiraSetAccent = (name) => {
   document.getElementById('listen').style.background = `radial-gradient(circle,transparent 55%,${a[2]}33 66%,transparent 76%)`;
   return true;
 };
-window.kiraSky = (w, h) => { const c = document.createElement('canvas'); paintSky(c, w, h); return c.toDataURL('image/jpeg', 0.92); };
+// 2026-11-29: a WPF mostrava sempre o orbe de plasma e o céu de galáxia; agora segue a escolha da aba Aparência na hora
+const look = { orb: 'plasma', bg: 'galaxy', ui: 'padrao' };
+let alt = null, altRenderer = null, altName = '', altFrame = 0;
+const toRgb = (hex) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+const accentArrays = () => { const a = window.kiraOrbAccent || { main: '#a855f7', soft: '#f0abfc', listen: '#72ddf7' }; return { main: toRgb(a.main), soft: toRgb(a.soft), listen: toRgb(a.listen) }; };
+function drawAlt(now) {
+  altFrame = 0;
+  if (!altRenderer || !alt) return;
+  const box = wrap.getBoundingClientRect();
+  if (alt.width !== Math.round(box.width) || alt.height !== Math.round(box.height)) { alt.width = Math.max(1, Math.round(box.width)); alt.height = Math.max(1, Math.round(box.height)); }
+  const st = current.state === 'user_speaking' ? 'listening' : current.state;
+  try { altRenderer.draw(alt.getContext('2d'), { t: now / 1000, w: alt.width, h: alt.height, state: st, level: current.voice, accent: accentArrays() }); } catch (_) {}
+  altFrame = requestAnimationFrame(drawAlt);
+}
+async function setOrb(name) {
+  let factory = null;
+  if (look.ui !== 'plasma' && name && name !== 'plasma' && name !== 'galaxy' && name !== 'globo') {
+    try {
+      const mod = await import('./assets/js/ui/appearance/orbRenderers.js');
+      if (name === 'thinking') { const t = await import('./assets/js/ui/appearance/thinkingOrbs.js'); factory = t.createThinkingRenderer; }
+      else factory = mod.ORB_RENDERERS[name] || null;
+    } catch (_) { factory = null; }
+  }
+  if (!factory) { // plasma (e galáxia/globo 3D, que só existem na janela web): o desenho de plasma de sempre
+    if (altFrame) cancelAnimationFrame(altFrame);
+    altFrame = 0; altRenderer = null; altName = '';
+    if (alt) alt.style.display = 'none';
+    for (const c of wrap.children) if (c !== alt) c.style.display = '';
+    return;
+  }
+  if (name === altName && altRenderer) return;
+  if (!alt) { alt = document.createElement('canvas'); alt.style.cssText = 'position:absolute;inset:0;width:100%;height:100%'; wrap.appendChild(alt); }
+  for (const c of wrap.children) if (c !== alt) c.style.display = 'none';
+  alt.style.display = '';
+  altRenderer = factory(); altName = name;
+  wrap.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 350, easing: 'ease-out' });
+  if (!altFrame) altFrame = requestAnimationFrame(drawAlt);
+}
+window.kiraSetLook = (patch) => {
+  Object.assign(look, patch || {});
+  if (patch && patch.accent) window.kiraSetAccent(patch.accent);
+  setOrb(look.orb);
+  return true;
+};
+window.kiraSky = (w, h) => {
+  const c = document.createElement('canvas');
+  if (look.bg === 'black' || look.bg === 'grid') {
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    g.fillStyle = '#05030b'; g.fillRect(0, 0, w, h);
+    if (look.bg === 'grid') {
+      const a = window.kiraOrbAccent?.main || '#a855f7';
+      g.strokeStyle = a + '2e'; g.lineWidth = 1;
+      for (let x = 0.5; x < w; x += 48) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+      for (let y = 0.5; y < h; y += 48) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+    }
+  } else paintSky(c, w, h);
+  return c.toDataURL('image/jpeg', 0.92);
+};
 window.chrome?.webview?.postMessage('pronto');
 </script>
 </body>

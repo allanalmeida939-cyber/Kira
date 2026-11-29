@@ -260,9 +260,11 @@ public static class Onboarding
                 busy = true;
                 status.Text = "Preparando o meu cérebro com as suas chaves… (uns 30 segundos)";
                 var r = await Api.Send("/api/onboarding/finish", new { });
-                if (!r.At("success").Bool()) { status.Text = r.At("error").Str("Algo deu errado. Tente de novo."); busy = false; return; }
-                for (var i = 0; i < 60; i++)  // espera o agente novo ficar pronto
+                if (r is not null && !r.At("success").Bool()) { status.Text = r.At("error").Str("Algo deu errado. Tente de novo."); busy = false; return; }
+                await Task.Delay(6000);  // o agente velho ainda conta como pronto nos primeiros segundos do reinício
+                for (var i = 0; i < 80; i++)  // espera o agente novo ficar pronto
                 {
+                    status.Text = "Preparando o meu cérebro com as suas chaves… " + (i * 3 / 2 + 6) + " s";
                     var b = await Api.Get("/api/boot/state");
                     if (b.At("state", "agent_worker_ready").Bool()) break;
                     await Task.Delay(1500);

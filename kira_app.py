@@ -15348,10 +15348,14 @@ def build_app():
         if not kira_keys.status()["ready"]:
             return {"success": False, "data": None, "error": "Falta pelo menos uma chave do Gemini."}
         await asyncio.to_thread(_onboarding_save_profile, {"onboarding_done": True})
-        try:
-            await asyncio.to_thread(_restart_agent_for_transport_switch, timeout_seconds=40.0)
-        except Exception as exc:  # noqa: BLE001
-            logger.info("ONBOARDING_AGENT_RESTART_FAILED reason=%s", type(exc).__name__)
+        # 2026-11-29: reinicia em segundo plano (a WPF desiste do pedido em 10 s e mostrava "Algo deu errado")
+        def _restart() -> None:
+            try:
+                _restart_agent_for_transport_switch(timeout_seconds=40.0)
+            except Exception as exc:  # noqa: BLE001
+                logger.info("ONBOARDING_AGENT_RESTART_FAILED reason=%s", type(exc).__name__)
+
+        asyncio.get_running_loop().run_in_executor(None, _restart)
         logger.info("ONBOARDING_DONE")
         return {"success": True, "data": {"restarted": True}, "error": None}
 

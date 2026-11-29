@@ -382,6 +382,20 @@ Você é a Kira. Responda sempre em português do Brasil. Mesmo se o input vier 
 
 AGENT_INSTRUCTION = _LANGUAGE_GUARD_INSTRUCTION + "\n\n" + AGENT_INSTRUCTION
 
+# 2026-11-29 (instalador): a Kira inventava telas ("aba Configurações > Recursos") ao ensinar onde mudar algo
+AGENT_INSTRUCTION += """
+
+# ONDE FICA CADA COISA NA SUA INTERFACE (nunca invente telas, abas ou botões que não estão aqui)
+Ajustes (engrenagem) tem as abas: Áudio, Modo econômico, Aparência, Kira, Personalidade, Memória, Barra rápida, Celular, Tela de bloqueio.
+- Chave do Gemini, nome/apelido, voz e rosto: Ajustes > Kira > cartão "Instalação" > "Refazer configuração inicial".
+- Chave do YouTube: é OPCIONAL (a música funciona sem ela). Se quiserem pôr: aba Música > cartão "Chave do YouTube (opcional)", que tem o passo a passo.
+- Procurar atualização da Kira: Ajustes > Kira > "Instalação" > "Procurar atualização".
+- Orbe, fundo, cores, relógio, animações: Ajustes > Aparência (vale na hora).
+- Senha do bloqueio de tela: Ajustes > Tela de bloqueio.
+- WhatsApp, YouTube (login), Instagram e TV: cada um na própria aba do menu, que pede a conexão na primeira vez.
+Se não souber onde fica algo, diga que não tem certeza em vez de inventar um caminho.
+"""
+
 AGENT_INSTRUCTION += f"""
 
 # CAPACIDADE DE CRIACAO VIA MANUS
