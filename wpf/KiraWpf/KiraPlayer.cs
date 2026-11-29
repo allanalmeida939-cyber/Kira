@@ -27,10 +27,10 @@ public static class KiraPlayer
     public static bool Playing { get; private set; }
     public static string Source { get; private set; } = "";
     public static string Error { get; private set; } = "";
-    // 2026-11-29: volume guardado entre aberturas; começa em 40 (70 linear era quase o máximo e o YouTube ficava alto demais)
+    // 2026-11-29: volume guardado entre aberturas; começa em 55 = 30% do som (70 linear era quase o máximo e o YouTube ficava alto demais)
     public static int Volume { get; private set; } = LoadVolume();
     static readonly string VolFile = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KiraWpf", "player-volume.txt");
-    static int LoadVolume() { try { return Math.Clamp(int.Parse(System.IO.File.ReadAllText(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KiraWpf", "player-volume.txt")).Trim()), 0, 100); } catch (Exception) { return 40; } }
+    static int LoadVolume() { try { return Math.Clamp(int.Parse(System.IO.File.ReadAllText(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KiraWpf", "player-volume.txt")).Trim()), 0, 100); } catch (Exception) { return 55; } }
     /// <summary>Volume que vai para o player: curva (o ouvido percebe o volume assim); 50 no controle = 25% do som.</summary>
     static int Effective => (int)Math.Round(Volume * Volume / 100.0);
     static Grid? _volSlider;
@@ -314,7 +314,11 @@ public static class KiraPlayer
             if (ad) {
               document.querySelectorAll('[class*="skip"] button, button[class*="skip"], .ytp-skip-ad-button, .ytp-ad-skip-button-modern').forEach((b) => { try { b.click(); } catch (e) {} });
               if (x) { x.muted = true; if (isFinite(x.duration) && x.duration > 0) x.currentTime = Math.max(0, x.duration - 0.1); try { x.playbackRate = 16; } catch (e) {} }
-            } else if (x && x.muted && x.playbackRate > 1) { x.muted = false; x.playbackRate = 1; }
+            } else if (x) {
+              // 2026-11-29: anúncio pulado pelo botão deixava o vídeo MUDO (e os botões do YouTube estão escondidos): desmuta sempre
+              if (x.playbackRate > 1) x.playbackRate = 1;
+              if (x.muted && volume !== 0) { x.muted = false; try { const p = document.getElementById('movie_player'); p && p.unMute && p.unMute(); } catch (e) {} }
+            }
             if (x && volume != null) x.volume = Math.max(0, Math.min(1, volume / 100));
             if (x && x.paused && !ad && x.currentTime < 1 && Date.now() - started < 15000) x.play().catch(() => {});
             if (x && !ad) send({ type: 'state', mode: 'video', pos: x.currentTime || 0, dur: isFinite(x.duration) ? x.duration : 0, playing: !x.paused });

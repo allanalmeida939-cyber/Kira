@@ -146,6 +146,8 @@ public static partial class Views
     /// Alça no canto de baixo à direita: arrastar muda o tamanho do painel (o conteúdo se reorganiza sozinho, porque
     /// os painéis são feitos de colunas e listas que acompanham a largura).
     /// </summary>
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Border, object> _resizableTable = new();
+
     public static void Resizable(Border panel, double minW = 320, double minH = 220, string? key = null)
     {
         if (PanelLayout.Get(key) is { } saved && !double.IsNaN(saved.W))
@@ -155,7 +157,9 @@ public static partial class Views
         }
         panel.Loaded += (_, _) =>
         {
-            if (panel.Child is not DockPanel dock || dock.Children.OfType<Thumb>().Any())
+            // 2026-11-29: os painéis grandes (Ajustes, WhatsApp, Internet, Música) chegam aqui já embrulhados numa Grid:
+            // antes só aceitava DockPanel e as alças nunca entravam. Agora embrulha qualquer conteúdo (uma vez só).
+            if (panel.Child is not UIElement dock || !_resizableTable.TryAdd(panel, new object()))
                 return;
             var grip = new Thumb { Width = 18, Height = 18, Cursor = Cursors.SizeNWSE, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Opacity = 0.75 };
             grip.Template = new ControlTemplate(typeof(Thumb))
@@ -208,6 +212,17 @@ public static partial class Views
     static void ResizeBy(Border panel, double minW, double minH, double dw, double dh, bool fromLeft, bool fromTop)
     {
         var scale = panel.LayoutTransform is ScaleTransform st ? st.ScaleX : 1.0;
+        if (panel.Parent is Canvas)
+        {
+            // painel solto numa Canvas (transcrição): a posição é Canvas.Left/Top, não margem
+            var cw = Math.Max(minW, panel.ActualWidth + dw);
+            var ch = Math.Max(minH, panel.ActualHeight + dh);
+            if (fromLeft) Canvas.SetLeft(panel, (double.IsNaN(Canvas.GetLeft(panel)) ? 0 : Canvas.GetLeft(panel)) - (cw - panel.ActualWidth) * scale);
+            if (fromTop) Canvas.SetTop(panel, Math.Max(0, (double.IsNaN(Canvas.GetTop(panel)) ? 0 : Canvas.GetTop(panel)) - (ch - panel.ActualHeight) * scale));
+            panel.Width = cw;
+            panel.Height = ch;
+            return;
+        }
         if (panel.Parent is FrameworkElement parent && (panel.HorizontalAlignment != HorizontalAlignment.Left || panel.VerticalAlignment != VerticalAlignment.Top))
         {
             // centralizado: passa a ficar preso pelo canto de cima/esquerda (senão cresce para os dois lados)
@@ -231,7 +246,8 @@ public static partial class Views
     static void SaveSize(Border panel, string? key)
     {
         PanelLayout.Size(key, panel.Width, panel.Height);
-        if (panel.HorizontalAlignment == HorizontalAlignment.Left) PanelLayout.Pos(key, panel.Margin.Left, panel.Margin.Top);
+        if (panel.Parent is Canvas) PanelLayout.Pos(key, Canvas.GetLeft(panel), Canvas.GetTop(panel));
+        else if (panel.HorizontalAlignment == HorizontalAlignment.Left) PanelLayout.Pos(key, panel.Margin.Left, panel.Margin.Top);
     }
     /// <summary>Cartões em colunas (as linhas crescem conforme o maior cartão).</summary>
     static StackPanel Columns(int n, params UIElement[] cards)
