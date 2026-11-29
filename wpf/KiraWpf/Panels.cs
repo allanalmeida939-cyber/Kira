@@ -171,21 +171,68 @@ public static partial class Views
                     f.SetValue(Shape.FillProperty, Brushes.Transparent);
                 }),
             };
-            grip.DragDelta += (_, e) =>
-            {
-                panel.Width = Math.Max(minW, panel.ActualWidth + e.HorizontalChange);
-                panel.Height = Math.Max(minH, panel.ActualHeight + e.VerticalChange);
-            };
-            grip.DragCompleted += (_, _) => PanelLayout.Size(key, panel.Width, panel.Height);
+            grip.DragDelta += (_, e) => ResizeBy(panel, minW, minH, e.HorizontalChange, e.VerticalChange, false, false);
+            grip.DragCompleted += (_, _) => SaveSize(panel, key);
             // a alça fica por cima de tudo (último filho de uma grade em volta do conteúdo)
             panel.Child = null;
             var host = new System.Windows.Controls.Grid();
             host.Children.Add(dock);
+            // 2026-11-29: também pelas bordas (esquerda, direita, cima, baixo) e pelos 4 cantos
+            Thumb Edge(HorizontalAlignment h, VerticalAlignment v, Cursor cur, int dx, int dy)
+            {
+                var th = new Thumb
+                {
+                    Cursor = cur, HorizontalAlignment = h, VerticalAlignment = v, Opacity = 0,
+                    Width = h == HorizontalAlignment.Stretch ? double.NaN : 8, Height = v == VerticalAlignment.Stretch ? double.NaN : 8,
+                    Margin = new Thickness(h == HorizontalAlignment.Stretch ? 14 : 0, v == VerticalAlignment.Stretch ? 14 : 0, h == HorizontalAlignment.Stretch ? 14 : 0, v == VerticalAlignment.Stretch ? 14 : 0),
+                };
+                th.Template = new ControlTemplate(typeof(Thumb)) { VisualTree = new FrameworkElementFactory(typeof(Border)).Also(fb => fb.SetValue(Border.BackgroundProperty, Brushes.Transparent)) };
+                th.DragDelta += (_, e) => ResizeBy(panel, minW, minH, dx * e.HorizontalChange, dy * e.VerticalChange, dx < 0, dy < 0);
+                th.DragCompleted += (_, _) => SaveSize(panel, key);
+                return th;
+            }
+            host.Children.Add(Edge(HorizontalAlignment.Left, VerticalAlignment.Stretch, Cursors.SizeWE, -1, 0));
+            host.Children.Add(Edge(HorizontalAlignment.Right, VerticalAlignment.Stretch, Cursors.SizeWE, 1, 0));
+            host.Children.Add(Edge(HorizontalAlignment.Stretch, VerticalAlignment.Top, Cursors.SizeNS, 0, -1));
+            host.Children.Add(Edge(HorizontalAlignment.Stretch, VerticalAlignment.Bottom, Cursors.SizeNS, 0, 1));
+            Thumb Big(Thumb x) { x.Width = 14; x.Height = 14; return x; }
+            host.Children.Add(Big(Edge(HorizontalAlignment.Left, VerticalAlignment.Top, Cursors.SizeNWSE, -1, -1)));
+            host.Children.Add(Big(Edge(HorizontalAlignment.Right, VerticalAlignment.Top, Cursors.SizeNESW, 1, -1)));
+            host.Children.Add(Big(Edge(HorizontalAlignment.Left, VerticalAlignment.Bottom, Cursors.SizeNESW, -1, 1)));
             host.Children.Add(grip);
             panel.Child = host;
         };
     }
 
+    /// <summary>Muda o tamanho; puxando pela esquerda/cima, o painel anda junto para a borda oposta ficar parada.</summary>
+    static void ResizeBy(Border panel, double minW, double minH, double dw, double dh, bool fromLeft, bool fromTop)
+    {
+        var scale = panel.LayoutTransform is ScaleTransform st ? st.ScaleX : 1.0;
+        if (panel.Parent is FrameworkElement parent && (panel.HorizontalAlignment != HorizontalAlignment.Left || panel.VerticalAlignment != VerticalAlignment.Top))
+        {
+            // centralizado: passa a ficar preso pelo canto de cima/esquerda (senão cresce para os dois lados)
+            panel.BeginAnimation(UIElement.OpacityProperty, null);
+            panel.RenderTransform = Transform.Identity;
+            var at = panel.TranslatePoint(new Point(0, 0), parent);
+            panel.HorizontalAlignment = HorizontalAlignment.Left;
+            panel.VerticalAlignment = VerticalAlignment.Top;
+            panel.Margin = new Thickness(at.X, at.Y, 0, 0);
+        }
+        var w = Math.Max(minW, panel.ActualWidth + dw);
+        var h = Math.Max(minH, panel.ActualHeight + dh);
+        var m = panel.Margin;
+        if (fromLeft) m.Left -= (w - panel.ActualWidth) * scale;
+        if (fromTop) m.Top = Math.Max(0, m.Top - (h - panel.ActualHeight) * scale);
+        panel.Width = w;
+        panel.Height = h;
+        panel.Margin = m;
+    }
+
+    static void SaveSize(Border panel, string? key)
+    {
+        PanelLayout.Size(key, panel.Width, panel.Height);
+        if (panel.HorizontalAlignment == HorizontalAlignment.Left) PanelLayout.Pos(key, panel.Margin.Left, panel.Margin.Top);
+    }
     /// <summary>Cartões em colunas (as linhas crescem conforme o maior cartão).</summary>
     static StackPanel Columns(int n, params UIElement[] cards)
     {
@@ -1440,7 +1487,7 @@ public static partial class Views
             Row("Link público", "Pelos dados móveis, sem o app do Tailscale (com senha).", Toggle(false, "#22D3EE")), Field("Nova senha", 34), Pill("Salvar senha", "#22D3EE", true), Pill("Sair de todos os aparelhos", "#F43F5E"));
         ((FrameworkElement)a.Children[3]).Margin = new Thickness(0, 4, 0, 8);
         var link = Card("#A855F7", Ic.Globe, "Seu link", "Abra no celular e entre com a senha.", out var b);
-        var l = new Border { CornerRadius = new CornerRadius(10), Background = BA("#05030C", 0x99), Padding = new Thickness(12, 9, 12, 9), Child = T("https://pc-do-alan.tailnet:8443", 12.5, "#C4B5FD", FontWeights.SemiBold, new FontFamily("Consolas")), Margin = new Thickness(0, 0, 0, 8) };
+        var l = new Border { CornerRadius = new CornerRadius(10), Background = BA("#05030C", 0x99), Padding = new Thickness(12, 9, 12, 9), Child = T("https://meu-pc.tailnet:8443", 12.5, "#C4B5FD", FontWeights.SemiBold, new FontFamily("Consolas")), Margin = new Thickness(0, 0, 0, 8) };
         b.Add(l, Pill("Copiar link", "#A855F7"));
         var perf = Card("#F472B6", Ic.User, "Perfis", "Até 3, cada um com a sua senha. O seu vê tudo; os outros só conversam.", out var c);
         var me = new DockPanel();

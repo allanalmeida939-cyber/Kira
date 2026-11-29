@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -27,7 +27,13 @@ public static class KiraPlayer
     public static bool Playing { get; private set; }
     public static string Source { get; private set; } = "";
     public static string Error { get; private set; } = "";
-    public static int Volume { get; private set; } = 70;
+    // 2026-11-29: volume guardado entre aberturas; começa em 40 (70 linear era quase o máximo e o YouTube ficava alto demais)
+    public static int Volume { get; private set; } = LoadVolume();
+    static readonly string VolFile = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KiraWpf", "player-volume.txt");
+    static int LoadVolume() { try { return Math.Clamp(int.Parse(System.IO.File.ReadAllText(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KiraWpf", "player-volume.txt")).Trim()), 0, 100); } catch (Exception) { return 40; } }
+    /// <summary>Volume que vai para o player: curva (o ouvido percebe o volume assim); 50 no controle = 25% do som.</summary>
+    static int Effective => (int)Math.Round(Volume * Volume / 100.0);
+    static Grid? _volSlider;
     public static bool VideoVisible { get; private set; } = true;
     public static event Action? Changed;
 
@@ -127,7 +133,16 @@ public static class KiraPlayer
     public static void Next() { if (Index + 1 < Queue.Count) Load(Index + 1); }
     public static void Previous() { if (Position > 5 || Index == 0) Seek(0); else if (Index > 0) Load(Index - 1); }
     public static void Seek(double s) => Run($"window.kp && kp.seek({s.ToString(System.Globalization.CultureInfo.InvariantCulture)})");
-    public static void SetVolume(int v) { Volume = Math.Clamp(v, 0, 100); Run($"window.kp && kp.volume({Volume})"); }
+    public static void SetVolume(int v) => SetVolume(v, true);
+    static void SetVolume(int v, bool moveSlider)
+    {
+        Volume = Math.Clamp(v, 0, 100);
+        Run($"window.kp && kp.volume({Effective})");
+        try { System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(VolFile)!); System.IO.File.WriteAllText(VolFile, Volume.ToString()); } catch (Exception) { }
+        if (moveSlider && _volHost is not null) { _volHost.Child = _volSlider = VolumeSlider(); }
+    }
+    static Border? _volHost;
+    static Grid VolumeSlider() => Slider(Volume / 100.0, "#EC4899", "%", v => SetVolume((int)Math.Round(v * 100), false), 150);
 
     public static void Stop()
     {
@@ -206,9 +221,20 @@ public static class KiraPlayer
         track.Children.Add(_fill);
         track.MouseLeftButtonDown += (_, e) => { e.Handled = true; if (Length > 0) Seek(Length * e.GetPosition(track).X / Math.Max(1, track.ActualWidth)); };
 
+        // 2026-11-29: volume da Kira no próprio cartão (o do YouTube, dentro do vídeo, perdia o mouse e seguia o cursor)
+        var spk = new System.Windows.Shapes.Path { Data = Geometry.Parse("M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"), Fill = B("#E9E3FF"), Width = 14, Height = 14, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        var lastVol = Volume > 0 ? Volume : 40;
+        var mute = new Border { Child = spk, Cursor = Cursors.Hand, Background = Brushes.Transparent, ToolTip = "Sem som / com som" };
+        mute.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        mute.MouseLeftButtonUp += (_, e) => { e.Handled = true; if (Volume > 0) { lastVol = Volume; SetVolume(0); } else SetVolume(lastVol); };
+        _volHost = new Border { Child = _volSlider = VolumeSlider() };
+        var volRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(14, 0, 12, 2) };
+        volRow.Children.Add(mute);
+        volRow.Children.Add(_volHost);
         var bar = new StackPanel { Background = Brushes.Transparent };
         bar.Children.Add(row);
         bar.Children.Add(track);
+        bar.Children.Add(volRow);
         var col = new DockPanel();
         DockPanel.SetDock(bar, Dock.Bottom);
         col.Children.Add(bar);
@@ -268,7 +294,7 @@ public static class KiraPlayer
           if (!/(^|\.)youtube\.com$/.test(location.hostname)) return;
           const send = (m) => { try { chrome.webview.postMessage(m); } catch (e) {} };
           const css = 'html,body{background:#000!important;overflow:hidden!important}' +
-            'ytd-app>*:not(#content),#masthead-container,#secondary,#below,#comments,ytd-popup-container,tp-yt-paper-dialog,.ytp-chrome-top,.ytp-pause-overlay,.ytp-endscreen-content{display:none!important}' +
+            '.ytp-chrome-bottom,.ytp-gradient-bottom,.ytp-volume-panel,ytd-app>*:not(#content),#masthead-container,#secondary,#below,#comments,ytd-popup-container,tp-yt-paper-dialog,.ytp-chrome-top,.ytp-pause-overlay,.ytp-endscreen-content{display:none!important}' +
             '#movie_player,#player-container-outer,#player-container-inner,#player-container,#ytd-player,#container.ytd-player{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:none!important;z-index:99999!important;background:#000}' +
             'video.html5-main-video{width:100vw!important;height:100vh!important;left:0!important;top:0!important;object-fit:contain!important}';
           const addCss = () => { if (document.getElementById('kira-css')) return; const st = document.createElement('style'); st.id = 'kira-css'; st.textContent = css; (document.head || document.documentElement).appendChild(st); };
@@ -277,7 +303,7 @@ public static class KiraPlayer
           window.kp = {
             play: () => v()?.play(), pause: () => v()?.pause(), toggle: () => { const x = v(); if (x) x.paused ? x.play() : x.pause(); },
             stop: () => v()?.pause(), seek: (s) => { const x = v(); if (x) x.currentTime = s; },
-            volume: (n) => { volume = n; const x = v(); if (x) x.volume = Math.max(0, Math.min(1, n / 100)); },
+            volume: (n) => { volume = n; const x = v(); if (x) x.volume = Math.max(0, Math.min(1, n / 100)); try { const p = document.getElementById('movie_player'); p && p.setVolume && p.setVolume(n); } catch (e) {} },
             load: () => {},
           };
           setInterval(() => {
@@ -314,7 +340,7 @@ public static class KiraPlayer
                     break;
                 case "ready":
                     _pageReady = true;
-                    _ = _view!.CoreWebView2.ExecuteScriptAsync($"kp.volume({Volume})");
+                    _ = _view!.CoreWebView2.ExecuteScriptAsync($"kp.volume({Effective})");
                     foreach (var js in _pendingJs.ToList()) _ = _view.CoreWebView2.ExecuteScriptAsync(js);
                     _pendingJs.Clear();
                     break;

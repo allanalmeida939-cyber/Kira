@@ -301,9 +301,17 @@ public static class K
         }
         track.SizeChanged += (_, _) => Set(value);
         var dragging = false;
-        track.MouseLeftButtonDown += (_, e) => { dragging = true; track.CaptureMouse(); Set((e.GetPosition(track).X - 8) / Math.Max(1, track.ActualWidth - 16)); changed?.Invoke(value); };
-        track.MouseMove += (_, e) => { if (dragging) { Set((e.GetPosition(track).X - 8) / Math.Max(1, track.ActualWidth - 16)); changed?.Invoke(value); } };
-        track.MouseLeftButtonUp += (_, _) => { dragging = false; track.ReleaseMouseCapture(); };
+        // 2026-11-29: o painel arrastável (miniplayer) pegava o clique também e roubava o mouse: o "soltou" nunca chegava e o
+        // volume ficava seguindo o cursor. Agora o clique para aqui, perder o mouse encerra o arraste e só arrasta com o botão apertado.
+        track.MouseLeftButtonDown += (_, e) => { e.Handled = true; dragging = true; track.CaptureMouse(); Set((e.GetPosition(track).X - 8) / Math.Max(1, track.ActualWidth - 16)); changed?.Invoke(value); };
+        track.MouseMove += (_, e) =>
+        {
+            if (!dragging) return;
+            if (e.LeftButton != MouseButtonState.Pressed) { dragging = false; track.ReleaseMouseCapture(); return; }
+            Set((e.GetPosition(track).X - 8) / Math.Max(1, track.ActualWidth - 16)); changed?.Invoke(value);
+        };
+        track.MouseLeftButtonUp += (_, e) => { e.Handled = true; dragging = false; track.ReleaseMouseCapture(); };
+        track.LostMouseCapture += (_, _) => dragging = false;
         return grid;
     }
 
