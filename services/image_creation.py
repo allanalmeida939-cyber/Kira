@@ -26,7 +26,7 @@ from services.local_request import is_local_request
 
 logger = logging.getLogger("kira.app.image_creation")  # filho de kira.app: vai para logs/Backend
 
-CREATIONS_DIR = Path(os.getenv("KIRA_CREATIONS_DIR") or (Path.home() / "Pictures" / "Kira"))
+CREATIONS_DIR = Path(os.getenv("KIRA_CREATIONS_DIR") or (Path.home() / "Documents" / "Kira" / "Imagens"))  # 2026-11-16: tudo da Kira em Documentos\Kira
 PROVIDER_URL = "https://image.pollinations.ai/prompt/{prompt}"
 PANEL_ID = "creation"
 SIZES = {"quadrado": (1024, 1024), "paisagem": (1344, 768), "retrato": (768, 1344)}

@@ -55,7 +55,9 @@ def build_greeting_context(*, now: datetime | None = None, last_contact: datetim
                 "sarcástica/bruta: provocação), como 'olha quem apareceu', 'lembrou de mim, foi?'. Se houver ÚLTIMA "
                 "CONVERSA no contexto, cite o assunto numa frase e pergunte como ficou. Até duas frases."
             )
-    lines.append("Uma frase de saudação e, no máximo, uma pergunta útil. Curta.")
+    # 2026-11-17 (o usuário): nada de "deu certo aquele teste mais cedo?"/"você tava me testando" — só a saudação
+    lines.append("Uma frase só de saudação, curta. NÃO pergunte nem comente nada do que aconteceu antes (testes, "
+                 "consertos, reinícios, a última conversa).")
     return " ".join(lines)
 
 
@@ -81,7 +83,7 @@ def build_startup_greeting(
 ) -> StartupGreeting:
     current_time = ensure_brasilia(now) or now_brasilia()
     hour = current_time.hour
-    clean_name = str(user_name or "").strip() or "Allan"
+    clean_name = str(user_name or "").strip() or "Usuário"
 
     if hour < 5:
         period_label = "Oi"

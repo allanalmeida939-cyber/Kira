@@ -1,7 +1,7 @@
 """Segurança por voz: rótulo de quem falou, barra do cadastro de voz, webcam que grava quem insiste e bloqueio do Windows.
 
 O agente (token interno) manda mostrar o rótulo, ligar a câmera e bloquear a tela. A interface grava pela webcam e
-devolve o vídeo e uma foto, que ficam em Vídeos\\Kira Segurança para o Chefe ver quem mexeu no computador.
+devolve o vídeo e uma foto, que ficam em Vídeos\\Kira Segurança para o usuário ver quem mexeu no computador.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ ENROLL_STATES = ("gravando", "salvando", "salva", "falhou", "cancelado")
 
 
 def lock_workstation() -> bool:
-    """Win+L: o Windows pede a senha do Chefe para voltar."""
+    """Win+L: o Windows pede a senha do usuário para voltar."""
     return bool(ctypes.windll.user32.LockWorkStation())
 
 

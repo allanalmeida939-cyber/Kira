@@ -33,25 +33,23 @@
 .kui-window { animation: kui-window-in calc(200ms * var(--kira-anim-speed, 1)) ease-out; }
 .kui-window.is-closing { opacity: 0; transform: scale(.97); pointer-events: none; }
 /* Painel aberto pela Kira: sai da orbe no centro e volta para ela ao fechar. */
-/* Nasce do orbe: um ponto sai do centro, viaja até o lugar virando uma linha que cresce para os dois lados e então
-   abre na vertical. Só transform/opacity (composição na placa de vídeo, sem refazer layout a cada quadro). */
+/* 2026-11-15: entrada leve medida (CPU 4x mais lenta, sem placa de vídeo): o painel esmagado a 1,5% que esticava e o
+   conteúdo piscando por baixo davam 23-30 quadros/s; deslizar 14px + aparecer dá 36-59. Mesma ideia: nasce do lado da orbe. */
 @keyframes kui-window-orb {
-  0%   { opacity: 0; transform: translate3d(var(--kui-spawn-x, 0), var(--kui-spawn-y, 0), 0) scale(.015, .012); }
-  12%  { opacity: 1; transform: translate3d(var(--kui-spawn-x, 0), var(--kui-spawn-y, 0), 0) scale(.03, .012); }
-  48%  { opacity: 1; transform: translate3d(0, 0, 0) scale(1, .012); }
-  100% { opacity: 1; transform: none; }
+  from { opacity: 0; transform: translate3d(calc(var(--kui-spawn-x, 0px) * .04), calc(14px + var(--kui-spawn-y, 0px) * .04), 0); }
+  to   { opacity: 1; transform: none; }
 }
-.kui-window[data-kui-spawn="orb"] { animation: kui-window-orb calc(560ms * var(--kira-anim-speed, 1)) cubic-bezier(.22, .9, .28, 1); will-change: transform, opacity; }
-/* o conteúdo só aparece quando a linha já abriu: não se vê texto esmagado */
-.kui-window[data-kui-spawn="orb"] > * { animation: kui-window-orb-content calc(560ms * var(--kira-anim-speed, 1)) linear; }
-@keyframes kui-window-orb-content { 0%, 55% { opacity: 0; } 100% { opacity: 1; } }
+.kui-window[data-kui-spawn="orb"] { animation: kui-window-orb calc(220ms * var(--kira-anim-speed, 1)) cubic-bezier(.2, .8, .2, 1); }
+.kui-window[data-kui-spawn="orb"] > * { animation: none; }
+@keyframes kui-window-orb-content { 0%, 35% { opacity: 0; } 100% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .kui-window[data-kui-spawn="orb"], .kui-window[data-kui-spawn="orb"] > * { animation-duration: 1ms; } }
-.kui-window[data-kui-spawn="orb"].is-closing { transform: translate3d(var(--kui-spawn-x, 0), var(--kui-spawn-y, 0), 0) scale(.15); transition: opacity calc(240ms * var(--kira-anim-speed, 1)) ease, transform calc(240ms * var(--kira-anim-speed, 1)) ease; }
+.kui-window[data-kui-spawn="orb"].is-closing { transform: translate3d(var(--kui-spawn-x, 0), var(--kui-spawn-y, 0), 0) scale(.15); transition: opacity calc(180ms * var(--kira-anim-speed, 1)) ease, transform calc(180ms * var(--kira-anim-speed, 1)) ease; }
 /* Sorteio de entrada: feixe (a linha que abre, acima), onda de choque e portal. */
-@keyframes kui-window-onda { 0% { opacity: 0; transform: translate3d(var(--kui-spawn-x, 0), var(--kui-spawn-y, 0), 0) scale(.08); } 100% { opacity: 1; transform: none; } }
+@keyframes kui-window-onda { 0% { opacity: 0; transform: translate3d(calc(var(--kui-spawn-x, 0px) * .06), calc(var(--kui-spawn-y, 0px) * .06), 0) scale(.92); } 100% { opacity: 1; transform: none; } }
 @keyframes kui-window-portal { 0% { clip-path: circle(0 at calc(50% + var(--kui-spawn-x, 0px)) calc(50% + var(--kui-spawn-y, 0px))); } 100% { clip-path: circle(150% at calc(50% + var(--kui-spawn-x, 0px)) calc(50% + var(--kui-spawn-y, 0px))); } }
-.kui-window[data-kui-spawn="orb"][data-kui-fx="onda"] { animation: kui-window-onda calc(480ms * var(--kira-anim-speed, 1)) cubic-bezier(.22, .9, .28, 1) 80ms backwards; }
-.kui-window[data-kui-spawn="orb"][data-kui-fx="portal"] { animation: kui-window-portal calc(560ms * var(--kira-anim-speed, 1)) ease-out; }
+.kui-window[data-kui-spawn="orb"][data-kui-fx="onda"] { animation: kui-window-onda calc(240ms * var(--kira-anim-speed, 1)) cubic-bezier(.22, .9, .28, 1) backwards; }
+/* portal: clip-path redesenhava o painel inteiro a cada quadro sem placa de vídeo (2026-11-15) -> mesma entrada da onda */
+.kui-window[data-kui-spawn="orb"][data-kui-fx="portal"] { animation: kui-window-onda calc(240ms * var(--kira-anim-speed, 1)) cubic-bezier(.22, .9, .28, 1) backwards; }
 .kui-window[data-kui-spawn="orb"][data-kui-fx="onda"] > *, .kui-window[data-kui-spawn="orb"][data-kui-fx="portal"] > * { animation: none; }
 .kui-spawn-fx { position: absolute; pointer-events: none; z-index: 9999; will-change: transform, opacity; }
 .kui-spawn-feixe { width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: #fff; box-shadow: 0 0 16px 6px rgba(var(--kira-accent-rgb, 168, 85, 247), .9); }

@@ -1,4 +1,4 @@
-"""Instagram do Chefe pela sessão do navegador da Kira (o login que ele fez uma vez na aba Internet).
+"""Instagram do usuário pela sessão do navegador da Kira (o login que ele fez uma vez na aba Internet).
 
 Lê as mesmas rotas que o site instagram.com usa (perfil, seguidores, seguindo, Direct, atividade), sem senha e sem
 login automático (o Instagram recusa). Guarda uma foto dos seguidores em memory/local/instagram.json para dizer quem

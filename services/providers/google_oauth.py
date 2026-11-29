@@ -32,7 +32,7 @@ class NotConnected(RuntimeError):
     """Sem credencial do app, sem consentimento do usuário ou token revogado."""
 
 
-APP_KEY = "google_app"  # credencial do app colada pelo Chefe em Configurações (criptografada), se não houver no ambiente
+APP_KEY = "google_app"  # credencial do app colada pelo o usuário em Configurações (criptografada), se não houver no ambiente
 
 
 def client_credentials(store: SecureStore | None = None) -> tuple[str, str] | None:

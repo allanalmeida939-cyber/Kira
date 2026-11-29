@@ -1,6 +1,6 @@
 """Senha falada para o navegador da Kira não aparece em lugar nenhum.
 
-Com o navegador esperando uma senha, a transcrição da fala do Chefe é trocada por SECRET_PLACEHOLDER no próprio evento
+Com o navegador esperando uma senha, a transcrição da fala do usuário é trocada por SECRET_PLACEHOLDER no próprio evento
 da sessão do Gemini, antes de qualquer ouvinte: logs, transcrição na tela, histórico, roteador e memórias só veem o
 marcador. O texto de verdade fica guardado na memória (browser_task_state) até o atalho do navegador mandá-lo para a
 tarefa. "Cancela" e "eu mesmo digito" passam normalmente. O próprio Gemini ouviu o áudio: isso não dá para evitar.

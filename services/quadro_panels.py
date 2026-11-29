@@ -1,6 +1,6 @@
 """Quadros: painéis que a Kira cria na hora (info, lista, grafico, questoes, noticia, tabela, flashcards) — 2026-11-05.
 
-2026-11-07 (Fase 1F): a variação visual (VARIACOES) é sorteada a cada painel, sem repetir a anterior; quando o Chefe diz
+2026-11-07 (Fase 1F): a variação visual (VARIACOES) é sorteada a cada painel, sem repetir a anterior; quando o usuário diz
 "gostei, mantém esse", a última variação daquele tipo fica salva em configs/quadro_estilos.json e passa a valer sempre
 ("volta a variar" desfaz). O painel de imagens (viewer) sorteia no navegador e avisa aqui qual saiu (/api/quadro/visto),
 para o mesmo "gostei" valer para ele (tipo 'imagens').

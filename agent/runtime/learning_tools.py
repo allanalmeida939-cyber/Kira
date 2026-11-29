@@ -1,11 +1,12 @@
 """Aprendizado falado (Fase 1D, 2026-11-07).
 
-- aprender_giria: o Chefe explicou uma gíria/palavra -> guarda (significado, exemplo) e a Kira passa a usar às vezes.
-- aprender_licao: a Kira errou e o Chefe ensinou o jeito -> lição por contexto na memória de experiência
+- aprender_giria: o usuário explicou uma gíria/palavra -> guarda (significado, exemplo) e a Kira passa a usar às vezes.
+- aprender_licao: a Kira errou e o usuário ensinou o jeito -> lição por contexto na memória de experiência
   (services.experience_memory.record_correction; o memory_retriever já devolve a lição quando o assunto volta).
 """
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import asyncio
 
@@ -16,7 +17,7 @@ class LearningToolsMixin:
     @function_tool(
         name="aprender_giria",
         description=(
-            "Salva uma gíria/palavra que o Chefe explicou. Quando ele usar uma gíria que você REALMENTE não conhece, "
+            f"Salva uma gíria/palavra que o {kira_user_name()} explicou. Quando ele usar uma gíria que você REALMENTE não conhece, "
             "pergunte o que significa (no máximo uma pergunta dessas por conversa; nunca pergunte gíria comum) e, "
             "quando ele explicar, chame isto com palavra, significado e um exemplo de uso. Depois use às vezes."
         ),
@@ -36,7 +37,7 @@ class LearningToolsMixin:
     @function_tool(
         name="aprender_licao",
         description=(
-            "Grava uma lição de AÇÃO: você errou e o Chefe ensinou o jeito certo (ex.: contexto='pausar Netflix na TV', "
+            f"Grava uma lição de AÇÃO: você errou e o {kira_user_name()} ensinou o jeito certo (ex.: contexto='pausar Netflix na TV', "
             "licao='tem que apertar o botão duas vezes'). Na próxima vez nesse contexto, a lição volta para você usar."
         ),
     )

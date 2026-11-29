@@ -1,7 +1,7 @@
 """Login do YouTube para o player da Kira.
 
 Nesta rede o YouTube trata quem não está logado como robô: todo vídeo embutido dá erro 150/153. Os cookies
-exportados do navegador do Chefe (o mesmo arquivo que o yt-dlp usa) entram no navegador da Kira ao abrir, e o
+exportados do navegador do usuário (o mesmo arquivo que o yt-dlp usa) entram no navegador da Kira ao abrir, e o
 player do painel passa a tocar logado. Só cookies de youtube.com; valores nunca vão para o log.
 """
 

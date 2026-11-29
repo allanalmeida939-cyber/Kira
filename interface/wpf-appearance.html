@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Aparência (interface WPF)</title>
+<!-- 2026-11-21: a seção Aparência ORIGINAL da Kira (mesmas opções e prévias), dentro da janela de Configurações da WPF.
+     Cada escolha é mandada para a WPF, que aplica na Kira de verdade. Gerada a partir do index.html. -->
+<link rel="stylesheet" href="/assets/css/kira-settings.css">
+<link rel="stylesheet" href="/assets/css/kira-settings-glass.css">
+<link rel="stylesheet" href="/assets/css/appearance.css">
+<style>
+html,body{margin:0;background:transparent!important;color:#ece8ff;font-family:Inter,"Segoe UI",system-ui,sans-serif}
+body{overflow-y:auto;padding:4px 10px 20px}
+body::-webkit-scrollbar{width:6px}body::-webkit-scrollbar-thumb{background:linear-gradient(#a855f7,#22d3ee);border-radius:6px}
+.config-tab-panel{display:block!important}
+#kira-plasma-sky{display:none!important}
+svg{width:18px;height:18px;flex-shrink:0;color:#c4b5fd;stroke:currentColor;fill:none}
+.kira-settings-card{background:rgba(20,13,40,.55)!important}
+/* 2026-11-21: controles no padrão da Kira (antes saíam como quadrados brancos do navegador) */
+.kira-settings-body{display:flex;flex-direction:column;gap:8px}
+.kira-settings-label{font-size:13px;font-weight:600;color:#f3efff;margin-top:6px}
+.kira-settings-help{font-size:11.5px;color:#a99bd6;margin-top:2px}
+.kira-settings-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.03);transition:background .2s}
+.kira-settings-row:hover{background:rgba(255,255,255,.06)}
+.kira-settings-row-text{min-width:0}
+.kira-settings-chips{display:flex;flex-wrap:wrap;gap:6px}
+.kira-settings-chip,.kira-settings-button{appearance:none;border:1px solid rgba(167,139,250,.28);background:rgba(255,255,255,.04);color:#ddd6fe;font:600 12px Inter,"Segoe UI",sans-serif;padding:7px 13px;border-radius:999px;cursor:pointer;transition:background .2s,border-color .2s,color .2s,box-shadow .2s}
+.kira-settings-chip:hover,.kira-settings-button:hover{background:color-mix(in srgb,var(--card-accent,#a855f7) 26%,transparent);border-color:var(--card-accent,#a855f7);color:#fff}
+.kira-settings-chip.active,.kira-settings-chip[aria-checked="true"],.kira-settings-chip[aria-pressed="true"]{background:linear-gradient(135deg,color-mix(in srgb,var(--card-accent,#a855f7) 70%,#000),color-mix(in srgb,var(--card-accent,#a855f7) 35%,#0b0716));border-color:var(--card-accent,#a855f7);color:#fff;box-shadow:0 0 14px color-mix(in srgb,var(--card-accent,#a855f7) 45%,transparent)}
+.config-toggle{appearance:none;flex-shrink:0;position:relative;width:44px;height:24px;border-radius:999px;border:1px solid rgba(167,139,250,.35);background:rgba(255,255,255,.08);cursor:pointer;transition:background .25s,border-color .25s;padding:0}
+.config-toggle::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#cbbcf0;transition:transform .25s cubic-bezier(.3,1.4,.5,1),background .25s}
+.config-toggle.enabled,.config-toggle[aria-pressed="true"]{background:linear-gradient(90deg,#a855f7,#ec4899);border-color:transparent;box-shadow:0 0 12px rgba(236,72,153,.45)}
+.config-toggle.enabled::after,.config-toggle[aria-pressed="true"]::after{transform:translateX(20px);background:#fff}
+select.kira-settings-field,input.kira-settings-field{appearance:none;background:rgba(15,9,32,.85) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23c4b5fd' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center;color:#ece8ff;border:1px solid rgba(167,139,250,.35);border-radius:10px;padding:7px 30px 7px 12px;font:500 12.5px Inter,"Segoe UI",sans-serif;outline:none;cursor:pointer}
+input.kira-settings-field{background-image:none;padding-right:12px;cursor:text}
+select.kira-settings-field:hover,select.kira-settings-field:focus{border-color:#a855f7}
+select.kira-settings-field option{background:#140c28;color:#ece8ff}
+.kira-slider-head{display:flex;justify-content:space-between;font-size:12px;color:#ddd6fe}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:5px;border-radius:5px;background:linear-gradient(90deg,#a855f7,#22d3ee);outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 0 10px #a855f7;cursor:pointer}
+
+/* 2026-11-26: Aparência organizada — ícone colorido ao lado do título, descrição embaixo, cartões com a cor de cada um */
+.kira-settings-grid-look{display:grid!important;grid-template-columns:1fr!important;gap:16px!important;align-items:start;max-width:860px}
+.kira-settings-card [data-appearance-group]{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(118px,1fr))!important;gap:10px!important}
+.kira-color-row{display:flex;align-items:center;gap:14px;padding:10px;border-radius:12px;background:rgba(255,255,255,.04)}
+.kira-color-row input[type=color]{width:52px;height:52px;border:2px solid rgba(255,255,255,.25);border-radius:14px;padding:0;background:none;cursor:pointer}
+.kira-color-row input[type=color]::-webkit-color-swatch-wrapper{padding:0}.kira-color-row input[type=color]::-webkit-color-swatch{border:none;border-radius:12px}
+.kira-swatches{display:flex;flex-wrap:wrap;gap:8px}.kira-swatches button{width:28px;height:28px;border-radius:9px;border:2px solid rgba(255,255,255,.2);cursor:pointer}
+.kira-settings-card{position:relative;overflow:hidden;border-radius:18px!important;padding:16px 16px 14px!important;
+  background:linear-gradient(160deg,color-mix(in srgb,var(--card-accent,#a855f7) 16%,rgba(20,13,40,.82)),rgba(12,8,26,.78) 55%)!important;
+  border:1px solid color-mix(in srgb,var(--card-accent,#a855f7) 38%,transparent)!important;
+  box-shadow:0 10px 30px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06)!important}
+.kira-settings-card::before{content:"";position:absolute;left:0;top:0;right:0;height:3px;background:linear-gradient(90deg,var(--card-accent,#a855f7),transparent 85%)}
+.kira-settings-head{display:grid!important;grid-template-columns:44px 1fr;grid-template-rows:auto auto;column-gap:12px;row-gap:2px;align-items:center;margin:0 0 12px!important}
+.kira-ico{grid-row:1/3;width:44px;height:44px;border-radius:13px;display:grid;place-items:center;font-size:21px;line-height:1;
+  font-family:"Segoe UI Emoji","Apple Color Emoji",sans-serif;
+  background:linear-gradient(135deg,color-mix(in srgb,var(--card-accent,#a855f7) 60%,transparent),color-mix(in srgb,var(--card-accent,#a855f7) 14%,transparent));
+  border:1px solid color-mix(in srgb,var(--card-accent,#a855f7) 65%,transparent);box-shadow:0 0 18px color-mix(in srgb,var(--card-accent,#a855f7) 45%,transparent)}
+.kira-settings-title{grid-column:2;margin:0!important;font:700 15px Inter,"Segoe UI",sans-serif!important;letter-spacing:.02em;
+  color:color-mix(in srgb,var(--card-accent,#a855f7) 35%,#fff)!important;text-transform:none!important}
+.kira-settings-sub{grid-column:2;margin:0!important;font-size:12px!important;color:#b9aee0!important;line-height:1.35}
+.kira-settings-icon{display:none!important}
+</style>
+</head>
+<body>
+          <div class="config-tab-panel" id="config-panel-visual" role="tabpanel" aria-labelledby="config-tab-visual">
+            <div class="kira-settings-scroll">
+              <div class="kira-settings-grid-look">
+                <section class="kira-settings-card" style="--card-accent:#72ddf7">
+                  <header class="kira-settings-head">
+                    <span class="kira-ico" aria-hidden="true">🖥️</span>
+                    <h3 class="kira-settings-title">Interface</h3>
+                    <p class="kira-settings-sub">A tela inteira: painéis, menu, relógio, botões, fundo e orbe. As outras opções desta aba continuam valendo.</p>
+                  </header>
+                  <div class="kira-settings-body" data-appearance-group="ui"></div>
+                </section>
+                <section class="kira-settings-card" style="--card-accent:#a855f7">
+                  <header class="kira-settings-head">
+                    <span class="kira-ico" aria-hidden="true">🔮</span>
+                    <h3 class="kira-settings-title">Orbe</h3>
+                    <p class="kira-settings-sub">O centro da Kira: o desenho que reage à voz dela.</p>
+                  </header>
+                  <div class="kira-settings-body" data-appearance-group="orb"></div>
+                </section>
+                <section class="kira-settings-card" style="--card-accent:#22d3ee">
+                  <header class="kira-settings-head">
+                    <span class="kira-ico" aria-hidden="true">🌌</span>
+                    <h3 class="kira-settings-title">Fundo</h3>
+                    <p class="kira-settings-sub">O que fica atrás de tudo na tela.</p>
+                  </header>
+                  <div class="kira-settings-body" data-appearance-group="bg"></div>
+                </section>
+                <section class="kira-settings-card" style="--card-accent:#ec4899">
+                  <header class="kira-settings-head">
+                    <span class="kira-ico" aria-hidden="true">🎵</span>
+                    <h3 class="kira-settings-title">Mini player</h3>
+                    <p class="kira-settings-sub">O cartão da música no canto.</p>
+                  </header>
+                  <div class="kira-settings-body" data-appearance-group="player"></div>
+                </section>
+                <section data-pc-only class="kira-settings-card" style="--card-accent:#818cf8">
+                  <header class="kira-settings-head">
+                    <span class="kira-ico" aria-hidden="true">💬</span>
+                    <h3 class="kira-settings-title">Menu e chat</h3>
+                    <p class="kira-settings-sub">O estilo do menu da lateral e da tela de chat.</p>
+                  </header>
+                  <div class="kira-settings-body" data-appearance-group="menu"></div>
+                  <div class="kira-settings-body" data-appearance-group="chat"></div>
+                </section>
+                <section class="kira-settings-card" style="--card-accent:#f472b6">
+                  <header class="kira-settings-head">
+                    <span class="kira-ico" aria-hidden="true">⏰</span>
+                    <h3 class="kira-settings-title">Relógio</h3>
+                    <p class="kira-settings-sub">O relógio do alto da tela. Também por voz: "Kira, põe o relógio neon".</p>
+                  </header>
+                  <div class="kira-settings-body" data-appearance-group="clock"></div>
+                </section>
+                <section class="kira-settings-card" style="--card-accent:#f472b6">
+                  <header class="kira-settings-head">
+                    <span class="kira-ico" aria-hidden="true">🎨</span>
+                    <h3 class="kira-settings-title">Cor e movimento</h3>
+                    <p class="kira-settings-sub">A cor do orbe e do céu (muda na hora) e como o orbe se mexe.</p>
+                  </header>
+                  <div class="kira-settings-body">
+                    <div data-appearance-group="accent"></div>
+                    <div class="kira-color-row">
+                      <input type="color" id="kira-custom-color" value="#a855f7" aria-label="Escolher qualquer cor">
+                      <div style="flex:1"><div class="kira-settings-label" style="margin:0">Cor personalizada</div>
+                        <div class="kira-settings-help">Clique no quadrado e escolha qualquer cor para o orbe e o céu.</div>
+                        <div class="kira-swatches" id="kira-swatches"></div></div>
+                    </div>
+                    <script>
+                    (() => { // 2026-11-26: qualquer cor (antes só 4); a WPF aplica no orbe e no céu
+                      const pick = document.getElementById('kira-custom-color');
+                      const send = (c) => { pick.value = c; try { localStorage.setItem('kira.customAccent', c); } catch (_) {} window.chrome?.webview?.postMessage(JSON.stringify({ customAccent: c })); };
+                      try { pick.value = localStorage.getItem('kira.customAccent') || '#a855f7'; } catch (_) {}
+                      pick.addEventListener('change', () => send(pick.value));
+                      const box = document.getElementById('kira-swatches');
+                      ['#a855f7','#6366f1','#3b82f6','#22d3ee','#14b8a6','#22c55e','#84cc16','#eab308','#f59e0b','#f97316','#ef4444','#ec4899','#d946ef','#ffffff'].forEach((c) => {
+                        const b = document.createElement('button'); b.type = 'button'; b.style.background = c; b.title = c; b.onclick = () => send(c); box.appendChild(b); });
+                      const wake = document.getElementById('wake-chips');
+                      const mark = (v) => wake.querySelectorAll('[data-wake]').forEach((b) => b.classList.toggle('active', b.dataset.wake === String(v)));
+                      let cur = '1'; try { cur = localStorage.getItem('kira.wakeStyle') || '1'; } catch (_) {}
+                      mark(cur);
+                      wake.addEventListener('click', (e) => { const b = e.target.closest('[data-wake]'); if (!b) return; const v = b.dataset.wake;
+                        try { localStorage.setItem('kira.wakeStyle', v); } catch (_) {} mark(v);
+                        window.KiraSetWakeStyle?.(v); window.KiraSetWaking?.(true); setTimeout(() => window.KiraSetWaking?.(false), 4500);
+                        window.chrome?.webview?.postMessage(JSON.stringify({ wakeStyle: v })); });
+                    })();
+                    </script>
+                    <div class="kira-settings-row">
+                      <div class="kira-settings-row-text"><div class="kira-settings-label">Pausar o orbe</div><div class="kira-settings-help">Congela o orbe (qualquer estilo).</div></div>
+                      <button class="config-toggle" id="orb-pause-toggle" type="button" aria-label="Pausar animação do orbe" aria-pressed="false" onclick="orbTogglePause(this)"></button>
+                    </div>
+                    <div class="kira-settings-row">
+                      <div class="kira-settings-row-text"><div class="kira-settings-label">Orbe reage à fala</div><div class="kira-settings-help">Pulsa com a voz da Kira.</div></div>
+                      <button class="config-toggle enabled" id="orb-voice-anim-toggle" type="button" aria-label="Ativar animação de fala" aria-pressed="true" onclick="orbToggleVoiceAnim(this)"></button>
+                    </div>
+                    <div class="kira-settings-row">
+                      <div class="kira-settings-row-text"><div class="kira-settings-label">Animação "acordando"</div><div class="kira-settings-help">Em volta do orbe quando ela reconecta ou sai da economia.</div></div>
+                      <div class="kira-settings-chips" id="wake-chips">
+                        <button class="kira-settings-chip" type="button" data-wake="1">Anel girando</button>
+                        <button class="kira-settings-chip" type="button" data-wake="2">Aurora</button>
+                        <button class="kira-settings-chip" type="button" data-wake="3">Ondas</button>
+                        <button class="kira-settings-chip" type="button" data-wake="4">Cometa</button>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+                <section class="kira-settings-card appearance-galaxy-only" style="--card-accent:#fbbf24">
+                  <header class="kira-settings-head">
+                    <span class="kira-ico" aria-hidden="true">✨</span>
+                    <h3 class="kira-settings-title">Ajustes da galáxia</h3>
+                    <p class="kira-settings-sub">Um clique nos estilos ou ajuste fino.</p>
+                  </header>
+                  <div class="kira-settings-body">
+                    <div class="kira-settings-chips" role="group" aria-label="Estilos rápidos da galáxia">
+                      <button class="kira-settings-chip" type="button" onclick="orbConfigPreset('calma')">Calma</button>
+                      <button class="kira-settings-chip" type="button" onclick="orbConfigPreset('padrao')">Padrão</button>
+                      <button class="kira-settings-chip" type="button" onclick="orbConfigPreset('intensa')">Intensa</button>
+                    </div>
+                    <div class="kira-slider-grid">
+                      <label class="kira-slider"><span class="kira-slider-head">Velocidade <output id="orb-rotation-speed-val">0.018</output></span>
+                        <input class="volume-slider" id="orb-rotation-speed" type="range" min="0.001" max="0.045" step="0.001" value="0.018" oninput="orbConfigUpdate('rotationSpeed', parseFloat(this.value))" /></label>
+                      <label class="kira-slider"><span class="kira-slider-head">Brilho parado <output id="orb-glow-intensity-val">1.35</output></span>
+                        <input class="volume-slider" id="orb-glow-intensity" type="range" min="0.3" max="2.5" step="0.05" value="1.35" oninput="orbConfigUpdate('glowIntensity', parseFloat(this.value))" /></label>
+                      <label class="kira-slider"><span class="kira-slider-head">Brilho na fala <output id="orb-voice-glow-val">3.2</output></span>
+                        <input class="volume-slider" id="orb-voice-glow" type="range" min="0.5" max="5.0" step="0.1" value="3.2" oninput="orbConfigUpdate('voiceGlowMult', parseFloat(this.value))" /></label>
+                      <label class="kira-slider"><span class="kira-slider-head">Achatamento <output id="orb-disk-flat-val">0.42</output></span>
+                        <input class="volume-slider" id="orb-disk-flat" type="range" min="0.15" max="1.0" step="0.01" value="0.42" oninput="orbConfigUpdate('diskFlat', parseFloat(this.value))" /></label>
+                      <label class="kira-slider"><span class="kira-slider-head">Poeira <output id="orb-dust-opacity-val">0.72</output></span>
+                        <input class="volume-slider" id="orb-dust-opacity" type="range" min="0.1" max="1.0" step="0.05" value="0.72" oninput="orbConfigUpdate('dustOpacity', parseFloat(this.value))" /></label>
+                    </div>
+                    <div class="kira-settings-footer">
+                      <span class="kira-settings-help" id="orb-config-msg">As alterações são aplicadas automaticamente.</span>
+                      <button class="kira-settings-button" type="button" onclick="orbConfigReset()">Restaurar padrão</button>
+                    </div>
+                  </div>
+                </section>
+                <section class="kira-settings-card" style="--card-accent:#34d399">
+                  <header class="kira-settings-head">
+                    <span class="kira-ico" aria-hidden="true">🎬</span>
+                    <h3 class="kira-settings-title">Animações</h3>
+                    <p class="kira-settings-sub">Como os painéis aparecem e somem.</p>
+                  </header>
+                  <div class="kira-settings-body">
+                    <div class="kira-settings-row">
+                      <div class="kira-settings-row-text"><div class="kira-settings-label">Desativar todas as animações</div><div class="kira-settings-help">Painéis, abas e menus aparecem na hora. Só o orbe continua (ele tem a opção própria acima).</div></div>
+                      <button class="config-toggle" id="kira-no-anim-toggle" type="button" aria-label="Desativar todas as animações" aria-pressed="false" onclick="kiraSetMotion(this.getAttribute('aria-pressed') === 'true' ? 'full' : 'off')"></button>
+                    </div>
+                    <div class="kira-settings-label">Os painéis surgem</div>
+                    <div class="kira-settings-chips" role="radiogroup" aria-label="De onde os painéis surgem">
+                      <button class="kira-settings-chip" type="button" role="radio" data-anim-style="orb" onclick="kiraSetAnimStyle('orb')">Do orbe</button>
+                      <button class="kira-settings-chip" type="button" role="radio" data-anim-style="rise" onclick="kiraSetAnimStyle('rise')">Subindo</button>
+                      <button class="kira-settings-chip" type="button" role="radio" data-anim-style="slide" onclick="kiraSetAnimStyle('slide')">Deslizando</button>
+                      <button class="kira-settings-chip" type="button" role="radio" data-anim-style="fade" onclick="kiraSetAnimStyle('fade')">Só aparecem</button>
+                    </div>
+                    <div class="kira-settings-label">Velocidade</div>
+                    <div class="kira-settings-chips" role="radiogroup" aria-label="Velocidade das animações">
+                      <button class="kira-settings-chip" type="button" role="radio" data-anim-speed="instant" onclick="kiraSetAnimSpeed('instant')">Instantâneo</button>
+                      <button class="kira-settings-chip" type="button" role="radio" data-anim-speed="fast" onclick="kiraSetAnimSpeed('fast')">0,3 s</button>
+                      <button class="kira-settings-chip" type="button" role="radio" data-anim-speed="normal" onclick="kiraSetAnimSpeed('normal')">0,45 s</button>
+                      <button class="kira-settings-chip" type="button" role="radio" data-anim-speed="smooth" onclick="kiraSetAnimSpeed('smooth')">0,65 s</button>
+                      <button class="kira-settings-chip" type="button" role="radio" data-anim-speed="slow" onclick="kiraSetAnimSpeed('slow')">1 s</button>
+                      <button class="kira-settings-chip" type="button" role="radio" data-anim-speed="slower" onclick="kiraSetAnimSpeed('slower')">1,5 s</button>
+                      <button class="kira-settings-chip" type="button" role="radio" data-anim-speed="slowest" onclick="kiraSetAnimSpeed('slowest')">2 s</button>
+                    </div>
+                    <div class="kira-settings-label">Quadros por segundo</div>
+                    <div class="kira-settings-chips" role="radiogroup" aria-label="Quadros por segundo dos orbes e fundos" id="kira-fps-chips">
+                      <button class="kira-settings-chip" type="button" role="radio" data-fps="seguro">Seguro</button>
+                      <button class="kira-settings-chip" type="button" role="radio" data-fps="60">60</button>
+                      <button class="kira-settings-chip" type="button" role="radio" data-fps="100">100</button>
+                    </div>
+                    <p class="kira-settings-help">Seguro é o que esta placa de vídeo aguenta sem fechar a Kira. 60 e 100 são para monitor/placa mais novos.</p>
+                    <script>
+                      (() => { // salvo neste aparelho; orbes, Portal e Olho de Deus leem a cada quadro (vale na hora)
+                        const box = document.getElementById('kira-fps-chips');
+                        const mark = () => { let c = 'seguro'; try { c = localStorage.getItem('kira.fps') || 'seguro'; } catch (_) {}
+                          box.querySelectorAll('[data-fps]').forEach((b) => { const on = b.dataset.fps === c; b.classList.toggle('active', on); b.setAttribute('aria-checked', String(on)); }); };
+                        box.addEventListener('click', (e) => { const b = e.target.closest('[data-fps]'); if (!b) return; try { localStorage.setItem('kira.fps', b.dataset.fps); } catch (_) {} mark(); });
+                        mark();
+                      })();
+                    </script>
+                    <div class="kira-settings-label">Cartões do briefing saem</div>
+                    <div class="kira-settings-chips" role="radiogroup" aria-label="Quando os cartões do assunto saem">
+                      <button class="kira-settings-chip" type="button" role="radio" data-anim-wait="8" onclick="kiraSetPanelsWait(8)">8 s após a fala</button>
+                      <button class="kira-settings-chip" type="button" role="radio" data-anim-wait="30" onclick="kiraSetPanelsWait(30)">30 s</button>
+                      <button class="kira-settings-chip" type="button" role="radio" data-anim-wait="0" onclick="kiraSetPanelsWait(0)">Quando eu fechar</button>
+                    </div>
+                    <select class="kira-settings-field" id="kira-motion-select" aria-label="Animações dos painéis" onchange="kiraSetMotion(this.value)">
+                      <option value="full">Animações sempre</option>
+                      <option value="system">Seguir o Windows</option>
+                      <option value="off">Sem animações</option>
+                    </select>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+<script type="module">
+await import('/assets/js/ui/appearance/appearance.js');
+const ap = window.KiraAppearance;
+// escolheu uma opção: avisa a WPF (ela aplica na Kira)
+if (ap && ap.set) {
+  const original = ap.set.bind(ap);
+  ap.set = (patch) => { const r = original(patch); window.chrome?.webview?.postMessage(JSON.stringify({ appearance: patch })); return r; };
+}
+// a página começa com as escolhas atuais da Kira (a WPF passa por kiraPrefs)
+window.kiraPrefs = (prefs) => { try { const next = JSON.stringify(prefs); if (localStorage.getItem('KIRA_APPEARANCE') !== next) { localStorage.setItem('KIRA_APPEARANCE', next); location.reload(); } } catch (_) {} };
+</script>
+<script>
+/* 2026-11-21: Animações na aba da WPF — grava na Kira (/api/ui/settings) e marca a escolha atual nos botões */
+(function(){
+  var cur={};
+  function put(patch){Object.assign(cur,patch);fetch('/api/ui/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(patch)}).catch(function(){});mark();}
+  function mark(){
+    var sets=[['[data-anim-style]','animStyle',cur.anim_style],['[data-anim-speed]','animSpeed',cur.anim_speed],['[data-anim-wait]','animWait',cur.panels_after_speech]];
+    sets.forEach(function(x){document.querySelectorAll(x[0]).forEach(function(c){var on=String(c.dataset[x[1]])===String(x[2]);c.classList.toggle('active',on);c.setAttribute('aria-checked',on?'true':'false');});});
+    var t=document.getElementById('kira-no-anim-toggle');
+    if(t){var off=cur.animations==='off';t.classList.toggle('enabled',off);t.setAttribute('aria-pressed',off?'true':'false');}
+  }
+  window.kiraSetMotion=function(v){put({animations:v});};
+  window.kiraSetAnimStyle=function(v){put({anim_style:v});};
+  window.kiraSetAnimSpeed=function(v){put({anim_speed:v});};
+  window.kiraSetPanelsWait=function(v){put({panels_after_speech:v});};
+  fetch('/api/ui/settings').then(function(r){return r.json();}).then(function(d){cur=(d&&d.settings)||{};mark();}).catch(function(){});
+})();
+</script>
+</body>
+</html>

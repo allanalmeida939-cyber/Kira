@@ -102,10 +102,17 @@ export function systemLines(status = {}) {
     .map(([name, item]) => [name, String(item.label).slice(0, 40), good.has(String(item.status || item.level || '').toLowerCase())]);
 }
 
+const QB_TABS = [['conversa', 'Conversa'], ['lembretes', 'Lembretes'], ['casa', 'Casa'], ['musica', 'Música'], ['whatsapp', 'WhatsApp'],
+  ['instagram', 'Instagram'], ['janelas', 'Janelas'], ['olho', 'Olho de Deus'], ['ajustes', 'Ajustes']];
+const QB_BUTTONS = [['mic', 'Microfone'], ['screen', 'Compartilhar tela'], ['webcam', 'Webcam'], ['music', 'Tocar/pausar música'], ['mute', 'Mudo do PC'],
+  ['animations', 'Animações'], ['transcription', 'Legenda'], ['tv', 'TV da sala'], ['desktop', 'Área de trabalho'], ['lock', 'Bloquear o PC'], ['godseye', 'Olho de Deus']];
+const QB_COLORS = [['#a26bff', 'Roxo'], ['#4fd6ff', 'Azul'], ['#ff4fd8', 'Rosa'], ['#4fff8a', 'Verde'], ['#ffb84f', 'Laranja'], ['#ff4f6d', 'Vermelho']];
+
 export class KiraSettingsTab {
-  constructor({ root, personalityRoot = null, window: win = globalThis.window } = {}) {
+  constructor({ root, personalityRoot = null, quickbarRoot = null, window: win = globalThis.window } = {}) {
     this.root = root;
     this.personalityRoot = personalityRoot;
+    this.quickbarRoot = quickbarRoot;
     this.window = win;
     this.document = root?.ownerDocument || win?.document;
     this.state = null;
@@ -460,6 +467,133 @@ export class KiraSettingsTab {
     return card;
   }
 
+  /** Aba "Barra rápida" (2026-11-16): tudo da faixa fina do PC num lugar só, aplicado na hora. */
+  async renderQuickbar() {
+    const root = this.quickbarRoot;
+    if (!root) return;
+    const doc = this.document;
+    const set = async (patch) => {
+      try {
+        const r = await api(this.window, 'POST', '/api/quickbar/config', patch);
+        this.flashQb?.('Aplicado.');
+        return r;
+      } catch (e) {
+        this.flashQb?.('Não consegui salvar agora.');
+        return null;
+      }
+    };
+    let d;
+    let mons = [];
+    try {
+      [d, mons] = await Promise.all([
+        api(this.window, 'GET', '/api/quickbar/apps'),
+        api(this.window, 'GET', '/api/quickbar/monitores').then((r) => r.monitores || []).catch(() => []),
+      ]);
+    } catch (e) {
+      root.replaceChildren(el(doc, 'div', 'kira-settings-help', 'Barra rápida indisponível agora.'));
+      return;
+    }
+    const label = (t) => el(doc, 'div', 'kira-settings-label', t);
+    const help = (t) => el(doc, 'div', 'kira-settings-help', t);
+
+    const main = this.card('Barra rápida', 'A faixa fina na borda da tela, com atalhos e um painel que abre pela setinha.', '#a26bff', 'sparkles');
+    main.body.append(
+      this.toggleRow('Mostrar a barra rápida', 'Também pelo ícone perto do relógio.', d.aberta, (v) => set({ aberta: v })),
+      this.toggleRow('Abrir junto com a Kira', '', d.start_with_kira, (v) => set({ start_with_kira: v })),
+      this.toggleRow('Iniciar a Kira com o Windows', '', d.start_with_windows, (v) => set({ start_with_windows: v })),
+      label('Atalho de teclado para abrir o painel'),
+      this.choice([['off', 'Nenhum'], ['ctrl+alt+k', 'Ctrl+Alt+K'], ['ctrl+space', 'Ctrl+Espaço'], ['win+alt+k', 'Win+Alt+K'], ['ctrl+shift+q', 'Ctrl+Shift+Q']], d.hotkey, (v) => set({ hotkey: v })),
+      label('Aba que abre primeiro'),
+      this.choice(QB_TABS.filter(([k]) => d.tabs.includes(k)), d.first_tab, (v) => set({ first_tab: v })),
+    );
+
+    const look = this.card('Aparência', 'Tamanho, cor e o que aparece na faixa.', '#f472b6', 'sparkles');
+    look.body.append(
+      label('Tamanho'),
+      this.choice([['p', 'Pequena'], ['m', 'Média'], ['g', 'Grande']], d.scale, (v) => set({ scale: v })),
+      label('Cor do neon'),
+      this.choice(QB_COLORS, d.neon, (v) => set({ neon: v })),
+      this.toggleRow('Anel arco-íris nos botões ligados', 'Desligado: o anel fica na cor do neon.', d.rainbow, (v) => set({ rainbow: v })),
+      this.toggleRow('Mostrar a raposa', 'É por ela que você arrasta a barra para outra borda.', d.fox, (v) => set({ fox: v })),
+      this.toggleRow('Raposa mostra a voz da Kira', 'Brilho verde ouvindo, laranja pensando, azul falando.', d.show_voice, (v) => set({ show_voice: v })),
+      this.toggleRow('Número de lembretes de hoje', 'Bolinha vermelha na raposa.', d.badges, (v) => set({ badges: v })),
+      this.toggleRow('Relógio na faixa', '', d.show_clock, (v) => set({ show_clock: v })),
+      this.toggleRow('Música tocando na faixa', 'Nome da música ao lado da setinha.', d.show_music, (v) => set({ show_music: v })),
+    );
+
+    const buttons = this.card('Botões e abas', 'O que fica na faixa (até 6) e o que aparece no menu do painel.', '#60a5fa', 'sparkles');
+    const count = (n) => `${n} de 6 escolhidos. A ordem segue a ordem em que você liga.`;
+    const btnHelp = help(count(d.buttons.length));
+    buttons.body.append(label('Botões da faixa'), btnHelp, this.chips(QB_BUTTONS, d.buttons, (list) => {
+      const keep = d.buttons.filter((k) => list.includes(k));
+      for (const k of list) if (!keep.includes(k)) keep.push(k);
+      if (keep.length > 6) {
+        this.flashQb('No máximo 6 botões.');
+        this.renderQuickbar();
+        return;
+      }
+      d.buttons = keep;
+      btnHelp.textContent = count(keep.length);
+      set({ buttons: keep });
+    }));
+    buttons.body.append(label('Abas do painel'), this.chips(QB_TABS, d.tabs, (list) => set({ tabs: list })));
+
+    const where = this.card('Posição', 'Onde a faixa fica. Também dá para segurar a raposa e arrastar.', '#34d399', 'sparkles');
+    const spots = [0.12, 0.5, 0.88];
+    where.body.append(
+      label('Borda da tela'),
+      this.choice([['top', 'Em cima'], ['bottom', 'Embaixo'], ['left', 'Esquerda'], ['right', 'Direita']], d.edge, (v) => set({ edge: v })),
+      label('Lugar na borda'),
+      this.choice([[0.12, 'Início'], [0.5, 'Meio'], [0.88, 'Fim']], spots.find((v) => Math.abs(v - d.pos) < 0.05) ?? null, (v) => set({ pos: v })),
+    );
+    if (mons.length > 1) {
+      where.body.append(label('Monitor'), this.choice(mons.map((m) => [m.n, `${m.principal ? 'Principal' : `Monitor ${m.n + 1}`} (${m.w}×${m.h})`]), d.monitor, (v) => set({ monitor: v })));
+    }
+    const reset = el(doc, 'button', 'kira-settings-chip', 'Tamanho padrão do painel');
+    reset.type = 'button';
+    reset.addEventListener('click', () => set({ size: [600, 380] }));
+    where.body.append(reset);
+
+    const behave = this.card('Comportamento', 'Como a barra abre, fecha e some.', '#fbbf24', 'sparkles');
+    behave.body.append(
+      label('Esconder sozinha'),
+      help('Vira um fio fino na borda; passe o mouse no fio e ela volta.'),
+      this.choice([[0, 'Nunca'], [3, '3 s'], [5, '5 s'], [10, '10 s'], [30, '30 s']], d.autohide, (v) => set({ autohide: v })),
+      this.toggleRow('Abrir o painel ao passar o mouse na raposa', 'Sem precisar clicar na setinha.', d.hover_open, (v) => set({ hover_open: v })),
+      this.toggleRow('Fechar o painel ao clicar fora', '', d.close_outside, (v) => set({ close_outside: v })),
+      this.toggleRow('Sumir em tela cheia', 'Jogo, vídeo ou apresentação em tela cheia: a barra fica por trás.', d.hide_fullscreen, (v) => set({ hide_fullscreen: v })),
+      this.toggleRow('Ficar por cima da janela da Kira', 'Desligado: com a Kira na frente, a barra fica por baixo.', d.over_kira, (v) => set({ over_kira: v })),
+    );
+
+    const apps = this.card('Sobrepor programas', 'Desmarcado: quando esse programa estiver na frente, a barra fica por baixo dele.', '#a78bfa', 'sparkles');
+    const off = new Set((d.apps || []).filter((a) => !a.sobrepor).map((a) => a.exe));
+    for (const a of d.apps || []) {
+      apps.body.append(this.toggleRow(a.nome, a.exe, a.sobrepor, (v) => {
+        if (v) off.delete(a.exe); else off.add(a.exe);
+        set({ no_overlap: [...off] });
+      }));
+    }
+    apps.body.append(help((d.apps || []).length ? 'A lista mostra os programas abertos agora; os desmarcados ficam guardados.' : 'Nenhum programa aberto agora.'));
+
+    const grid = el(doc, 'div', 'kira-settings-grid');
+    for (const cards of [[main.card, behave.card], [look.card, where.card], [buttons.card, apps.card]]) {
+      const column = el(doc, 'div', 'kira-settings-col');
+      column.append(...cards);
+      grid.append(column);
+    }
+    const idle = 'As alterações são aplicadas na hora.';
+    const status = el(doc, 'div', 'kira-settings-status', idle);
+    status.setAttribute('aria-live', 'polite');
+    this.flashQb = (t) => {
+      status.textContent = t;
+      clearTimeout(this.qbT);
+      this.qbT = setTimeout(() => { status.textContent = idle; }, 2200);
+    };
+    const scroller = el(doc, 'div', 'kira-settings-scroll');
+    scroller.append(grid, status);
+    root.replaceChildren(scroller);
+  }
+
   notifyCard() {
     const doc = this.document;
     const card = this.card('Avisos', 'Para onde a Kira manda recados.', '#60a5fa', 'send');
@@ -531,6 +665,13 @@ export class KiraSettingsTab {
     });
     form.append(name, url, add);
     card.body.append(list, form, el(doc, 'div', 'kira-settings-help', NOTIFY_EXAMPLES));
+    const native = this.window?.KiraAndroid;
+    if (native?.setControlsBar) { // só no app do celular: controles fixos na barra de notificação (2026-11-15)
+      let on = false;
+      try { on = Boolean(native.controlsBar?.()); } catch (_) { /* app antigo */ }
+      card.body.prepend(this.toggleRow('Barra de notificação', 'Fica fixa no celular: microfone, câmera, foto e tela. Tocar nela abre a Kira.', on,
+        (next) => { try { native.setControlsBar(next); } catch (_) { /* app antigo */ } }));
+    }
     return card.card;
   }
 

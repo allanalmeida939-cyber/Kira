@@ -1,6 +1,7 @@
 ﻿"""
 LearningCoordinator — interface unica que integra todos os modulos de aprendizado.
 """
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import logging
 
@@ -86,7 +87,7 @@ class LearningCoordinator:
         taught = self.vocabulary.taught_summary()
         hint = f"Gírias suas (solte uma de vez em quando, nunca forçado): {', '.join(KIRA_SLANG[:5])}."
         if taught:
-            hint += f" Gírias que o Chefe te ensinou (use às vezes, com o sentido certo): {taught}."
+            hint += f" Gírias que o {kira_user_name()} te ensinou (use às vezes, com o sentido certo): {taught}."
         return hint
 
     def learn_slang(self, word: str, meaning: str, example: str = "") -> dict:

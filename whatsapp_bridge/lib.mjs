@@ -19,7 +19,7 @@ export function phoneFromJid(jid) {
 
 export const phoneJid = (digits) => `${digits}@s.whatsapp.net`;
 
-/** Chat do Chefe com o próprio número? No Baileys 7 ele pode vir como 'numero@s.whatsapp.net' ou '...@lid'. */
+/** Chat do usuário com o próprio número? No Baileys 7 ele pode vir como 'numero@s.whatsapp.net' ou '...@lid'. */
 export function isOwnChat(key, user) {
   if (!key || !user?.id) return false;
   const phone = phoneFromJid(user.id);
@@ -43,8 +43,8 @@ export function samePhone(a, b) {
 
 /**
  * Quem da lista da Kira mandou a mensagem (o nome na lista) ou null. Contato com número na lista: pelo número.
- * Sem número: pelo nome salvo na agenda do celular do Chefe, se só um contato da agenda bate. O nome que a própria
- * pessoa põe no WhatsApp ("notify") não vale: qualquer um pode se chamar "Amye".
+ * Sem número: pelo nome salvo na agenda do celular do usuário, se só um contato da agenda bate. O nome que a própria
+ * pessoa põe no WhatsApp ("notify") não vale: qualquer um pode se chamar "Maria".
  */
 export function kiraContactFor(jid, { kiraContacts = [], synced = new Map() } = {}) {
   const id = String(jid ?? '');
@@ -61,7 +61,7 @@ export function kiraContactFor(jid, { kiraContacts = [], synced = new Map() } = 
     saved ||= [...synced.entries()].map(([key, info]) => [key, fold(info?.name)]).filter(([, value]) => value);
     const names = new Set([contact.name, contact.whatsapp_name, ...(contact.aliases || [])].map(fold).filter(Boolean));
     let found = saved.filter(([, value]) => names.has(value));
-    if (!found.length) found = saved.filter(([, value]) => names.has(value.split(/\s+/)[0])); // "Amye ❤️" na agenda
+    if (!found.length) found = saved.filter(([, value]) => names.has(value.split(/\s+/)[0])); // "Maria ❤️" na agenda
     if (found.length === 1 && found[0][0] === id) return name;
   }
   return null;
@@ -85,11 +85,11 @@ export function resolveContact(query, { kiraContacts = [], synced = new Map() } 
     if (names.includes(wanted)) {
       const phone = normalizePhone(contact.phone);
       if (phone) return { phone, jid: phoneJid(phone), name: contact.name };
-      // sem número: pesquisa na agenda do celular pelo nome salvo lá ("Vanessa" está como "Sunshine")
+      // sem número: pesquisa na agenda do celular pelo nome salvo lá ("Carla" está como "Sunshine")
       if (contact.whatsapp_name && fold(contact.whatsapp_name) !== wanted) return resolveContact(contact.whatsapp_name, { synced });
     }
   }
-  // "Breno final 1234" / "Breno 1234": o final do número separa contatos com o mesmo nome
+  // "Pedro final 1234" / "Pedro 1234": o final do número separa contatos com o mesmo nome
   const suffix = wanted.match(/^(.*?)\s+(?:final\s+)?(\d{3,})$/);
   const name = suffix ? suffix[1].trim() : wanted;
   const entries = [...synced.entries()].map(([jid, info]) => ({ jid, name: info.name || info.notify || '', folded: fold(info.name || info.notify || ''), last: Number(info.last || 0) }))
@@ -110,8 +110,8 @@ export function resolveContact(query, { kiraContacts = [], synced = new Map() } 
 
 /** Texto de uma mensagem do Baileys; mídia vira uma etiqueta ("[foto] legenda"). null para o que não interessa. */
 export function messageText(message) {
-  // visualização única é só para o Chefe ver: a Kira nem abre (2026-11-07)
-  if (message?.viewOnceMessage || message?.viewOnceMessageV2 || message?.viewOnceMessageV2Extension) return '[visualização única: só o Chefe pode ver]';
+  // visualização única é só para o usuário ver: a Kira nem abre (2026-11-07)
+  if (message?.viewOnceMessage || message?.viewOnceMessageV2 || message?.viewOnceMessageV2Extension) return '[visualização única: só você pode ver]';
   const m = message?.ephemeralMessage?.message || message;
   if (!m) return null;
   if (m.call || m.bcallMessage || m.callLogMesssage || m.callLogMessage) return '[ligação]';
@@ -158,4 +158,18 @@ export class Inbox {
   drain() {
     return this.items.splice(0, this.items.length);
   }
+}
+
+/** Status (stories) chegam como 'status@broadcast' e, no Baileys 7, com remoteJidAlt = número de quem postou:
+ * olhar só o chat "alternativo" fazia o status parecer conversa (2026-11-26). */
+export function isStatusKey(key) {
+  return [key?.remoteJid, key?.remoteJidAlt].some((jid) => String(jid || '').endsWith('@broadcast'));
+}
+
+/** Id da mensagem apagada "para todos" (protocolMessage REVOKE = tipo 0), ou ''. */
+export function revokedId(message) {
+  const proto = (message?.ephemeralMessage?.message || message)?.protocolMessage;
+  if (!proto || !proto.key?.id) return '';
+  const type = proto.type;
+  return type === 0 || type === 'REVOKE' || type == null ? proto.key.id : '';
 }

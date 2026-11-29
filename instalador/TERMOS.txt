@@ -1,0 +1,30 @@
+TERMOS DE USO DA KIRA
+
+Leia com atenção antes de instalar. Ao clicar em "Eu aceito", você concorda com estes termos.
+
+1. O QUE É A KIRA
+A Kira é uma assistente pessoal de voz para Windows. Ela pode ouvir você pelo microfone, ver a tela e a webcam quando você pede, controlar programas do computador, a TV pela rede Wi-Fi, o WhatsApp, o YouTube e o Instagram que você conectar.
+
+2. SEUS DADOS FICAM NO SEU COMPUTADOR
+- Conversas, memórias, aprendizados, amostras da sua voz, rostos cadastrados, contatos e configurações ficam guardados só neste computador, na pasta %APPDATA%\Kira\dados.
+- Suas chaves (como a chave do Gemini) ficam guardadas de forma protegida pelo próprio Windows e só funcionam na sua conta.
+- O criador da Kira não recebe, não vê e não guarda nenhum desses dados.
+- Ao desinstalar, a pasta de dados é mantida, para você não perder nada. Se quiser apagar tudo, apague a pasta %APPDATA%\Kira manualmente.
+
+3. SERVIÇOS DE TERCEIROS
+Para entender e responder, a Kira envia o que você fala, e as imagens da tela ou da câmera quando você pede, para o Google Gemini usando a SUA chave. O uso do Gemini, do YouTube, do WhatsApp e do Instagram segue as regras de cada empresa. O WhatsApp e o Instagram podem limitar ou bloquear contas que usam automação; use por sua conta e risco.
+
+4. MICROFONE, CÂMERA E TELA
+A Kira só ouve depois de ser chamada (ou com a conversa aberta) e só olha a tela ou a webcam quando você pede ou liga essas funções. Você pode desligar o microfone e a câmera a qualquer momento.
+
+5. CONTROLE DO COMPUTADOR
+A Kira pode abrir, fechar, mover e apagar arquivos (os apagados vão para a Lixeira), mandar mensagens e mexer em programas quando você pede. Confira o que pediu antes de confirmar ações importantes. O criador não se responsabiliza por ações feitas a partir de pedidos do usuário ou por entendimentos errados da voz.
+
+6. USO CORRETO
+É proibido usar a Kira para vigiar pessoas sem permissão, enviar spam, enganar alguém ou fazer qualquer coisa ilegal.
+
+7. SEM GARANTIA
+A Kira é entregue "como está", sem garantia de funcionar sem erros ou sem interrupções. Atualizações podem mudar ou remover funções.
+
+8. PROGRAMAS INCLUÍDOS
+A Kira inclui programas livres de outros autores (Python, Node.js, Chromium, LiveKit, FFmpeg, Tesseract, .NET, WebView2 e bibliotecas), cada um com a sua própria licença.

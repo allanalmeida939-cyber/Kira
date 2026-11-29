@@ -85,6 +85,7 @@ class Reminder:
     next_voice_at: str | None = None
     interval_minutes: int = 0
     until: str | None = None
+    avisar: str = "auto"  # onde avisar: auto (onde ele estiver) ou lista "celular,pc,tv" (2026-11-08)
     notify_phone: bool = False  # também notificação no celular (pedido "me avisa no celular" ou feito pelo celular)
 
     def as_dict(self) -> dict:
@@ -146,7 +147,7 @@ class ReminderService:
 
     def create(
         self, text: str, due_at: str, kind: str = "reminder", repeat: str = "none", *,
-        interval_minutes: int = 0, until: str | None = None, notify_phone: bool = False,
+        interval_minutes: int = 0, until: str | None = None, notify_phone: bool = False, avisar: str = "auto",
     ) -> Reminder:
         clean = " ".join(str(text or "").split())
         if not clean:
@@ -176,6 +177,7 @@ class ReminderService:
                 interval_minutes=int(interval_minutes or 0) if repeat == "interval" else 0,
                 until=_iso(_parse(until)) if until else None,
                 notify_phone=bool(notify_phone),
+                avisar=",".join(w for w in str(avisar or "auto").split(",") if w in {"auto", "celular", "pc", "tv"}) or "auto",
             )
             self._items[item.id] = item
             self._save()
@@ -212,8 +214,9 @@ class ReminderService:
             return item
 
     def snooze(self, reminder_id: str, minutes: int) -> Reminder:
-        if not isinstance(minutes, int) or isinstance(minutes, bool) or not 1 <= minutes <= 60:
-            raise ValueError("A soneca deve estar entre 1 e 60 minutos.")
+        # 2026-11-22: por voz o usuário adia por qualquer tempo ("me lembra de novo daqui a 2 horas"): até 24 h
+        if not isinstance(minutes, int) or isinstance(minutes, bool) or not 1 <= minutes <= 1440:
+            raise ValueError("O adiamento deve estar entre 1 minuto e 24 horas.")
         with self._lock:
             item = self._items.get(str(reminder_id))
             if item is None:

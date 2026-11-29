@@ -184,6 +184,13 @@ def _detect_window_command(text: str, raw_text: str) -> LocalCommandIntent | Non
     window_terms = r"\b(janela|foco|minimiza|minimizar|maximiza|maximizar|restaura|restaurar|fecha|fechar|traz|frente|abertas|aberto)\b"
     if not re.search(window_terms, text):
         return None
+    # 2026-11-22: "abre/fecha/renomeia a janela 2" são as janelas extras da Kira (ferramentas open/close/rename_window),
+    # não uma janela qualquer do Windows
+    if re.search(r"\bjanelas?\s+(\d+|dois|tres|quatro|segunda|terceira|quarta|extra|extras|fixa|fixas|nova|da kira)\b", text):
+        return None
+    # "fecha a janela Painel TV" = nome de uma janela da Kira; "fecha a janela do chrome" continua sendo do Windows
+    if re.search(r"\b(abre|abrir|fecha|fechar|renomeia|renomear|muda o nome)\b.*\bjanela\s+(?!(do|da|de|dos|das|atual|ativa|aberta|que|em|no|na|pra|para|ai|aqui)\b)\w", text):
+        return None
     if re.search(r"\b(qual|que)\s+janela\b.*\bfoco\b|\bjanela\b.*\bfoco\b", text):
         return LocalCommandIntent("window", "active_window", raw_text, text, target="current")
     if re.search(r"\b(quais|que|o que)\b.*\b(janelas|aberto|abertas)\b", text):

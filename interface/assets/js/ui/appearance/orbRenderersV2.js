@@ -1,4 +1,4 @@
-// Orbes escolhidos pelo Chefe (2026-11-05): Nuvem de Partículas, Colmeia Geodésica e Voxels.
+// Orbes escolhidos pelo Alan (2026-11-05): Nuvem de Partículas, Colmeia Geodésica e Voxels.
 // Canvas 2D, mesmo contrato dos outros: draw(ctx, { t, w, h, state, level, accent }). Cores agrupadas em poucos
 // fillStyle por quadro (trocar de cor por ponto era o que mais custava).
 const TAU = Math.PI * 2;

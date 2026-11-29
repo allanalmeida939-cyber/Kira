@@ -1,6 +1,7 @@
-"""Tools de download de vídeo/áudio: 'baixa esse vídeo', 'só o áudio', 'baixa e manda pro Breno'."""
+"""Tools de download de vídeo/áudio: 'baixa esse vídeo', 'só o áudio', 'baixa e manda pro Pedro'."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import asyncio
 import logging
@@ -56,7 +57,7 @@ class DownloadToolsMixin:
     @function_tool(
         name="baixar_video",
         description=(
-            "Baixa vídeo ou só o áudio de YouTube, Instagram, TikTok, X e outros sites. url: o link se o Chefe disser; "
+            f"Baixa vídeo ou só o áudio de YouTube, Instagram, TikTok, X e outros sites. url: o link se o {kira_user_name()} disser; "
             "vazio = o link copiado ou o do navegador aberto (chame com url vazio ANTES de pedir o link). qualidade: 'melhor', '1080', '720', '480' ou 'audio' "
             "(mp3). Se ele não disse a qualidade, PERGUNTE antes de chamar. enviar_para: contato do WhatsApp se ele "
             "pedir para mandar depois. Repita o resultado: se já baixou, diga que baixou; se começou, diga só que começou (você avisa ao terminar)."
@@ -73,7 +74,7 @@ class DownloadToolsMixin:
         if link is None:
             link, source = await asyncio.to_thread(vd.browser_url), "navegador"
         if link is None:
-            return "Não achei nenhum link: peça para o Chefe copiar o link do vídeo (ou abrir o vídeo no navegador)."
+            return f"Não achei nenhum link: peça para o {kira_user_name()} copiar o link do vídeo (ou abrir o vídeo no navegador)."
         loop = asyncio.get_running_loop()
         target = str(enviar_para or "").strip()
         finished: asyncio.Future = loop.create_future()

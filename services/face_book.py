@@ -1,6 +1,6 @@
 """Rostos conhecidos da Kira: acha rostos na imagem da webcam (YuNet) e diz de quem são (SFace), tudo na CPU.
 
-Cadastro: "Kira, cadastra o rosto do Breno" tira algumas fotos e guarda a impressão do rosto (só números, sem foto)
+Cadastro: "Kira, cadastra o rosto do Pedro" tira algumas fotos e guarda a impressão do rosto (só números, sem foto)
 em configs/face_profiles/faces.json. Reconhecer: cada rosto da imagem é comparado com as impressões guardadas; acima
 de MATCH_MIN é a pessoa, abaixo é "desconhecido". Modelos do opencv_zoo em models/vision (fora do git).
 """

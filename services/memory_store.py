@@ -1,4 +1,6 @@
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import json
 import os
@@ -570,7 +572,7 @@ def search_project_facts(
 def add_preference(
     *,
     preference: str,
-    subject: str | None = "Chefe",
+    subject: str | None = f"{kira_user_name()}",
     scope: str | None = None,
     confidence: float = 0.7,
     source: str | None = "manual",

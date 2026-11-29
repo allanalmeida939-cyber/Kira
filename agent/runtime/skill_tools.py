@@ -1,6 +1,7 @@
 """Ferramenta 'skills' (2026-11-05): a Kira consulta, instala do GitHub e explica as skills (services/kira_skills.py)."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 from urllib.parse import quote
 
@@ -24,11 +25,11 @@ class SkillToolsMixin:
     @function_tool(
         name="skills",
         description=(
-            "Skills = manuais de 'como fazer' instalados pelo Chefe (SKILL.md, formato do GitHub). "
+            f"Skills = manuais de 'como fazer' instalados pelo {kira_user_name()} (SKILL.md, formato do GitHub). "
             "SEMPRE antes de uma tarefa de produzir algo (PDF, gráfico, planilha, apresentação, site, texto, estudo, imagem), "
             "chame acao='buscar' com tarefa=o pedido; se vier uma skill, siga as instruções dela na tarefa. "
             "acao: buscar (tarefa) | listar | ler (nome) | instalar (url do GitHub, nome opcional da skill dentro do repo) | "
-            "remover (nome) | como_instalar (explica ao Chefe como instalar, para ensinar). "
+            f"remover (nome) | como_instalar (explica ao {kira_user_name()} como instalar, para ensinar). "
             "Scripts das skills nunca são executados: só as instruções valem."
         ),
     )
@@ -54,7 +55,7 @@ class SkillToolsMixin:
             if acao == "instalar":
                 r = await _post_local("/api/skills/github", {"url": url or nome, "skill": nome if url else ""}, read_timeout=90.0)
                 if r.get("ok"):
-                    return f"Instalei: {', '.join(r['installed'])} (em {r['folder']}). Conte ao Chefe em uma frase."
+                    return f"Instalei: {', '.join(r['installed'])} (em {r['folder']}). Conte ao {kira_user_name()} em uma frase."
                 return f"Não consegui instalar: {r.get('error') or 'falhou'}."
             if acao == "remover":
                 r = await _post_local("/api/skills/remove", {"name": nome}, read_timeout=10.0)

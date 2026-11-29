@@ -149,7 +149,7 @@ def is_volume_command_candidate(command_text: str, *, has_recent_context: bool =
         return False
     if extract_standalone_volume_percent(text) is not None:
         return True
-    if any(token in text for token in ("volume", "som", "muta", "silencia", "desmuta", "mudo")):
+    if _has_word(text, ("volume", "som", "muta", "mutar", "silencia", "desmuta", "mudo")):  # palavra inteira: "mudou" não é "mudo"
         return True
     if re.search(r"\b(aumenta|aumentar|sobe|subir|diminui|diminuir|abaixa|baixar|baixa|reduz|reduzir)\b", text):
         return True
@@ -164,12 +164,18 @@ def is_volume_command_candidate(command_text: str, *, has_recent_context: bool =
     )
 
 
+def _has_word(text: str, words: tuple[str, ...]) -> bool:
+    """Palavra/expressão inteira (2026-11-15: "o que mudou no Instagram" virou "mudo" e tirou o som do PC)."""
+    pattern = r"\b(?:" + "|".join(re.escape(w) for w in words) + r")\b"
+    return bool(re.search(pattern, text))
+
+
 def parse_volume_intent(command_text: str) -> VolumeIntent:
     text = normalize_text(command_text)
 
-    if any(token in text for token in ("tira do mudo", "ativar som", "ativa som", "ativa o som", "voltar som", "volta o som", "coloca som de volta", "coloca o som de volta", "desmuta", "desmutar", "dessilenciar", "reativar o som", "som novamente")):
+    if _has_word(text, ("tira do mudo", "ativar som", "ativa som", "ativa o som", "voltar som", "volta o som", "coloca som de volta", "coloca o som de volta", "desmuta", "desmutar", "dessilenciar", "reativar o som", "som novamente")):
         return VolumeIntent(intent="unmute_volume")
-    if any(token in text for token in ("silenciar", "silencia", "muta", "mutar", "tirar som", "tira o som", "sem som", "no mudo", "deixa no mudo", "mute", "mudo")):
+    if _has_word(text, ("silenciar", "silencia", "muta", "mutar", "tirar som", "tira o som", "sem som", "no mudo", "deixa no mudo", "mute", "mudo")):
         return VolumeIntent(intent="mute_volume")
 
     explicit_number = _extract_explicit_number(text)

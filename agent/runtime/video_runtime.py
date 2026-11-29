@@ -612,8 +612,9 @@ class RoomVideoBridge:
                                 height=height,
                         )
                         self._fps_window_stored += 1
-                        if not voice_active_for_visual:
-                            await self._screen_feed.offer(frame_bgr)
+                        # a tela que mudou vai para o Gemini mesmo com conversa ativa (antes só ia a 1ª imagem e a Kira
+                        # descrevia a tela antiga, 2026-11-08); send_screen_image já não manda com ela falando
+                        await self._screen_feed.offer(frame_bgr)
                         processing_ms = int((time.monotonic() - processing_started_at) * 1000.0)
                         if processing_ms > 300:
                             self._adaptive_fps_reduced_until = time.monotonic() + 10.0

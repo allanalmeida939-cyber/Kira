@@ -91,6 +91,12 @@ class VisionFrameStore:
         except Exception:
             return None
 
+    def track_label(self, source: str) -> str:
+        """Quem publica a trilha ativa dessa fonte (identidade na sala; 'kira-celular' = o app/celular)."""
+        with self._lock:
+            state = self._track_active.get(str(source or "").strip().lower()) or {}
+            return str(state.get("label") or "") if state.get("active") else ""
+
     def set_track_active(self, source: str, active: bool, *, track_sid: str = "", label: str = "") -> None:
         normalized_source = str(source or "").strip().lower()
         if normalized_source not in self.VALID_SOURCES:

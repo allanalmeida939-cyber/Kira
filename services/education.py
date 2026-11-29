@@ -644,7 +644,7 @@ class EducationStore:
             mastery = round(100 * float(row.get("score") or 0) / int(row.get("total") or 1), 1) if row.get("total") else 0
             self._write("UPDATE education_subjects SET mastery=? WHERE id=?", (mastery, subject["id"]))
             # Plano anda sozinho: matéria que atingiu a meta (com ao menos 5 questões) fecha as tarefas pendentes dela
-            # e a próxima matéria vira a da vez — sem o Chefe precisar clicar em "concluir".
+            # e a próxima matéria vira a da vez — sem o usuário precisar clicar em "concluir".
             target = self._one("SELECT target_mastery FROM education_subjects WHERE id=?", (subject["id"],)) or {}
             if row.get("total") and int(row["total"]) >= 5 and mastery >= float(target.get("target_mastery") or 80):
                 closed = self._write(

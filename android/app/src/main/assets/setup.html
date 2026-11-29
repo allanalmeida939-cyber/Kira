@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kira</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+         background: radial-gradient(ellipse at 50% 30%, #2a0f4a, #05030a 70%); color: #f3e8ff;
+         font-family: system-ui, sans-serif; }
+  .card { width: 100%; max-width: 420px; text-align: center; }
+  .orb { width: 140px; height: 140px; margin: 0 auto 18px; border-radius: 50%;
+         background: radial-gradient(circle at 40% 35%, #f0abfc, #a855f7 45%, #3b0764 75%);
+         box-shadow: 0 0 60px rgba(168, 85, 247, .6); animation: pulse 3s ease-in-out infinite; }
+  @keyframes pulse { 50% { transform: scale(1.06); box-shadow: 0 0 90px rgba(217, 70, 239, .75); } }
+  h1 { font-size: 30px; letter-spacing: .6em; margin: 0 0 6px; padding-left: .6em; }
+  p { color: #c4b5fd; line-height: 1.5; margin: 0 0 20px; }
+  input { width: 100%; padding: 15px 16px; border-radius: 14px; border: 1px solid rgba(216, 180, 254, .35);
+          background: rgba(255, 255, 255, .06); color: #fff; font-size: 16px; outline: none; }
+  input:focus { border-color: #d946ef; box-shadow: 0 0 0 3px rgba(217, 70, 239, .25); }
+  button { width: 100%; margin-top: 14px; padding: 15px; border: 0; border-radius: 14px; font-size: 16px; font-weight: 700;
+           letter-spacing: .15em; color: #fff; background: linear-gradient(135deg, #7c3aed, #c026d3); }
+  small { display: block; margin-top: 18px; color: #8b7aa8; line-height: 1.5; }
+  .err { color: #fca5a5; min-height: 20px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="orb"></div>
+  <h1>KIRA</h1>
+  <p>Coloque o endereço da sua Kira (o mesmo que você abre no navegador do celular).</p>
+  <input id="url" type="url" inputmode="url" autocomplete="off" placeholder="https://seu-pc.sua-rede.ts.net">
+  <button id="go">ENTRAR</button>
+  <div class="err" id="err"></div>
+  <small>Ele aparece na Kira do PC em Configurações &gt; Celular.<br>O celular precisa do Tailscale ligado.</small>
+</div>
+<script>
+  const input = document.getElementById('url');
+  try { input.value = window.KiraAndroid.kiraUrl() || ''; } catch (e) {}
+  document.getElementById('go').onclick = () => {
+    let u = input.value.trim();
+    if (!u) { document.getElementById('err').textContent = 'Digite o endereço.'; return; }
+    if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+    window.KiraAndroid.setKiraUrl(u);
+  };
+</script>
+</body>
+</html>

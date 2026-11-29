@@ -7,6 +7,7 @@ aba (aberta ou não, esperando resposta ou não) e transforma pergunta, fim e er
 """
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import asyncio
 import logging
@@ -24,7 +25,7 @@ except ImportError:  # pragma: no cover - execução como pacote agent.*
     from agent.runtime.media_tools import _local_backend_url, _post_local
 # Mesma ordem do resto do agente (agent.core primeiro): com "core" primeiro aqui, o estado da aba e da pergunta
 # ficava num módulo e o roteador de fala lia outro ("core" e "agent.core" viram módulos diferentes), então a resposta
-# falada do Chefe nunca ia para o navegador (2026-10-25).
+# falada do usuário nunca ia para o navegador (2026-10-25).
 try:
     from agent.core import browser_task_state as bts, browser_turn_context as btc
 except ImportError:  # pragma: no cover - execução de dentro de agent/ sem o pacote
@@ -133,7 +134,7 @@ async def _speak_with_retry(speak: Speaker, message: str, *, still_needed: Calla
 
 class BrowserToolsMixin:
     async def _browser_start_task(self, goal: str, url: str = "") -> str:
-        """Começa a tarefa no backend e abre a aba Internet para o Chefe ver. Devolve a frase de confirmação."""
+        """Começa a tarefa no backend e abre a aba Internet para o usuário ver. Devolve a frase de confirmação."""
         try:
             result = await _post_local("/api/browser/task", {"goal": goal, "url": url}, read_timeout=8.0)
         except (httpx.HTTPError, TimeoutError):
@@ -149,7 +150,7 @@ class BrowserToolsMixin:
         return "Comecei no navegador, aqui na aba Internet. Se precisar de algo, eu te pergunto."
 
     async def _browser_answer(self, answer: str) -> str:
-        """Resposta do Chefe ao que o navegador perguntou ("cancela" para a tarefa). Senha falada chega aqui como o
+        """Resposta do usuário ao que o navegador perguntou ("cancela" para a tarefa). Senha falada chega aqui como o
         marcador (o guarda da transcrição guardou o texto): ela vai para a tarefa e a Kira confirma só o tamanho."""
         placeholder = answer.strip() == bts.SECRET_PLACEHOLDER
         if not bts.is_browser_task_waiting() and bts.answered_recently(answer):
@@ -184,7 +185,7 @@ class BrowserToolsMixin:
         if not data.get("ok"):
             return "O navegador não está esperando resposta agora."
         if data.get("secret_chars"):
-            # o formato (sem a senha) deixa o Chefe perceber na hora se foi ouvida errado
+            # o formato (sem a senha) deixa o usuário perceber na hora se foi ouvida errado
             shape = data.get("secret_shape") or f"{int(data['secret_chars'])} caracteres"
             return f"Anotei a senha, {shape}. Continuando."
         return "Certo, continuando."
@@ -192,11 +193,11 @@ class BrowserToolsMixin:
     @function_tool(
         name="navegador_tarefa",
         description=(
-            "Faz uma tarefa de várias etapas no navegador da Kira, que o Chefe vê ao vivo na aba Internet: preencher "
+            f"Faz uma tarefa de várias etapas no navegador da Kira, que o {kira_user_name()} vê ao vivo na aba Internet: preencher "
             "formulário, criar conta, fazer login, procurar algo dentro de um site, ver o que uma página mostra. "
-            "objetivo: o que o Chefe pediu, com os dados que ele já disse (nome, e-mail...). site: endereço ou nome do "
+            f"objetivo: o que o {kira_user_name()} pediu, com os dados que ele já disse (nome, e-mail...). site: endereço ou nome do "
             "site, se ele disse. Roda em segundo plano: diga só que começou. Quando faltar algo, o navegador pergunta "
-            "e você repassa a pergunta; a resposta do Chefe vai em navegador_responder. Também para: abrir um site ('abre o g1', "
+            f"e você repassa a pergunta; a resposta do {kira_user_name()} vai em navegador_responder. Também para: abrir um site ('abre o g1', "
             "'entra no YouTube': objetivo 'abrir o site' e site = o nome/endereço), comparar preços em lojas ('os 3 fones mais "
             "baratos no Mercado Livre'), baixar um arquivo de um site ('baixa o livro X em EPUB no Gutenberg') e fazer prova "
             "ou questionário online."
@@ -208,7 +209,7 @@ class BrowserToolsMixin:
     @function_tool(
         name="navegador_responder",
         description=(
-            "Passa ao navegador a resposta do Chefe para a pergunta que você repassou (um dado, uma escolha, 'pode "
+            f"Passa ao navegador a resposta do {kira_user_name()} para a pergunta que você repassou (um dado, uma escolha, 'pode "
             "enviar', 'pronto' depois de ele resolver algo na tela). Use logo depois que ele responder. Também quando, "
             "em vez de responder, ele mandar fazer algo na página ('aperta em esqueceu a senha', 'não sei a senha', "
             "'clica naquele anúncio'): passe a ordem como está, que o navegador faz."

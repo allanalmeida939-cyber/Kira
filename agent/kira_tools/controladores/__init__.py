@@ -205,8 +205,19 @@ class ControladoresMixin:
             state = await state_fn()
         except Exception as exc:
             return f"[KIRA UI] ui_state_failed motivo={exc}"
+        try:
+            from pathlib import Path as _P
+            _rt = _P(__file__).resolve().parents[3] / "runtime"
+            _src = _rt / "kira_voice_source"  # microfone que a Kira está ouvindo agora (escrito pelo agente)
+            device = (_src.read_text(encoding="utf-8").strip() if _src.exists() else
+                      (_rt / "kira_active_device").read_text(encoding="utf-8").strip()) or "pc"
+            on_tv = (_rt / "kira_on_tv").read_text(encoding="utf-8").strip() == "1" if (_rt / "kira_on_tv").exists() else False
+        except OSError:
+            device, on_tv = "pc", False
+        where = ("ELE ESTÁ FALANDO PELO CELULAR (app): você o ouve pelo microfone do celular; mic_enabled abaixo é só o do PC "
+                 "e não importa agora. " if device == "celular" else "Kira na TV agora. " if on_tv else "Ele está no PC. ")
         return (
-            "[KIRA UI] ui_state "
+            "[KIRA UI] " + where + "ui_state "
             f"active_tab={state.get('active_tab')} "
             f"mic_enabled={state.get('mic_enabled')} "
             f"camera_enabled={state.get('camera_enabled')} "

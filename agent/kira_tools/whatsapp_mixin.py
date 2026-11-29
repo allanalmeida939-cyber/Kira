@@ -1,4 +1,6 @@
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 from livekit.agents import function_tool
 
@@ -24,7 +26,8 @@ class WhatsAppMixin:
 
     @function_tool(
         description=(
-            "Envia uma mensagem de WhatsApp para um contato. Por padrao mostra a previa "
+            "Envia uma mensagem de TEXTO de WhatsApp para um contato (ARQUIVO, foto, video, APK: use "
+            f"enviar_arquivo_whatsapp; para o proprio {kira_user_name()}, contato='meu numero'). Por padrao mostra a previa "
             "e pede confirmacao explicita antes de mandar. Use quando o usuario pedir para "
             "avisar, responder ou mandar mensagem pelo WhatsApp.\n"
             "- skip_confirmation=True: SO quando o usuario disser EXPLICITAMENTE que nao "
@@ -35,13 +38,13 @@ class WhatsAppMixin:
             "Se ele disser 'manda direto sem confirmar nem mostrar', use os DOIS "
             "(skip_confirmation=True, show_preview=False).\n"
             "- message: a Kira escrevendo DIRETO para o contato, do jeito dela (cumprimente pelo "
-            "nome; o Chefe sempre na 3a pessoa, nunca fale com o Chefe na mensagem), sem 'Kira:' — a "
+            f"nome; o {kira_user_name()} sempre na 3a pessoa, nunca fale com o {kira_user_name()} na mensagem), sem 'Kira:' — a "
             "assinatura e automatica.\n"
             "- COPIAR/COLAR: se ele pedir para mandar 'o que copiei', 'o link do meu copiar', 'o que ta no Ctrl+C', "
-            "escreva [copiado] na message onde vai o conteudo (ex.: 'Fala, Breno! Olha esse link: [copiado]'): o "
+            "escreva [copiado] na message onde vai o conteudo (ex.: 'Fala, Pedro! Olha esse link: [copiado]'): o "
             "sistema troca pelo texto/link copiado de verdade. NUNCA diga que nao tem acesso ao copiar/colar.\n"
             "- como_se_fosse_o_usuario=True: SOMENTE quando o usuario pedir a mensagem 'como se "
-            "fosse EU', 'como se fosse o Chefe', 'em meu nome', 'como se eu tivesse escrito' "
+            f"fosse EU', 'como se fosse o {kira_user_name()}', 'em meu nome', 'como se eu tivesse escrito' "
             "(impersona o proprio usuario). Nesse caso a mensagem sai SEM o prefixo 'Kira:'. "
             "'como se fosse VOCE' / 'do seu jeito' e o padrao (a Kira falando): NAO use o parametro."
         )

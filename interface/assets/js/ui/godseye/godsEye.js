@@ -9,7 +9,7 @@ import { createGodsEyeMap, ENTER_ZOOM } from './godsEyeMap.js';
 const D2R = Math.PI / 180;
 const SATELLITE_JS = 'https://cdn.jsdelivr.net/npm/satellite.js@5.0.0/dist/satellite.min.js';
 const EARTH_TEXTURE = 'assets/ui/earth-night.jpg';
-const frameMsNow = () => { let c = 'seguro'; try { c = localStorage.getItem('kira.fps') || 'seguro'; } catch (_) {} return 1000 / (c === 'seguro' ? 30 : Number(c)); };
+const frameMsNow = () => { if (globalThis.__kiraGodsEyeFps) return 1000 / globalThis.__kiraGodsEyeFps; let c = 'seguro'; try { c = localStorage.getItem('kira.fps') || 'seguro'; } catch (_) {} return 1000 / (c === 'seguro' ? 30 : Number(c)); };
 // arrastando com o dedo/mouse: todo quadro (60 fps), senão o giro dava trancos; parado volta a 30
 const INPUT_SMOOTH_MS = 1200;
 const PLANES_EVERY_MS = 12000;
@@ -20,7 +20,7 @@ const DEFAULT_FOCUS = { lat: -3.72, lon: -38.54, label: 'Fortaleza' };
 const PLACE_PHOTO_HOSTS = ['https://server.arcgisonline.com/', 'https://upload.wikimedia.org/', 'https://scontent'];
 const GLOBE_REVEAL_MS = 700;
 const LIGHTNING_EVERY_MS = 15000;
-// Visual (godseye-themes.css): o modelo escolhido pelo Chefe é o padrão; a prévia troca com setTheme
+// Visual (godseye-themes.css): o modelo escolhido pelo Alan é o padrão; a prévia troca com setTheme
 export const THEMES = ['nebulosa', 'artico', 'aurora', 'solar'];
 const DEFAULT_THEME = 'nebulosa';
 const THEME_KEY = 'kira.godseye.theme';
@@ -843,7 +843,7 @@ export function createGodsEye({ documentRef = globalThis.document, windowRef = g
     target = facingRotation(place.lat, place.lon);
     // caminho mais curto: o giro ocioso acumula voltas e o foco não deve desenrolá-las
     target.y = globe.rotation.y + Math.atan2(Math.sin(target.y - globe.rotation.y), Math.cos(target.y - globe.rotation.y));
-    lastInput = Infinity; // lugar pedido fica parado no centro até o Chefe mexer no globo
+    lastInput = Infinity; // lugar pedido fica parado no centro até o Alan mexer no globo
     await pause(1500);
     if (id !== flight) return;
     showHud(place, 'ALVO TRAVADO');
@@ -926,16 +926,34 @@ export function createGodsEye({ documentRef = globalThis.document, windowRef = g
     chipCounts();
   }
 
+  // Zoom com dois dedos no celular (2026-11-08): cada abertura/fechamento da pinça vira um passo da rodinha
+  const touches = new Map();
+  let pinchFrom = 0;
+  function trackPinch(e) {
+    if (!touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size !== 2) return;
+    const [a, b] = [...touches.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (!pinchFrom) { pinchFrom = d; return; }
+    if (d / pinchFrom > 1.06) { onWheel({ deltaY: -1 }); pinchFrom = d; } else if (d / pinchFrom < 0.94) { onWheel({ deltaY: 1 }); pinchFrom = d; }
+  }
+  function endPinch(e) { touches.delete(e.pointerId); if (touches.size < 2) pinchFrom = 0; }
+
   function onPointerDown(event) {
+    touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const start = { x: event.clientX, y: event.clientY, rx: globe.rotation.x, ry: globe.rotation.y };
     lastInput = performance.now();
     const move = (e) => {
+      trackPinch(e);
+      if (touches.size > 1) return; // pinça: zoom, não gira
       globe.rotation.y = start.ry + (e.clientX - start.x) * 0.005;
       globe.rotation.x = Math.max(-1.3, Math.min(1.3, start.rx + (e.clientY - start.y) * 0.005));
       target = { x: globe.rotation.x, y: globe.rotation.y };
       lastInput = performance.now();
     };
-    const up = () => { win.removeEventListener('pointermove', move); win.removeEventListener('pointerup', up); };
+    const up = (e) => { endPinch(e || event); win.removeEventListener('pointermove', move); win.removeEventListener('pointerup', up); win.removeEventListener('pointercancel', up); };
+    win.addEventListener('pointercancel', up);
     win.addEventListener('pointermove', move);
     win.addEventListener('pointerup', up);
   }
@@ -1019,8 +1037,10 @@ export function createGodsEye({ documentRef = globalThis.document, windowRef = g
     // com o mapa por cima o globo não precisa ser desenhado (economiza o processador)
     const globeVisible = !doc.hidden && !mapView?.isVisible && !view3d?.isVisible;
     if (globeVisible && (now - lastInput < INPUT_SMOOTH_MS || now - lastFrame >= frameMsNow() - 1)) {
+      // 2026-11-22: giro parado pelo tempo (não por quadro): quadro atrasado não vira tranco, e gira um pouco mais rápido
+      const dt = Math.min(100, now - (lastFrame || now));
       lastFrame = now;
-      if (now - lastInput > IDLE_SPIN_AFTER_MS) target.y += 0.0012;
+      if (now - lastInput > IDLE_SPIN_AFTER_MS) target.y += 0.00011 * dt;
       globe.rotation.x += (target.x - globe.rotation.x) * 0.08;
       globe.rotation.y += (target.y - globe.rotation.y) * 0.08;
       camera.position.z += (distance - camera.position.z) * 0.1;

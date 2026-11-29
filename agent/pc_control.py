@@ -561,8 +561,74 @@ class PCController:
                         continue
                     return candidate
 
+        loose = self._find_loose(cleaned, expected_type)
+        if loose is not None:
+            return loose
         kind = "arquivo" if expected_type == "file" else "pasta" if expected_type == "folder" else "item"
         raise PCControlError(f"Nao encontrei {kind} com o nome '{name}'.")
+
+    @staticmethod
+    def _fold(text: str) -> str:
+        import unicodedata
+
+        plain = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode().lower()
+        return re.sub(r"[^a-z0-9]+", " ", plain).strip()
+
+    def _find_loose(self, name: str, expected_type: str | None = None, base: Path | None = None) -> Path | None:
+        """2026-11-17: 'Kira/Códigos/Beassist Melhorias' (pasta é 'Codigos') e 'biassistente melhorias' não achavam.
+        1) segue o caminho parte por parte sem acento; 2) procura pelo nome (palavras soltas), o mais recente."""
+        import difflib
+
+        home = Path.home()
+        bases = [base] if base else [home / "Documents", home / "Desktop", home / "Downloads", home, home / "Documents" / "Kira"]
+        parts = [self._fold(p) for p in re.split(r"[\\/]+", name.replace("C:", "").strip()) if self._fold(p)]
+        ok = lambda p: not ((expected_type == "file" and not p.is_file()) or (expected_type == "folder" and not p.is_dir()))  # noqa: E731
+        for b in bases:
+            cur: Path | None = b
+            for part in parts:
+                if cur is None or not cur.is_dir():
+                    cur = None
+                    break
+                try:
+                    kids = list(cur.iterdir())
+                except OSError:
+                    cur = None
+                    break
+                cur = next((k for k in kids if self._fold(k.name) == part), None) or \
+                    next((k for k in kids if part in self._fold(k.name)), None)
+            if cur is not None and cur != b and ok(cur):
+                return cur
+        words = [w for w in (parts[-1] if parts else "").split() if len(w) >= 3]
+        if not words:
+            return None
+        skip = {"node_modules", ".git", "venv", ".venv", "__pycache__", "appdata", "kira v8"}
+        best: tuple[float, Path] | None = None
+        seen = 0
+        deadline = time.monotonic() + 6.0
+        for b in bases:
+            if not b.is_dir() or b == home:
+                continue
+            for root, dirs, files in os.walk(b):
+                dirs[:] = [d for d in dirs if d.lower() not in skip and not d.startswith(".")]
+                if time.monotonic() > deadline or seen > 60000:
+                    break
+                for entry in [*dirs, *files]:
+                    seen += 1
+                    folded = self._fold(entry)
+                    tokens = folded.split()
+                    hits = sum(w in folded or w in folded.replace(" ", "") or
+                               bool(difflib.get_close_matches(w, tokens, n=1, cutoff=0.68 if len(w) >= 6 else 0.8)) for w in words)
+                    if hits == len(words) or (len(words) >= 3 and hits >= len(words) - 1):
+                        p = Path(root) / entry
+                        if not ok(p):
+                            continue
+                        try:
+                            mt = p.stat().st_mtime
+                        except OSError:
+                            continue
+                        if best is None or mt > best[0]:
+                            best = (mt, p)
+        return best[1] if best else None
 
     def _find_path_in_location(
         self,
@@ -593,6 +659,9 @@ class PCController:
                 continue
             return candidate
 
+        loose = self._find_loose(name, expected_type, base) or self._find_loose(name, expected_type)
+        if loose is not None:
+            return loose
         kind = "arquivo" if expected_type == "file" else "pasta" if expected_type == "folder" else "item"
         raise PCControlError(f"Nao encontrei {kind} com o nome '{name}' em {base}.")
 
@@ -1158,9 +1227,21 @@ class PCController:
         return self.adjust_volume_relative(kind, data)
 
     def control_power(self, action: str) -> str:
-        if action == "bloquear":
-            ctypes.windll.user32.LockWorkStation()
-            return "PC bloqueado."
+        if action == "bloquear":  # 2026-11-10: bloqueio da Kira (tela dela + teclado/mouse presos), nunca o Win+L
+            import json as _json
+            import urllib.request as _url
+
+            port = os.getenv("KIRA_BACKEND_PORT") or "3000"
+            req = _url.Request(f"http://127.0.0.1:{port}/api/lock/lock", data=b"{}", method="POST",
+                               headers={"Content-Type": "application/json", "X-Kira-Internal": str(os.getenv("KIRA_INTERNAL_TOKEN") or "")})
+            try:
+                with _url.urlopen(req, timeout=5) as resp:
+                    result = _json.loads(resp.read() or b"{}")
+            except Exception as exc:  # noqa: BLE001
+                raise PCControlError(f"O bloqueio da Kira não respondeu ({type(exc).__name__}).") from exc
+            if result.get("error") == "sem_senha":
+                return "Ainda não há senha da Kira: abri na tela o campo para criar (digitada, nunca falada)."
+            return "PC bloqueado pela Kira: só volta com a senha na tela." if result.get("ok") else "Não consegui bloquear."
 
         if action == "desligar":
             subprocess.Popen(["shutdown", "/s", "/t", "0"])

@@ -1,4 +1,6 @@
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import asyncio
 import json
@@ -23,7 +25,7 @@ from smart_form_filler import SmartFormFillerError, fill_form_smart
 
 class MemoriaPerfilFormulariosMixin:
     @function_tool(description=(
-        "Lembra conversas anteriores com o Chefe (todas ficam salvas no PC, por dia). Use para 'o que a gente falou "
+        f"Lembra conversas anteriores com o {kira_user_name()} (todas ficam salvas no PC, por dia). Use para 'o que a gente falou "
         "ontem?', 'do que conversamos semana passada?', 'o que eu te disse sobre o carro?'. periodo: 'hoje', 'ontem', "
         "'anteontem', 'semana', 'mes', 'DD/MM' ou vazio (ultimos 90 dias). busca: assunto, vazio = tudo do periodo. "
         "Conte com suas palavras o que importa; nao leia a lista."

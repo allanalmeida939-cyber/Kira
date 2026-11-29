@@ -32,6 +32,14 @@ def _error(message: str, status: int = 400):
     return JSONResponse({"success": False, "error": str(message)}, status_code=status)
 
 
+
+def _parse_dt(value: str):
+    from datetime import datetime as _dt
+
+    d = _dt.fromisoformat(str(value).replace("Z", "+00:00"))
+    return d if d.tzinfo else d.astimezone()
+
+
 @router.get("/api/reminders")
 async def list_reminders(request: Request):
     items = [item.as_dict() for item in _service(request).list()]
@@ -47,6 +55,7 @@ async def create_reminder(request: Request):
             payload.get("due_at", ""),
             payload.get("kind", "reminder"),
             payload.get("repeat", "none"),
+            avisar=str(payload.get("avisar") or "auto"),
         )
         return {"success": True, "item": item.as_dict(), "data": {"reminder": item.as_dict()}}
     except Exception as exc:
@@ -136,11 +145,29 @@ def create_internal_reminders_router(token_provider: Callable[[], str], phone_ac
             for_days = float(payload.get("for_days") or 0)
             repeat = "interval" if every_hours > 0 else payload.get("repeat", "none")
             until = (due + timedelta(days=for_days)).isoformat() if for_days > 0 else None
-            # pedido pelo celular (ou "me avisa no celular"): na hora, também notificação no celular
-            notify_phone = bool(payload.get("notify_phone")) or phone_active()
+            avisar = str(payload.get("avisar") or "auto").lower()
+            # 2026-11-22: tocou há pouco e o pedido é do mesmo assunto ("me lembra daqui a 10 min") = ADIAR esse,
+            # não criar outro (antes ficava o alarme original tocando e nascia um lembrete novo)
+            in_min = payload.get("in_minutes")
+            if in_min and not payload.get("due_iso"):
+                import re as _re
+
+                def words(t: object) -> set[str]:
+                    return {w for w in _re.findall(r"\w{4,}", str(t or "").lower())}
+
+                new_words = words(payload.get("text"))
+                recent = [i for i in service.list() if i.fired_at and (now - _parse_dt(i.fired_at)).total_seconds() < 300]
+                recent.sort(key=lambda i: i.fired_at or "", reverse=True)
+                match = next((i for i in recent if not new_words or new_words & words(i.text) or len(recent) == 1), None)
+                if match is not None:
+                    item = service.snooze(match.id, max(1, min(1440, int(in_min))))
+                    return {"success": True, "summary": f"adiado: '{item.text}' toca de novo daqui a {int(in_min)} min (não criei outro)", "item": item.as_dict()}
+            # pedido pelo celular (ou "me avisa no celular"): na hora, também notificação no celular; "só no PC" = nunca
+            notify_phone = avisar != "pc" and (bool(payload.get("notify_phone")) or avisar == "celular" or (avisar == "auto" and phone_active()))
             item = service.create(
                 payload.get("text", ""), due.isoformat(), payload.get("kind", "reminder"), repeat,
                 interval_minutes=int(round(every_hours * 60)), until=until, notify_phone=notify_phone,
+                avisar=avisar,
             )
             summary = f"agendado para {describe(due, now)}" + (", com notificação no celular" if notify_phone else "")
             if repeat == "interval":
@@ -158,6 +185,29 @@ def create_internal_reminders_router(token_provider: Callable[[], str], phone_ac
         active = [i.as_dict() for i in service.list() if i.status in {"scheduled", "firing"}]
         summary = "; ".join(describe_item(i, now) for i in active[:8]) or "nenhum lembrete agendado"
         return {"success": True, "summary": summary, "count": len(active)}
+
+    @internal.post("/api/reminders/internal/snooze")
+    async def internal_snooze(request: Request):
+        """Adia por voz o lembrete/alarme que acabou de tocar (ou o que combinar com o texto) para daqui a N minutos."""
+        if not authorized(request):
+            return _error("acao interna nao autorizada", 403)
+        try:
+            payload = await _json(request)
+            service = _service(request)
+            minutes = int(payload.get("minutes") or 10)
+            query = str(payload.get("query") or "").strip()
+            items = [i.as_dict() for i in service.list()]
+            if query:
+                matches = find_matches(items, query) or [i for i in items if query.lower() in str(i.get("text", "")).lower()]
+            else:
+                fired = [i for i in items if i.get("fired_at")]
+                matches = sorted(fired, key=lambda i: str(i.get("fired_at")), reverse=True)[:1]
+            if not matches:
+                return _error("nao achei lembrete que tocou agora para adiar")
+            item = service.snooze(matches[0]["id"], minutes)
+            return {"success": True, "summary": f"adiado: '{item.text}' vai tocar de novo daqui a {minutes} min"}
+        except Exception as exc:
+            return _error(str(exc))
 
     @internal.post("/api/reminders/internal/cancel")
     async def internal_cancel(request: Request):

@@ -38,7 +38,7 @@ def _env_first(*names: str) -> str:
 
 
 def resolve_gemini_realtime_voice() -> str:
-    try:  # voz escolhida pelo Chefe ("Kira, troca a voz pra Kore"); vazio = a do .env
+    try:  # voz escolhida pelo o usuário ("Kira, troca a voz pra Kore"); vazio = a do .env
         from services.voice_profile import gemini_voice
         chosen = gemini_voice()
     except Exception:  # noqa: BLE001 - perfil quebrado nunca pode tirar a voz da Kira

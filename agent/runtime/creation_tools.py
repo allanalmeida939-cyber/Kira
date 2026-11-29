@@ -1,4 +1,4 @@
-"""Tools de criação de imagem: 'cria uma imagem de...', 'manda essa imagem pro Breno'."""
+"""Tools de criação de imagem: 'cria uma imagem de...', 'manda essa imagem pro Pedro'."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ class CreationToolsMixin:
 
     @function_tool(
         name="enviar_imagem_criada",
-        description="Manda pelo WhatsApp a última imagem criada ('manda essa imagem pro Breno').",
+        description="Manda pelo WhatsApp a última imagem criada ('manda essa imagem pro Pedro').",
     )
     async def enviar_imagem_criada(self, contato: str) -> str:
         try:

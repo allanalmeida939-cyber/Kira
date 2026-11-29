@@ -1,6 +1,7 @@
 """Tools de lembretes por voz: criam, listam e cancelam no backend e devolvem o resultado real."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 from datetime import datetime
 
@@ -37,10 +38,10 @@ class ReminderToolsMixin:
             "Cria um lembrete ou alarme de verdade. Para 'daqui a N minutos/horas' passe in_minutes; para um horário "
             "passe due_iso (ISO com offset -03:00, ex.: 2026-10-17T22:36:00-03:00). kind: 'reminder' ou 'alarm'; "
             "repeat: 'none', 'daily', 'weekly' ou 'monthly' (todo mês no mesmo dia). Remédio ou tarefa em intervalo ('de 8 em 8 horas por 10 dias'): "
-            "due_iso = primeiro horário, every_hours=8, for_days=10. no_celular=true quando o Chefe pedir o aviso no "
+            f"due_iso = primeiro horário, every_hours=8, for_days=10. no_celular=true quando o {kira_user_name()} pedir o aviso no "
             "celular ('me manda notificação no celular às 20h', 'me avisa no celular daqui a 10 min'): na hora certa a "
             "notificação chega no celular sozinha, sem você precisar mandar depois (pedido feito pelo celular já vai "
-            "para lá). O retorno diz o horário gravado ou o erro real. Só confirme ao usuário DEPOIS de receber sucesso."
+            "para lá). avisar: 'pc' quando ele disser só no PC/computador (NÃO vai ao celular), 'celular', 'tv' ou 'auto' (onde ele estiver). Se um lembrete/alarme ACABOU de tocar e ele pede 'me lembra daqui a N minutos', use snooze_reminder (adiar), não crie outro. O retorno diz o horário gravado ou o erro real. Só confirme ao usuário DEPOIS de receber sucesso."
         ),
     )
     async def create_reminder(
@@ -53,12 +54,13 @@ class ReminderToolsMixin:
         every_hours: float | None = None,
         for_days: float | None = None,
         no_celular: bool = False,
+        avisar: str = "auto",
     ) -> str:
         return await _call(
             "/api/reminders/internal/create",
             {
                 "text": text, "in_minutes": in_minutes, "due_iso": due_iso, "kind": kind, "repeat": repeat,
-                "every_hours": every_hours, "for_days": for_days, "notify_phone": bool(no_celular),
+                "every_hours": every_hours, "for_days": for_days, "notify_phone": bool(no_celular), "avisar": avisar,
             },
         )
 
@@ -72,6 +74,17 @@ class ReminderToolsMixin:
     )
     async def cancel_reminder(self, text_or_id: str) -> str:
         return await _call("/api/reminders/internal/cancel", {"query": text_or_id})
+
+    @function_tool(
+        name="snooze_reminder",
+        description=(
+            "Adia um lembrete ou alarme que acabou de tocar: ele toca/lembra de novo daqui a minutes minutos. Use quando, depois "
+            f"de você lembrar ou o alarme tocar, o {kira_user_name()} disser 'me lembra daqui a 20 minutos', 'adia 10 minutos', 'depois', "
+            "'daqui a uma hora'. query vazio = o último que tocou; ou um trecho do texto. Não crie um lembrete novo nesse caso."
+        ),
+    )
+    async def snooze_reminder(self, minutes: int = 10, query: str = "") -> str:
+        return await _call("/api/reminders/internal/snooze", {"minutes": int(minutes), "query": query})
 
     @function_tool(name="get_current_time", description="Devolve a data e a hora atuais (America/Fortaleza).")
     async def get_current_time(self) -> str:

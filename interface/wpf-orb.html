@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Orb da Kira (interface WPF)</title>
+<!-- 2026-11-19/21: o orb de plasma da interface WPF (mesmo desenho do plasmaUi.js), com reação bem visível ao estado:
+     ouvindo = anel ciano respirando; pensando = anel laranja girando; falando = orb pulsando com brilho rosa. -->
+<style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
+.orb-wrapper{position:absolute;inset:0;display:grid;place-items:center;transition:transform .12s linear}
+#kira-plasma-sky{display:none}
+/* 2026-11-21: o esfumado da borda do orb mora aqui (antes era uma mascara na janela WPF, cara sem placa de video) */
+body{-webkit-mask-image:radial-gradient(closest-side,#000 62%,transparent 100%);mask-image:radial-gradient(closest-side,#000 62%,transparent 100%)}
+.ring{position:absolute;left:50%;top:50%;width:250px;height:250px;margin:-125px 0 0 -125px;border-radius:50%;pointer-events:none;opacity:0;transition:opacity .35s}
+/* 2026-11-21: ouvindo = halo suave respirando (antes era um anel fixo, parecia uma linha) */
+#listen{background:radial-gradient(circle,transparent 55%,#72ddf733 66%,transparent 76%)}
+body.listening #listen{opacity:1;animation:breathe 3.2s ease-in-out infinite}
+/* Alan falando = ondas saindo do orb */
+.wave{border:2px solid #67e8f9;box-shadow:0 0 18px #67e8f9aa}
+body.user_speaking .wave{animation:ripple 1.5s ease-out infinite}
+body.user_speaking #w2{animation-delay:.5s}body.user_speaking #w3{animation-delay:1s}
+/* trabalhando/pensando = órbita laranja com cometa */
+#think{border:3px solid transparent;border-top-color:#fb923c;border-right-color:#fdba74;box-shadow:0 0 26px #fb923c88;animation:spin 1s linear infinite}
+#think2{width:280px;height:280px;margin:-140px 0 0 -140px;border:2px dashed #fbbf2466;animation:spin 4s linear infinite reverse}
+body.thinking #think,body.thinking #think2{opacity:1}
+/* Kira falando = pulso rosa */
+#speak{background:radial-gradient(circle,transparent 50%,#f472b677 60%,transparent 72%)}
+body.speaking #speak{opacity:1}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes breathe{0%,100%{transform:scale(.97);opacity:.35}50%{transform:scale(1.05);opacity:.9}}
+@keyframes ripple{0%{transform:scale(.8);opacity:.9}100%{transform:scale(1.45);opacity:0}}
+</style>
+</head>
+<body>
+<div class="orb-wrapper" id="wrap"></div>
+<div class="ring" id="listen"></div><div class="ring wave" id="w1"></div><div class="ring wave" id="w2"></div><div class="ring wave" id="w3"></div><div class="ring" id="think"></div><div class="ring" id="think2"></div><div class="ring" id="speak"></div>
+<script src="assets/vendor/three.min.js"></script>
+<script type="module">
+import { startPlasmaUi, paintSky } from './assets/js/ui/appearance/plasmaUi.js';
+document.documentElement.dataset.kiraUi = 'plasma';
+const current = { state: 'idle', voice: 0 };
+const wrap = document.getElementById('wrap');
+const speak = document.getElementById('speak');
+window.kiraSetState = (state) => {
+  current.state = ['listening', 'thinking', 'speaking', 'user_speaking'].includes(state) ? state : 'idle';
+  document.body.className = current.state;
+};
+// "volume" da fala: sílabas (ondas sobrepostas) — o orb pulsa como se fosse a voz
+let t = 0;
+(function tick() {
+  t += 1 / 60;
+  if (current.state === 'speaking' || current.state === 'user_speaking') {
+    const v = 0.45 + 0.3 * Math.abs(Math.sin(t * 7.3)) + 0.25 * Math.abs(Math.sin(t * 12.1 + 1.3));
+    current.voice = Math.min(1, v);
+    const k = 1 + current.voice * 0.09;
+    wrap.style.transform = `scale(${k.toFixed(3)})`;
+    speak.style.transform = `scale(${(1 + current.voice * 0.25).toFixed(3)})`;
+  } else {
+    current.voice = 0;
+    wrap.style.transform = '';
+  }
+  requestAnimationFrame(tick);
+})();
+startPlasmaUi({ getState: () => ({ ...current, state: current.state === 'user_speaking' ? 'listening' : current.state }) });
+document.getElementById('kira-plasma-sky')?.remove();
+const ACC = { roxo: ['#a855f7', '#f0abfc', '#72ddf7'], ciano: ['#22d3ee', '#a5f3fc', '#c4b5fd'], rosa: ['#ec4899', '#fbcfe8', '#72ddf7'], ambar: ['#f59e0b', '#fde68a', '#72ddf7'] };
+window.kiraSetAccent = (name) => {
+  const mix = (hex, to, k) => { const n = parseInt(hex.slice(1), 16), m = parseInt(to.slice(1), 16); const c = (sh) => Math.round(((n >> sh) & 255) * (1 - k) + ((m >> sh) & 255) * k); return '#' + [16, 8, 0].map((sh) => c(sh).toString(16).padStart(2, '0')).join(''); };
+  const a = /^#[0-9a-f]{6}$/i.test(name || '') ? [name, mix(name, '#ffffff', 0.55), mix(name, '#72ddf7', 0.5)] : (ACC[name] || ACC.roxo); // 2026-11-26: qualquer cor
+  window.kiraOrbAccent = { main: a[0], soft: a[1], listen: a[2] };
+  document.getElementById('listen').style.background = `radial-gradient(circle,transparent 55%,${a[2]}33 66%,transparent 76%)`;
+  return true;
+};
+window.kiraSky = (w, h) => { const c = document.createElement('canvas'); paintSky(c, w, h); return c.toDataURL('image/jpeg', 0.92); };
+window.chrome?.webview?.postMessage('pronto');
+</script>
+</body>
+</html>

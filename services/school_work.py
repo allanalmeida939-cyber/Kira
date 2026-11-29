@@ -7,6 +7,8 @@ figura e legenda, conclusão e referências; PDF pelo LibreOffice se pedido. No 
 """
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import asyncio
 import io
@@ -253,7 +255,7 @@ def build_docx(path: Path, content: dict[str, Any], cover: dict[str, str], image
 async def make_work(generate: Callable[[str], Awaitable[str]], *, tema: str, detalhes: str = "", formato: str = "pdf", onde: str = "",
                     autor: str = "", instituicao: str = "", cidade: str = "", secoes: int = 5) -> dict[str, Any]:
     secoes = max(2, min(MAX_SECTIONS, int(secoes or 5)))
-    content = parse_json(await generate(PROMPT.format(tema=tema, detalhes=f"Pedidos do Chefe: {detalhes}" if detalhes else "", secoes=secoes)))
+    content = parse_json(await generate(PROMPT.format(tema=tema, detalhes=f"Pedidos do {kira_user_name()}: {detalhes}" if detalhes else "", secoes=secoes)))
     if not content.get("secoes"):
         raise docs.DocumentError("O Gemini não devolveu o texto do trabalho; tente de novo.")
     async with httpx.AsyncClient(headers={"User-Agent": WIKIMEDIA_UA}, follow_redirects=True) as client:
@@ -261,7 +263,7 @@ async def make_work(generate: Callable[[str], Awaitable[str]], *, tema: str, det
     title = docs.safe_name(content.get("titulo") or tema, "Trabalho")
     suffix = ".pdf" if docs.fold(formato) == "pdf" else ".docx"
     folder, chosen = docs.output_folder(onde, suffix)
-    cover = {"tema": tema, "autor": autor or "Chefe", "instituicao": instituicao, "cidade": cidade or "Fortaleza", "ano": str(date.today().year)}
+    cover = {"tema": tema, "autor": autor or f"{kira_user_name()}", "instituicao": instituicao, "cidade": cidade or "", "ano": str(date.today().year)}
     word = docs.unique_path(folder if suffix == ".docx" else docs.default_folder(".docx"), title, ".docx")
     await asyncio.to_thread(build_docx, word, content, cover, list(images))
     final = word

@@ -1,6 +1,7 @@
 """Tools do Gemini para janelas e aplicativos do Windows (ver runtime.desktop_windows)."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import asyncio
 
@@ -71,6 +72,38 @@ class DesktopToolsMixin:
     )
     async def abrir_aplicativo(self, nome: str) -> str:
         return await asyncio.to_thread(desk.open_installed_app, nome)
+
+    @function_tool(
+        name="apelido_de_programa",
+        description=(
+            f"GUARDA PARA SEMPRE um apelido de programa que o {kira_user_name()} ensinou: 'quando eu falar VS Code é o Visual Studio "
+            "Code', 'zap do PC é o WhatsApp'. Use SEMPRE que ele ensinar um nome assim (não diga só 'vou lembrar': chame "
+            "esta ferramenta). apelido = como ele fala; nome = o nome real do programa."
+        ),
+    )
+    async def apelido_de_programa(self, apelido: str, nome: str) -> str:
+        return await asyncio.to_thread(desk.learn_app_alias, apelido, nome)
+
+    @function_tool(
+        name="aprender_regra",
+        description=(
+            f"GUARDA PARA SEMPRE uma regra/jeito que o {kira_user_name()} ENSINOU: 'quando eu falar X é Y', 'sempre que eu pedir tal "
+            "coisa faça assim', 'nunca faça aquilo', 'me chama de tal jeito', 'quando eu disser VS Code é o Visual "
+            "Studio Code'. CHAME SEMPRE que ele ensinar ou corrigir um jeito de fazer (nunca diga só 'vou lembrar' "
+            f"sem chamar). regra = a regra completa, clara, em uma frase ('Quando o {kira_user_name()} falar VS Code, é o Visual "
+            "Studio Code'). A partir daí siga a regra. acao='esquecer' (regra = parte do texto) e acao='listar'."
+        ),
+    )
+    async def aprender_regra(self, regra: str = "", acao: str = "aprender") -> str:
+        from services import taught_rules as tr
+
+        verb = str(acao or "").lower()
+        if verb.startswith("esque"):
+            return str(tr.forget(regra))
+        if verb.startswith("list"):
+            items = tr.rules()
+            return "Regras ensinadas: " + " | ".join(r["regra"] for r in items) if items else "Nenhuma regra ensinada ainda."
+        return tr.learn(regra)["fala"]
 
     @function_tool(
         name="ajustar_brilho",

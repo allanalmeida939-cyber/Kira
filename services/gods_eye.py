@@ -538,7 +538,9 @@ class GodsEyeData:
         if best is None or _num(best.get("score")) < ARCGIS_MIN_SCORE:
             return None
         where = best.get("location") or {}
-        return {"lat": _num(where.get("y")), "lon": _num(where.get("x")), "label": _text(best.get("address"), 80), "rank": 30.0}
+        exact = str((best.get("attributes") or {}).get("Addr_type") or "") in {"PointAddress", "Subaddress"} and _num(best.get("score")) >= 95
+        return {"lat": _num(where.get("y")), "lon": _num(where.get("x")), "label": _text(best.get("address"), 80), "rank": 30.0,
+                **({"exact": True} if exact else {})}
 
     async def geocode_near(self, place: str, lat: float, lon: float, radius_km: float = 60.0) -> dict[str, Any] | None:
         """Lugar perto de um ponto ("hospital da Unimed" perto de casa, não o de outro estado).
@@ -598,6 +600,19 @@ class GodsEyeData:
         name = _text(place, 80)
         if not name:
             return None
+        # 2026-11-24: a voz entende só parte ("Carioca 757" de "Rua Pomar Carioca 757") e caía em outra rua (Travessa
+        # Carioca, Rua Artur Carioca). Endereço com número que já foi achado certinho antes vence.
+        remembered = _remembered_address(name)
+        if remembered is not None:
+            logger.info("GODS_EYE_GEOCODE place=%r -> lembrado %r", name, remembered.get("label"))
+            return remembered
+        found = await self._geocode_fresh(name)
+        logger.info("GODS_EYE_GEOCODE place=%r -> %r", name, (found or {}).get("label"))
+        if found and found.get("exact"):
+            _remember_address(found)
+        return found
+
+    async def _geocode_fresh(self, name: str) -> dict[str, Any] | None:
 
         async def load():
             if STREET_WORDS_RE.match(name) or re.search(r"\d", name):
@@ -653,6 +668,57 @@ class GodsEyeData:
                     pass
             return parse_place(reverse if isinstance(reverse, dict) else {}, photos, lat, lon)
         return await self._cached(f"place:{lat:.5f}:{lon:.5f}", 3600.0, load)
+
+
+KNOWN_ADDRESSES_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "configs", "godseye_enderecos.json")
+_ADDR_STOP = {"rua", "r", "avenida", "av", "travessa", "tv", "alameda", "praca", "de", "da", "do", "das", "dos", "e", "em", "la",
+              "no", "na", "numero", "n", "fortaleza", "ceara", "ce", "brasil"}
+
+
+def _addr_words(text: str) -> tuple[set[str], set[str]]:
+    import unicodedata
+    plain = unicodedata.normalize("NFKD", str(text or "").lower()).encode("ascii", "ignore").decode()
+    tokens = re.findall(r"[a-z]+|\d+", plain)
+    return ({t for t in tokens if t.isalpha() and t not in _ADDR_STOP and len(t) > 2},
+            {t for t in tokens if t.isdigit() and len(t) <= 5})
+
+
+def _load_addresses() -> list[dict[str, Any]]:
+    try:
+        with open(KNOWN_ADDRESSES_PATH, encoding="utf-8") as fh:
+            items = json.load(fh)
+        return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def _remembered_address(name: str) -> dict[str, Any] | None:
+    """Endereço lembrado com o MESMO número e pelo menos uma palavra do nome da rua em comum."""
+    words, numbers = _addr_words(name)
+    if not numbers or not words:
+        return None
+    best, best_score = None, 0
+    for item in _load_addresses():
+        w, n = _addr_words(str(item.get("label") or ""))
+        if not (numbers & n):
+            continue
+        common = len(words & w)
+        if common and common > best_score:
+            best, best_score = item, common
+    if best is None:
+        return None
+    return {"lat": _num(best.get("lat")), "lon": _num(best.get("lon")), "label": _text(best.get("label"), 80), "rank": 30.0}
+
+
+def _remember_address(found: dict[str, Any]) -> None:
+    items = [i for i in _load_addresses() if i.get("label") != found.get("label")]
+    items.insert(0, {"label": found.get("label"), "lat": found.get("lat"), "lon": found.get("lon")})
+    try:
+        os.makedirs(os.path.dirname(KNOWN_ADDRESSES_PATH), exist_ok=True)
+        with open(KNOWN_ADDRESSES_PATH, "w", encoding="utf-8") as fh:
+            json.dump(items[:30], fh, ensure_ascii=False, indent=1)
+    except OSError:
+        pass
 
 
 def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:

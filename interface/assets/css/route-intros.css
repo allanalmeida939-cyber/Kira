@@ -99,7 +99,7 @@
 .krv[data-intro="lidar_neural_energia"].intro-run .krv-map .leaflet-tile-pane { opacity: .2; transition: opacity 1s ease; }
 .krv[data-intro="lidar_neural_energia"].intro-run.is-energy-done .krv-map .leaflet-tile-pane { opacity: .9; }
 
-/* o Windows do Chefe está com "mostrar animações" desligado; ele quer as animações da Kira: não seguimos o reduced-motion aqui */
+/* o Windows do Alan está com "mostrar animações" desligado; ele quer as animações da Kira: não seguimos o reduced-motion aqui */
 
 /* ===== Junções 1 + 2 + 3 + 4 + 5 + 10 (routeIntros.js: combo_*) ===== */
 .krv-fx-slit.is-thin { box-shadow: 0 0 10px 3px #c084fc, 0 0 40px 12px rgba(147, 51, 234, .5); }

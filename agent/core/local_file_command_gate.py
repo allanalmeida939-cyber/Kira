@@ -102,7 +102,7 @@ def detect_local_file_command(text: str) -> LocalFileCommand | None:
         normalized,
     )
     default_kind = next((kind for pattern, kind in default_kinds if folder_request and re.search(pattern, normalized)), None)
-    # "pasta teste kira" é uma pasta do Chefe com "kira" no nome, não o projeto: a tool abrir_item procura ela.
+    # "pasta teste kira" é uma pasta do usuário com "kira" no nome, não o projeto: a tool abrir_item procura ela.
     user_folder = re.search(r"\bpasta\s+(?:chamada\s+)?(\w+)\s+kira\b", normalized)
     if user_folder and user_folder.group(1) not in {"da", "do", "de", "na", "no", "projeto"}:
         logger.info("LOCAL_FILE_COMMAND_GATE_NOT_MATCHED reason=user_folder_named_kira")
@@ -126,11 +126,13 @@ def detect_local_file_command(text: str) -> LocalFileCommand | None:
         target_kind, path_hint = "downloads", "Downloads"
     elif re.search(r"\b(area de trabalho|desktop)\b", normalized):
         target_kind, path_hint = "desktop", "Desktop"
-    elif re.search(r"\b(musicas?|music)\b", normalized):
+    # imagens/músicas/vídeos só viram PASTA quando a frase fala de pasta ou "minhas/meus" (2026-11-15: "me mostra imagens
+    # do planeta Saturno" abria a pasta Imagens do PC em vez da galeria)
+    elif re.search(r"\b(musicas?|music)\b", normalized) and re.search(r"\b(pasta|minhas?|meus?)\b", normalized):
         target_kind, path_hint = "music", "Music"
-    elif re.search(r"\b(imagens?|pictures?)\b", normalized):
+    elif re.search(r"\b(imagens?|pictures?)\b", normalized) and re.search(r"\b(pasta|minhas?|meus?)\b", normalized):
         target_kind, path_hint = "pictures", "Pictures"
-    elif re.search(r"\b(videos?)\b", normalized):
+    elif re.search(r"\b(videos?)\b", normalized) and re.search(r"\b(pasta|minhas?|meus?)\b", normalized):
         target_kind, path_hint = "videos", "Videos"
     elif re.search(r"\b(explorador|explorer|gerenciador de arquivos)\b", normalized):
         target_kind, path_hint = "home", "~"

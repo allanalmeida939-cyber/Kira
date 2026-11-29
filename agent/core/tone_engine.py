@@ -1,4 +1,6 @@
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import re
 
@@ -43,7 +45,7 @@ def apply_kira_tone(texto_resposta: str, contexto: dict[str, object] | None) -> 
 
     if mode == "foco":
         tuned = text
-        tuned = re.sub(r"^(Chefe|Chefe|Homi),\s*", "", tuned, flags=re.IGNORECASE)
+        tuned = re.sub(rf"^(Chefe|{kira_user_name()}|Homi),\s*", "", tuned, flags=re.IGNORECASE)
         tuned = re.sub(r"^(Fechado|Certo|Beleza),?\s*", "", tuned, flags=re.IGNORECASE)
         tuned = _normalize_spaces(tuned)
         parts = re.split(r"(?<=[.!?])\s+", tuned)
@@ -51,7 +53,7 @@ def apply_kira_tone(texto_resposta: str, contexto: dict[str, object] | None) -> 
 
     if mode == "companheira":
         tuned = text
-        if not re.match(r"^(Chefe|Chefe|Homi),", tuned, flags=re.IGNORECASE):
+        if not re.match(rf"^(Chefe|{kira_user_name()}|Homi),", tuned, flags=re.IGNORECASE):
             tuned = f"Chefe, {tuned[0].lower() + tuned[1:] if len(tuned) > 1 else tuned.lower()}"
         return _normalize_spaces(tuned)
 

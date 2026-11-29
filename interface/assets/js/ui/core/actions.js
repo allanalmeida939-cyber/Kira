@@ -269,7 +269,7 @@ export function parseAction(raw) {
 
   if (source.type === 'ui_call') {
     // ida e volta com a tela do celular (Olho de Deus): só alvos e métodos conhecidos
-    const methods = { godseye: ['command', 'showPlace'], rota: ['show'] };
+    const methods = { godseye: ['command', 'showPlace'], rota: ['show'], native: ['deviceInfo', 'scanTvs', 'irSend', 'lan', 'contacts'], webcam: ['show', 'hide'], pcscreen: ['show', 'hide'] }; // native = app Android
     if (typeof source.id !== 'string' || !/^[0-9a-f]{8,40}$/.test(source.id)) return null;
     if (!(methods[source.target] || []).includes(source.method)) return null;
     if (!source.args || typeof source.args !== 'object' || Array.isArray(source.args)) return null;

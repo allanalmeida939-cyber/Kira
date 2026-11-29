@@ -183,7 +183,7 @@ class VoiceWatchdog:
             chunk_age_ms: float | None = None
             if self._last_audio_chunk_at > 0.0:
                 chunk_age_ms = (now - self._last_audio_chunk_at) * 1000.0
-            logger.info(
+            logger.debug(
                 "VOICE_WATCHDOG_STATE state=%s speech_id=%s age_ms=%.0f last_chunk_age_ms=%s",
                 state.value,
                 self._current_speech_id or "none",

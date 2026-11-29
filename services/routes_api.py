@@ -1,7 +1,8 @@
 """Rotas da tool 'rota' (services/routes.py): calcula, faz a rota aparecer flutuando na tela (mapa com zoom, modelo
-escolhido pelo Chefe) e devolve os números e as linhas de ônibus para a Kira falar."""
+escolhido pelo o usuário) e devolve os números e as linhas de ônibus para a Kira falar."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import hmac
 import logging
@@ -16,7 +17,7 @@ from services.routes import MODE_NAMES, MODES, RoutePlanner
 logger = logging.getLogger("kira.app.routes")
 
 HOME_ENV = "KIRA_CASA"
-# modelo escolhido pelo Chefe (cockpit, holograma, itinerario, radar): layout, entrada e desenho da rota
+# modelo escolhido pelo o usuário (cockpit, holograma, itinerario, radar): layout, entrada e desenho da rota
 STYLE_ENV = "KIRA_ROTA_ESTILO"
 STYLES = ("cockpit", "holograma", "itinerario", "radar", "fusao1", "fusao2", "fusao3", "fusao4")
 # entrada da rota escolhida (routeIntros.js); vazio = a entrada própria do modelo
@@ -66,7 +67,7 @@ def create_routes_router(planner: RoutePlanner, *, token_provider: Callable[[], 
         if origin.lower() in HOME_WORDS:
             origin = home_address()
             if not origin:
-                return {"ok": False, "message": ("Não sei o endereço da casa do Chefe. Pergunte de onde ele sai (rua, bairro e cidade); "
+                return {"ok": False, "message": (f"Não sei o endereço da casa do {kira_user_name()}. Pergunte de onde ele sai (rua, bairro e cidade); "
                                                  f"para não perguntar mais, o endereço vai no .env como {HOME_ENV}.")}
         try:
             plan = await planner.plan(origin, destination, mode, str(body.get("official") or ""))

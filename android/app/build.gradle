@@ -1,0 +1,33 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.kira.app'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.kira.app'
+        minSdk 26
+        targetSdk 35
+        versionCode 6
+        versionName '1.5'
+        // endereço padrão da Kira (Tailscale); dá para trocar dentro do app
+        buildConfigField 'String', 'KIRA_URL', "\"${project.findProperty('kiraUrl') ?: ''}\""
+    }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        kira {
+            storeFile file(System.getenv('KIRA_KEYSTORE') ?: 'kira-release.jks')
+            storePassword System.getenv('KIRA_KEYSTORE_PASS') ?: ''
+            keyAlias 'kira'
+            keyPassword System.getenv('KIRA_KEYSTORE_PASS') ?: ''
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false; signingConfig signingConfigs.kira }
+        debug { signingConfig signingConfigs.kira }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.11.0'
+}

@@ -1,7 +1,7 @@
 """Personalidade por contato (2026-11-07): a Kira trata cada contato do jeito que ele a trata.
 
 Cada mensagem recebida mexe numa nota de -100 (grosso) a +100 (carinhoso), guardada por contato em
-configs/contact_moods.json. Sem nota formada, vale a personalidade das Configurações. Na aba WhatsApp o Chefe
+configs/contact_moods.json. Sem nota formada, vale a personalidade das Configurações. Na aba WhatsApp o usuário
 pode fixar uma personalidade para o contato ("manual"), que vence a nota.
 """
 

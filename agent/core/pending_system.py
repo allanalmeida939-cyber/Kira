@@ -826,7 +826,7 @@ class PendingRegistry:
             # rastreamento de status. Sem este skip, o loop proativo os entrega
             # DE NOVO -> duas falas competindo pelo canal de voz (uma generica do
             # scheduler, outra "com personalidade" do pending), causando a
-            # divergencia/corte que o usuario via ("Tudo certo, Chefe." em vez do
+            # divergencia/corte que o usuario via ("Tudo certo, o usuário." em vez do
             # lembrete). O scheduler e o dono correto de lembretes explicitos
             # porque dispara sempre, sem os gates de "bom momento" do pending.
             if str(getattr(item, "app_origem", "") or "").strip().lower() == "reminder_scheduler":

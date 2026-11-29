@@ -1,4 +1,4 @@
-"""Testes nunca gravam na memória real do Chefe nem falam na tela dele.
+"""Testes nunca gravam na memória real do Alan nem falam na tela dele.
 
 Antes do primeiro teste, o registro da última conversa (configs/session_recap.json), o histórico do dia
 (memory/local/conversas) e os interesses (configs/interests.json) passam a existir só na memória do processo de teste,

@@ -1,5 +1,5 @@
 export const MAIN_WINDOW_ID = 'w1';
-// Tela aberta pelo celular: vê o que é da principal e o que foi aberto para ela (Chefe usando o celular).
+// Tela aberta pelo celular: vê o que é da principal e o que foi aberto para ela (Alan usando o celular).
 export const PHONE_WINDOW_ID = 'celular';
 
 /** Ação sem windowId pertence à janela principal; mudanças de conteúdo ('window') são só dos satélites. */

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Segurar o ícone da Kira: "Falar com a Kira" abre já com o microfone ligado (dá para arrastar para a tela inicial) -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="falar" android:enabled="true" android:icon="@drawable/kira_icon_round"
+        android:shortcutShortLabel="@string/atalho_falar" android:shortcutLongLabel="@string/atalho_falar">
+        <intent android:action="com.kira.app.TALK" android:targetPackage="com.kira.app" android:targetClass="com.kira.app.MainActivity" />
+    </shortcut>
+</shortcuts>

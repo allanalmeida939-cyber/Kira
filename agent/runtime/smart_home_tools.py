@@ -1,6 +1,7 @@
 """Tool 'casa' (services/smart_home_api.py): aparelhos do Wi-Fi de casa e controle da TV LG / Chromecast."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import asyncio
 import json
@@ -18,6 +19,18 @@ except ImportError:  # pragma: no cover - execução como pacote agent.*
     from agent.runtime.media_tools import _post_local
 
 logger = logging.getLogger(__name__)
+
+
+async def _publish_action_card(*, titulo: str, detalhe: str = "", icone: str = "acao") -> None:
+    """Cartão "o que a Kira fez" no chat (ChatView desenha message.action). Fica na conversa salva."""
+    try:
+        await _post_local("/api/transcription/publish", {
+            "text": f"{titulo} — {detalhe}" if detalhe else titulo,
+            "speaker": "kira", "source": "tool_action", "final": True, "message_type": "action",
+            "action": {"titulo": titulo[:80], "detalhe": detalhe[:120], "icone": icone},
+        }, read_timeout=3.0)
+    except Exception as exc:  # noqa: BLE001 - cartão é extra
+        logger.info("ACTION_CARD_PUBLISH_FAILED reason=%s", type(exc).__name__)
 
 
 class SmartHomeToolsMixin:
@@ -50,12 +63,23 @@ class SmartHomeToolsMixin:
             done.set()
             watcher.cancel()
         ok = bool(result.get("ok"))
+        show = result.get("serie_info") if ok else None
+        if isinstance(show, dict) and show.get("titulo"):
+            await _publish_action_card(
+                titulo=str(show.get("titulo")),
+                detalhe=" · ".join(p for p in (
+                    str(show.get("app") or "").upper(),
+                    f"TEMPORADA {show['temporada']}" if show.get("temporada") else "",
+                    f"EPISÓDIO {show['episodio']}" if show.get("episodio") else "",
+                ) if p),
+                icone="tv",
+            )
         await self._tv_say(str(result.get("fala") or ("Pronto, já está passando na TV." if ok else "Não consegui colocar na TV.")))
 
     @function_tool(
         name="casa",
         description=(
-            "Casa inteligente pelo Wi-Fi (os aparelhos que o Chefe adicionou). Use SEMPRE que o pedido citar TV, televisão, "
+            f"Casa inteligente pelo Wi-Fi (os aparelhos que o {kira_user_name()} adicionou). Use SEMPRE que o pedido citar TV, televisão, "
             "Chromecast ou caixa de som — nunca o volume do PC. aparelho: o nome ('TV da sala'), 'tv' ou vazio (= a TV dele). "
             "acao na TV LG: 'ligar', 'desligar', 'volume' (valor 0-100), 'aumentar', 'diminuir', 'mudo', 'desmutar', "
             "'youtube' (valor = música ou vídeo a buscar: 'coloca Charlie Brown na TV'), 'abrir' (valor = app: Netflix, Globoplay, "
@@ -67,7 +91,12 @@ class SmartHomeToolsMixin:
             "'o que esta passando', 'pausar', 'tocar' (pausar/continuar o que passa na TV: SEMPRE esta ação direta, rápida — "
             "nunca 'tarefa'; ela já sabe quantos OK cada app pede), 'voltar', 'home', 'ok', 'cima', 'baixo', 'esquerda', 'direita'. "
             "'tarefa' (valor = o objetivo inteiro, ex.: 'abrir Como Eu Conheci Sua Mãe no Prime IPTV e continuar de onde parou'): a Kira olha a tela da TV e aperta os botões sozinha até chegar — use para filme, série, canal ou qualquer coisa dentro de um app (Prime IPTV, Netflix...). Roda em segundo plano: diga só 'vou colocar, um instante'; ela avisa sozinha se demorar e confirma em voz quando terminar (não diga que já está passando). No Chromecast: 'pausar', 'tocar', 'parar', 'volume', 'mudo'. 'controle' abre na TELA DA KIRA o painel Casa com o controle remoto (use para 'abre o controle da TV'; 'apps' só lista os apps instalados na TV). Outras: 'listar' "
-            "(aparelhos do Chefe), 'procurar' (olhar a rede), 'renomear' (valor = nome novo). Só confirme uma ação de aparelho quando o JSON trouxer ok=true e confirmed=true; "
+            f"(aparelhos do {kira_user_name()}), 'procurar' (olhar a rede), 'renomear' (valor = nome novo). "
+            "'ver' = OLHA a tela da TV e diz o que aparece ('o que tem na TV?', 'o que você tá vendo na TV?', 'olha a TV'; "
+            f"valor = a pergunta) — NUNCA use tela_kira/tv_tela para isso. 'ensinar' = o {kira_user_name()} ENSINA um caminho na TV "
+            "('pra colocar minha série abre o ZX, desce até Continuar assistindo, é a segunda capa'): valor = o caminho "
+            "inteiro com o app e os passos; fica guardado e a 'tarefa' passa a seguir esse caminho. Em 'tarefa' sobre a "
+            "série dele, mande o objetivo completo (app, série e 'continuar de onde parou'). Só confirme uma ação de aparelho quando o JSON trouxer ok=true e confirmed=true; "
             "ok=false ou confirmed=false significa que nada foi confirmado. Fale curto."
         ),
     )
@@ -93,9 +122,47 @@ class SmartHomeToolsMixin:
 
 
     @function_tool(
+        name="tv_aprender",
+        description=(
+            f"Guarda o que o {kira_user_name()} assiste na TV para usar depois: série, APLICATIVO onde assiste e onde parou. Use quando ele "
+            "ENSINAR ou CORRIGIR ('agora eu assisto Como Eu Conheci Sua Mãe no ZUXO', 'troquei o Prime IPTV pelo ZUXO', "
+            "'parei no episódio 5 da temporada 7', 'minha série agora é tal'). Também 'consultar=true' para responder "
+            "'que série eu tô vendo / onde parei'. Depois disso, 'coloca minha série' = casa acao='tarefa' com valor "
+            "'colocar minha série e continuar de onde parei' (a TV já sabe série, app e episódio). serie vazia = a atual."
+        ),
+    )
+    async def tv_aprender(self, serie: str = "", aplicativo: str = "", temporada: int = 0, episodio: int = 0, consultar: bool = False) -> str:
+        try:
+            from services.tv_watch_history import current, find, remember
+        except ImportError:  # pragma: no cover
+            return "Memória de séries indisponível."
+        if consultar:
+            item = find(serie) if serie else current()
+            if not item:
+                return "Ainda não sei qual série você está vendo."
+            onde = f", parou na temporada {item.get('temporada') or '?'}, episódio {item.get('episodio') or '?'}" if item.get("temporada") or item.get("episodio") else ""
+            return f"{item.get('titulo')}" + (f" no {item['app']}" if item.get("app") else "") + onde + "."
+        try:
+            item = await asyncio.to_thread(remember, serie, aplicativo, temporada, episodio, source="voz")
+        except ValueError:
+            return "Qual é a série?"
+        if aplicativo.strip():
+            try:  # a preferência antiga (ex.: Prime IPTV) é substituída para o agente da TV não abrir o app velho
+                from services.experience_memory import get_experience_memory
+                await asyncio.to_thread(get_experience_memory().remember_preference,
+                                        f"{kira_user_name()} assiste séries na TV pelo aplicativo {aplicativo.strip()}",
+                                        context={"app": aplicativo.strip(), "task_type": "series", "device": "TV LG webOS"},
+                                        scope="task:series", source="explicit:tv_aprender")
+            except Exception as exc:  # noqa: BLE001
+                logger.info("TV_APRENDER_PREFERENCE_SKIPPED reason=%s", type(exc).__name__)
+        onde = f", temporada {item.get('temporada')}, episódio {item.get('episodio')}" if item.get("temporada") or item.get("episodio") else ""
+        return f"Guardado: {item.get('titulo')}" + (f" no {item.get('app')}" if item.get("app") else "") + onde + ". Confirme curto."
+
+    @function_tool(
         name="tv_tela",
         description=(
             "A TV LG como TELA EXTRA da Kira (página em tela cheia no navegador da TV, com o orbe que fala junto). "
+            "NÃO é para ver o que está passando na TV: 'o que tem/está na TV?' = casa acao='ver'. "
             "acao: 'ativar' = A KIRA VAI PRA TV ('vai pra TV', 'coloca a tela da Kira / sua tela na TV'): abre a tela dela na TV, "
             "TUDO passa a aparecer lá (painéis, Olho de Deus, música, imagens) e a VOZ sai pela TV; a resposta só volta quando a TV "
             "estiver pronta, então NÃO diga 'pronto' antes (diga no máximo 'indo pra TV'). Depois disso: 'mostra X no computador' = "
@@ -119,7 +186,7 @@ class SmartHomeToolsMixin:
             "Painel que já está na TV (veja o estado das telas) se altera lá: atualize o mesmo, não crie outro no PC. Abas: música vai para a TV com mostrar o_que='musica'; WhatsApp, "
             "e-mail e dados pessoais NUNCA vão para a TV. "
             "'limites'. Com a TV ativa, os painéis são sorteados entre a tela principal, a janela extra e a TV. A LG não "
-            "deixa mudar o menu do sistema. Na 1ª vez a TV pode pedir para aceitar a Kira: peça ao Chefe. "
+            f"deixa mudar o menu do sistema. Na 1ª vez a TV pode pedir para aceitar a Kira: peça ao {kira_user_name()}. "
             "Só confirme quando vier ok=true."
         ),
     )
@@ -159,7 +226,7 @@ _duck_state = {"at": 0.0, "task": None}
 
 
 def duck_tv_on_wake(text: str) -> None:
-    """Chefe chamou "Kira" com mídia tocando na TV: abaixa o volume da TV e devolve em 25 s.
+    """o usuário chamou "Kira" com mídia tocando na TV: abaixa o volume da TV e devolve em 25 s.
     O serviço só mexe se a própria Kira pôs mídia na TV nas últimas horas (senão nem conecta).
     KIRA_TV_DUCK=0 desliga."""
     if os.getenv("KIRA_TV_DUCK", "1").strip().lower() in {"0", "false", "off", "no"} or not _WAKE_RE.search(str(text or "")):

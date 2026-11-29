@@ -1,6 +1,7 @@
 """Ferramenta 'voz' (2026-11-05): trocar, voltar e explicar a voz da Kira (services/voice_profile.py)."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 from livekit.agents import function_tool
 
@@ -22,7 +23,7 @@ class VoiceToolsMixin:
         description=(
             "Voz da Kira. acao: trocar (nome = voz do Gemini como Kore, Aoede, Puck... ou voz clonada registrada) | "
             "voltar (volta para a voz original, sempre guardada: 'volta pra sua voz') | explicar (como funciona e como "
-            "clonar uma voz com o VoiceStudio, para ensinar o Chefe) | registrar_clone (nome + url do servidor VoiceStudio)."
+            f"clonar uma voz com o VoiceStudio, para ensinar o {kira_user_name()}) | registrar_clone (nome + url do servidor VoiceStudio)."
         ),
     )
     async def voz(self, acao: str, nome: str = "", url: str = "") -> str:

@@ -84,7 +84,7 @@ def attach_session_voice_probe(*, session, logger: logging.Logger, on_latency_cr
 
     @session.on("user_state_changed")
     def _on_user_state_changed(event) -> None:
-        logger.debug(
+        logger.info(  # 2026-11-22: info (não debug): o servidor lê esta linha para o orb reagir quando o usuário fala
             "LiveKit voice: user_state %s -> %s",
             getattr(event, "old_state", "?"),
             getattr(event, "new_state", "?"),

@@ -1,4 +1,4 @@
-// Casa inteligente (menu hambúrguer), 2026-10-31: em cima só os aparelhos que o Chefe adicionou, cada um num cartão com
+// Casa inteligente (menu hambúrguer), 2026-10-31: em cima só os aparelhos que o Alan adicionou, cada um num cartão com
 // os controles grandes (TV LG: ligar, desligar, volume, mudo, YouTube e apps). A rede inteira (o que a Kira achou no
 // Wi-Fi) fica escondida em "Adicionar aparelho": de lá, um toque em "Adicionar" dá o nome e ele passa para cima.
 
@@ -58,7 +58,7 @@ export function createSmartHomePanel() {
       drawerBar.append(drawerNote, rescan);
       const manual = el(doc, 'form', 'kui-home-add');
       const ipInput = el(doc, 'input');
-      ipInput.placeholder = 'IP (ex.: 192.168.0.50)';
+      ipInput.placeholder = 'IP (ex.: 192.168.100.50)';
       ipInput.id = 'kui-home-add-ip';
       const nameInput = el(doc, 'input');
       nameInput.placeholder = 'Nome (ex.: TV da sala)';
@@ -74,6 +74,80 @@ export function createSmartHomePanel() {
       side.append(drawer);
       root.append(left, side);
       container.appendChild(root);
+
+      // Celular (2026-11-08): abas em vez de tudo junto — Aparelhos | Controle | Infravermelho (controle universal
+      // pelo emissor IR do próprio celular, só no app Android da Kira)
+      const phone = doc.documentElement.classList.contains('kira-remote') || win.matchMedia?.('(max-width: 760px)')?.matches;
+      const ir = win.KiraNative && typeof win.KiraNative.irSend === 'function';
+      const tabs = el(doc, 'div', 'kui-home-tabs');
+      const irBox = el(doc, 'section', 'kui-remote kui-ir'); // mesmo desenho do controle Wi-Fi
+      const setTab = (t) => { root.dataset.tab = t; tabs.querySelectorAll('button').forEach((b) => b.classList.toggle('is-on', b.dataset.t === t)); };
+      if (phone) {
+        for (const [t, label] of [['aparelhos', 'Aparelhos'], ['controle', 'Controle'], ...(ir ? [['ir', 'Infravermelho']] : [])]) {
+          const b = el(doc, 'button', 'kui-home-tab', label);
+          b.type = 'button';
+          b.dataset.t = t;
+          b.addEventListener('click', () => setTab(t));
+          tabs.append(b);
+        }
+        root.prepend(tabs);
+        root.classList.add('is-phone');
+        setTab('aparelhos');
+      }
+      if (ir) {
+        // Controle UNIVERSAL por infravermelho (2026-11-08): sem escolher marca — cada tecla manda o código das marcas
+        // mais comuns em sequência (LG/NEC, Samsung32, Sony/SIRC) e a TV obedece ao da marca dela.
+        const LG = { ligar: 0x08, entrada: 0x0B, inicio: 0x7C, menu: 0x43, info: 0xAA, sair: 0x5B, mudo: 0x09, 'vol+': 0x02, 'vol-': 0x03,
+          'ch+': 0x00, 'ch-': 0x01, ok: 0x44, cima: 0x40, baixo: 0x41, esq: 0x07, dir: 0x06, voltar: 0x28,
+          1: 0x11, 2: 0x12, 3: 0x13, 4: 0x14, 5: 0x15, 6: 0x16, 7: 0x17, 8: 0x18, 9: 0x19, 0: 0x10 };
+        const SAMSUNG = { ligar: 0x02, entrada: 0x01, inicio: 0x79, menu: 0x1A, info: 0x1F, sair: 0x2D, mudo: 0x0F, 'vol+': 0x07, 'vol-': 0x0B,
+          'ch+': 0x12, 'ch-': 0x10, ok: 0x68, cima: 0x60, baixo: 0x61, esq: 0x65, dir: 0x62, voltar: 0x58,
+          1: 0x04, 2: 0x05, 3: 0x06, 4: 0x08, 5: 0x09, 6: 0x0A, 7: 0x0C, 8: 0x0D, 9: 0x0E, 0: 0x11 };
+        const SONY = { ligar: 21, entrada: 37, inicio: 96, menu: 96, info: 58, sair: 99, mudo: 20, 'vol+': 18, 'vol-': 19,
+          'ch+': 16, 'ch-': 17, ok: 101, cima: 116, baixo: 117, esq: 52, dir: 51, voltar: 35,
+          1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 7: 6, 8: 7, 9: 8, 0: 9 };
+        const bits = (byte, n = 8) => { const out = []; for (let i = 0; i < n; i += 1) out.push(560, (byte >> i) & 1 ? 1690 : 560); return out; };
+        const nec = (addr, code) => [9000, 4500, ...bits(addr), ...bits(addr ^ 0xFF), ...bits(code), ...bits(code ^ 0xFF), 560];
+        const sam = (code) => [4500, 4500, ...bits(0x07), ...bits(0x07), ...bits(code), ...bits(code ^ 0xFF), 560];
+        const sony = (code) => { // SIRC 12 bits, 40 kHz, mandado 3x
+          const one = [2400, 600]; for (let i = 0; i < 7; i += 1) one.push((code >> i) & 1 ? 1200 : 600, 600);
+          for (let i = 0; i < 5; i += 1) one.push((1 >> i) & 1 ? 1200 : 600, 600);
+          one[one.length - 1] = 25000; return [...one, ...one, ...one.slice(0, -1)];
+        };
+        const irNote = el(doc, 'span', 'kui-remote-note', 'Aponte o celular para a TV');
+        const press = (label, name) => {
+          const jobs = [];
+          if (LG[name] !== undefined) jobs.push([38000, nec(0x04, LG[name])]);
+          if (SAMSUNG[name] !== undefined) jobs.push([38000, sam(SAMSUNG[name])]);
+          if (SONY[name] !== undefined) jobs.push([40000, sony(SONY[name])]);
+          let ok = false;
+          for (const [freq, times] of jobs) {
+            const r = win.KiraNative.irSend({ frequencia: freq, padrao: times.join(',') });
+            ok = ok || Boolean(r && r.ok);
+          }
+          win.KiraNative.vibrate?.(25);
+          irNote.textContent = ok ? `✓ ${label}` : 'Este celular não mandou o infravermelho.';
+        };
+        const irKey = (label, name, cls = '') => {
+          const b = el(doc, 'button', `kui-rk ${cls}`, ICONS[label] ? '' : label);
+          if (ICONS[label]) b.append(icon(doc, label));
+          b.type = 'button';
+          b.addEventListener('click', () => press(label, name));
+          return b;
+        };
+        const g = (cls, ...k) => { const x = el(doc, 'div', cls); x.append(...k); return x; };
+        irBox.append(
+          el(doc, 'b', 'kui-ir-title', 'Controle universal'),
+          g('kui-r-top', irKey('power', 'ligar', 'is-power'), irKey('Entrada', 'entrada'), irKey('house', 'inicio'), irKey('Menu', 'menu'), irKey('Info', 'info')),
+          g('kui-r-nums', ...'123456789'.split('').map((n) => irKey(n, n)), irKey('🔇', 'mudo'), irKey('0', '0'), irKey('Sair', 'sair')),
+          g('kui-r-mid',
+            g('kui-r-rock', irKey('+', 'vol+'), el(doc, 'small', '', 'VOL'), irKey('−', 'vol-')),
+            g('kui-r-pad', irKey('▲', 'cima', 'u'), irKey('◀', 'esq', 'l'), irKey('OK', 'ok', 'ok'), irKey('▶', 'dir', 'r'), irKey('▼', 'baixo', 'd')),
+            g('kui-r-rock', irKey('+', 'ch+'), el(doc, 'small', '', 'CH'), irKey('−', 'ch-'))),
+          g('kui-r-row', irKey('↩ Voltar', 'voltar'), irKey('Sair', 'sair')),
+          irNote);
+        root.append(irBox);
+      }
 
       const api = async (path, body, limitMs = 15000) => {
         const stop = new win.AbortController();
@@ -217,6 +291,7 @@ export function createSmartHomePanel() {
         yt.addEventListener('submit', (event) => { event.preventDefault(); if (query.value.trim()) send('youtube', query.value.trim()); });
         remote.append(yt, appList, note);
         side.append(remote);
+        if (root.classList.contains('is-phone')) setTab('controle'); // no celular o controle abre na aba dele
       }
 
       function row(device, isMine) {

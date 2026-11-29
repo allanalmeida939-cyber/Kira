@@ -48,7 +48,7 @@
   // rede de pontos de luz ligados (leve: no máximo ~110 pontos, 30 quadros por segundo)
   const canvas = $('ks2-field');
   const ctx = canvas && canvas.getContext('2d');
-  // o Windows do Chefe está com "mostrar animações" desligado (reduced-motion), mas ele quer a rede de luz andando
+  // o Windows do Alan está com "mostrar animações" desligado (reduced-motion), mas ele quer a rede de luz andando
   const still = false;
   let w = 0, h = 0, pts = [], last = 0, frame = 0;
   function size() {

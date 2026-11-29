@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 
-PROFILE_PATH = Path(__file__).resolve().parent / "user_profile.json"
+PROFILE_PATH = Path(__file__).resolve().parent / "data" / "user_profile.json"
 
 
 class ProfileStoreError(Exception):

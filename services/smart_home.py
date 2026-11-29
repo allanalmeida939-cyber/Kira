@@ -8,6 +8,8 @@ desligar, mudo; na 1ª vez a TV pede para aceitar na tela). O resto aparece na l
 """
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import asyncio
 import contextlib
@@ -51,7 +53,7 @@ def tv_learn(app_id: str, **actions: list[str]) -> None:
     data.setdefault("apps", {}).setdefault(app_id, {}).update(actions)
     TV_LEARNED_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     logger.info("TV_LEARNED app=%s %s", app_id, actions)
-STATE_FILE = ROOT / "configs" / "smart_home.json"  # nomes que o Chefe deu, chave da TV LG, último resultado
+STATE_FILE = ROOT / "configs" / "smart_home.json"  # nomes que o usuário deu, chave da TV LG, último resultado
 MDNS_SERVICES = {
     "_googlecast._tcp.local.": "Google / Chromecast", "_airplay._tcp.local.": "AirPlay", "_spotify-connect._tcp.local.": "Spotify Connect",
     "_ipp._tcp.local.": "Impressora", "_printer._tcp.local.": "Impressora", "_hap._tcp.local.": "HomeKit",
@@ -325,12 +327,12 @@ class SmartHome:
             return list(found.values())
 
     def mine(self) -> list[Device]:
-        """Os aparelhos que o Chefe adicionou (deu nome ou adicionou à mão): é o que aparece no painel e o que a Kira usa."""
+        f"""Os aparelhos que o {kira_user_name()} adicionou (deu nome ou adicionou à mão): é o que aparece no painel e o que a Kira usa."""
         return [device for device in self.devices.values() if device.nickname or device.kind == "adicionado à mão"]
 
     def find(self, wanted: str) -> Device | None:
-        """Pelo IP, pelo nome dado, pelo tipo ("tv", "televisão", "chromecast") ou, sem nome nenhum, o único aparelho que
-        a Kira controla. Os aparelhos do Chefe vêm antes dos só vistos na rede ("coloca na TV" = a TV da sala dele)."""
+        f"""Pelo IP, pelo nome dado, pelo tipo ("tv", "televisão", "chromecast") ou, sem nome nenhum, o único aparelho que
+        a Kira controla. Os aparelhos do {kira_user_name()} vêm antes dos só vistos na rede ("coloca na TV" = a TV da sala dele)."""
         key = " ".join(str(wanted or "").strip().lower().split())
         if key in self.devices:
             return self.devices[key]
@@ -376,6 +378,10 @@ class SmartHome:
         started = time.perf_counter()
         result: dict[str, Any] | None = None
         normalized_action = str(action or "").strip().lower()
+        if normalized_action in {"energia", "alternar"} and device.control == "lgtv":
+            # 2026-11-22: botão único do controle (antes eram dois e o cartão adivinhava o estado: 3 cliques p/ desligar)
+            normalized_action = "desligar" if await self._probe_lg_tcp(device) else "ligar"
+            action = normalized_action
         try:
             if device.control == "chromecast":
                 result = await asyncio.to_thread(self._cast, device, normalized_action, value)
@@ -547,7 +553,7 @@ class SmartHome:
                 await client.power_off()
             elif action == "volume":
                 await client.set_volume(int(max(0, min(100, float(value or 15)))))
-            elif action == "abaixar_para_ouvir":  # Chefe chamou a Kira com a TV alta: abaixa até ela responder
+            elif action == "abaixar_para_ouvir":  # o usuário chamou a Kira com a TV alta: abaixa até ela responder
                 current = int(await client.get_volume() or 0)
                 ducked = self.__dict__.setdefault("_tv_ducked", {})
                 if current <= 12 or device.ip in ducked:
@@ -560,7 +566,7 @@ class SmartHome:
                 if before is None:
                     return {"ok": True, "confirmed": False, "feito": action}
                 current = int(await client.get_volume() or 0)
-                if current <= max(6, before // 3):  # se o Chefe mexeu no volume nesse meio-tempo, fica o dele
+                if current <= max(6, before // 3):  # se o usuário mexeu no volume nesse meio-tempo, fica o dele
                     await client.set_volume(int(before))
                 value = before
             elif action == "mudo":
@@ -573,9 +579,12 @@ class SmartHome:
                 await client.set_mute(False)
             elif action == "youtube":
                 # "coloca tal música na TV": acha o vídeo exato (busca da Kira) e manda o YouTube da TV abrir ELE. YouTube
-                # fechado abre na tela de escolher conta (o Chefe tem 3): OK na conta marcada e só então o vídeo.
-                query = " ".join(str(value or "").split())[:120]
-                video = await self._first_video(query) if query else None
+                # fechado abre na tela de escolher conta (o usuário tem 3): OK na conta marcada e só então o vídeo.
+                if isinstance(value, dict) and value.get("videoId"):  # vídeo já escolhido (plano B da TV, 2026-11-24)
+                    video, query = dict(value), str(value.get("title") or "")
+                else:
+                    query = " ".join(str(value or "").split())[:120]
+                    video = await self._first_video(query) if query else None
                 if str(await client.get_current_app() or "") != "youtube.leanback.v4":
                     await client.launch_app("youtube.leanback.v4")
                     await asyncio.sleep(8)
@@ -597,7 +606,26 @@ class SmartHome:
                 if found is None:
                     return {"ok": False, "message": f"Não achei '{value}' na TV.", "apps": sorted({str(app["title"]) for app in apps})}
                 await client.launch_app(found["id"])
+                # 2026-11-11: confirmava "abri" sem conferir e nada acontecia na TV; agora olha qual app ficou na frente
+                opened = ""
+                for _ in range(8):
+                    await asyncio.sleep(1.0)
+                    opened = str(await client.get_current_app() or "")
+                    if opened == found["id"]:
+                        break
+                if opened != found["id"]:
+                    return {"ok": False, "confirmed": False, "aparelho": device.label,
+                            "fala": f"Mandei abrir {found.get('title')}, mas a TV não mudou para ele. Não diga que abriu."}
                 value = found.get("title")
+            elif action == "ver":  # "o que tem na TV?": foto da tela + descrição (NUNCA abre a tela da Kira na TV)
+                from services.tv_agent import describe_screen
+                text = await describe_screen(client, str(value or ""))
+                return {"ok": bool(text), "confirmed": bool(text), "aparelho": device.label,
+                        "na_tela": text or "A TV não entregou a foto da tela agora."}
+            elif action == "ensinar":  # "pra colocar minha série: abre o Prime IPTV, desce até Continuar assistindo..."
+                from services.tv_agent import teach_route
+                saved = await asyncio.to_thread(teach_route, str(value or ""))
+                return {"ok": True, "confirmed": True, "aprendido": saved}
             elif action == "apps":
                 apps = (await client.get_apps_all()) or []
                 return {

@@ -1,4 +1,5 @@
 ﻿from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import asyncio
 import functools
@@ -92,6 +93,8 @@ if __package__ and __package__.startswith("agent"):
     from agent.runtime.wake_only_tools import WakeOnlyToolsMixin
     from agent.runtime.voice_tools import VoiceToolsMixin
     from agent.runtime.clipboard_tools import ClipboardToolsMixin
+    from agent.runtime.phone_app_tools import PhoneAppToolsMixin, PhoneFileToolsMixin
+    from agent.runtime.scheduled_tools import ClaudeCodeToolsMixin, InstagramWatchToolsMixin, ScheduledToolsMixin
     from agent.runtime.tv_audio_tools import TvAudioToolsMixin
     from agent.runtime.appflowy_tools import AppFlowyToolsMixin
     from agent.runtime.camera_tools import CameraToolsMixin
@@ -102,6 +105,7 @@ if __package__ and __package__.startswith("agent"):
     from agent.runtime.document_tools import DocumentToolsMixin
     from agent.runtime.program_tools import ProgramToolsMixin
     from agent.runtime.pc_health_tools import PcHealthToolsMixin
+    from agent.runtime.overlay_tools import OverlayToolsMixin
     from agent.runtime.smart_home_tools import SmartHomeToolsMixin
     from agent.runtime.brain_tools import BrainToolsMixin
     from agent.runtime.browser_tools import BrowserToolsMixin
@@ -130,6 +134,8 @@ else:
     from runtime.wake_only_tools import WakeOnlyToolsMixin
     from runtime.voice_tools import VoiceToolsMixin
     from runtime.clipboard_tools import ClipboardToolsMixin
+    from runtime.phone_app_tools import PhoneAppToolsMixin, PhoneFileToolsMixin
+    from runtime.scheduled_tools import ClaudeCodeToolsMixin, InstagramWatchToolsMixin, ScheduledToolsMixin
     from runtime.tv_audio_tools import TvAudioToolsMixin
     from runtime.appflowy_tools import AppFlowyToolsMixin
     from runtime.camera_tools import CameraToolsMixin
@@ -140,6 +146,7 @@ else:
     from runtime.document_tools import DocumentToolsMixin
     from runtime.program_tools import ProgramToolsMixin
     from runtime.pc_health_tools import PcHealthToolsMixin
+    from runtime.overlay_tools import OverlayToolsMixin
     from runtime.smart_home_tools import SmartHomeToolsMixin
     from runtime.brain_tools import BrainToolsMixin
     from runtime.browser_tools import BrowserToolsMixin
@@ -447,6 +454,20 @@ REGRAS:
 2. Depois da tool, confirme a acao de forma curta e natural.
 3. Se precisar checar o estado antes de agir, use get_ui_status.
 4. Nao diga que "nao consegue" sem antes tentar a tool apropriada.
+""".strip()
+
+_AWARENESS_PROMPT = f"""
+CONSCIENCIA DO QUE ESTA ACONTECENDO (antes de responder sobre voce mesma, olhe os fatos):
+- Como a mensagem chegou: se o {kira_user_name()} FALOU (chegou por voz), voce ESTA ouvindo. Nunca diga que o microfone esta desligado
+  respondendo a uma fala: no modo "segurar para falar" o microfone fecha quando ele solta o atalho, e isso e normal.
+  Se chegou por TEXTO digitado, diga que esta lendo o que ele escreveu (ex.: "por texto eu te leio; o microfone esta desligado").
+- "Ta me ouvindo/escutando?" dito por voz = sim, estou te ouvindo. Nao ligue nem desligue nada por causa dessa pergunta.
+- Aparelho: responda pensando onde ele esta (PC, celular ou TV) e onde o painel vai aparecer.
+- Tela, painel, webcam, musica, WhatsApp, Instagram: so afirme o que uma ferramenta ou o estado da interface confirmou agora.
+  Se nao confirmou, consulte (get_ui_status, descrever a tela) antes de afirmar.
+- Painel: diga "olha o painel" so depois que ele abriu de verdade.
+- Se voce nao sabe o que e uma coisa (algo na tela, um nome, um aparelho, um costume da casa), PERGUNTE em uma frase curta.
+  Quando o {kira_user_name()} explicar, guarde na hora com aprender_regra (ou na memoria) e use dali em diante sem perguntar de novo.
 """.strip()
 
 _MEDIA_UI_PROMPT = """
@@ -880,11 +901,12 @@ def build_agent_instructions(memory_context: str | None = None) -> str:
         f"{_VOICE_RESPONSE_SAFETY_INSTRUCTION}\n\n"
         f"{_BROWSER_GUARD_SYSTEM_PROMPT}\n\n"
         f"{_KIRA_UI_KNOWLEDGE_PROMPT}\n\n"
+        f"{_AWARENESS_PROMPT}\n\n"
         f"{_MEDIA_UI_PROMPT}\n\n"
         f"{time_context(datetime.now(LOCAL_TZ))}\n\n"
         f"{_CRITICAL_UI_NAVIGATION_RULES}"
     )
-    try:  # Configurações > Personalidade: os controles do Chefe viram regras (lidos a cada sessão nova)
+    try:  # Configurações > Personalidade: os controles do usuário viram regras (lidos a cada sessão nova)
         from services.kira_settings import personality_prompt
 
         base = f"{base}\n\n{personality_prompt()}"
@@ -951,7 +973,7 @@ def _build_voice_memory_context(store) -> str:
             from services.memory_retriever import build_memory_context_for_reply
 
             local_payload = build_memory_context_for_reply(
-                "Chefe Larissa Kira preferencias memoria projeto resposta",
+                f"{kira_user_name()} Ana Kira preferencias memoria projeto resposta",
                 source="voice_mem0_fallback_local",
                 max_items=5,
             )
@@ -1140,6 +1162,11 @@ class Assistant(
     WakeOnlyToolsMixin,
     VoiceToolsMixin,
     ClipboardToolsMixin,
+    PhoneAppToolsMixin,
+    PhoneFileToolsMixin,
+    ScheduledToolsMixin,
+    ClaudeCodeToolsMixin,
+    InstagramWatchToolsMixin,
     TvAudioToolsMixin,
     AppFlowyToolsMixin,
     CameraToolsMixin,
@@ -1150,6 +1177,7 @@ class Assistant(
     DocumentToolsMixin,
     ProgramToolsMixin,
     PcHealthToolsMixin,
+    OverlayToolsMixin,
     SmartHomeToolsMixin,
     BrainToolsMixin,
     BrowserToolsMixin,
@@ -1188,10 +1216,16 @@ class Assistant(
             current = personality_prompt()
         except Exception:
             current = ""
+        ticks = 0
         while True:
-            await asyncio.sleep(2.0)
+            await asyncio.sleep(1.0)
+            ticks += 1
             stamp = mtime()
-            if stamp == seen:
+            if stamp == seen and ticks % 120:  # a cada 2 min confere também se o humor mudou
+                continue
+            # Arrastar o controle salva várias vezes seguidas: espera parar de mudar (antes eram 6 reconexões em 12 s).
+            await asyncio.sleep(0.8)
+            if mtime() != stamp:
                 continue
             seen = stamp
             try:
@@ -1203,13 +1237,35 @@ class Assistant(
                     instructions = instructions.replace(current, fresh)
                 else:
                     instructions = instructions + "\n\n" + fresh
-                await self.update_instructions(instructions)  # Gemini reabre a sessão com as regras novas
+                applied = await self._apply_personality_live(instructions, fresh)
+                if not applied:
+                    await self.update_instructions(instructions)  # sem sessão Gemini viva: vale na próxima conexão
                 current = fresh
-                logger.info("PERSONALITY_RUNTIME_REFRESH_APPLIED source=settings_saved_live_session")
+                logger.info("PERSONALITY_RUNTIME_REFRESH_APPLIED source=settings_saved_live_session live_note=%s",
+                            str(applied).lower())
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - conversa segue com a personalidade anterior
                 logger.warning("PERSONALITY_RUNTIME_REFRESH_FAILED source=settings_saved reason=%s", type(exc).__name__)
+
+    async def _apply_personality_live(self, instructions: str, personality: str) -> bool:
+        """Entrega a personalidade nova à sessão Gemini viva sem reconectar; espera ela terminar de falar/ouvir."""
+        try:
+            realtime = getattr(getattr(self.session, "_activity", None), "realtime_llm_session", None)
+        except Exception:
+            realtime = None
+        apply = getattr(realtime, "apply_personality_live", None)
+        if not callable(apply):
+            return False
+        try:
+            self._instructions = instructions  # mantém o Agent em sincronia sem disparar a reconexão
+        except Exception:
+            pass
+        for _ in range(240):  # até ~2 min esperando uma brecha entre falas
+            if apply(instructions, personality):
+                return True
+            await asyncio.sleep(0.5)
+        return False
 
     def __init__(self, chat_ctx: ChatContext = None):
         self._pc = KiraLocalController()
@@ -1359,6 +1415,15 @@ class Assistant(
         if _recap:
             logger.info("SESSION_RECAP_INJECTED chars=%d", len(_recap))
             _mem_ctx = f"{_mem_ctx}\n\n{_recap}".strip()
+        try:  # regras que o usuário ensinou: entram como ORDENS em toda sessão (2026-11-14)
+            from services.taught_rules import prompt_block as _rules_block
+
+            _rules = _rules_block()
+            if _rules:
+                _mem_ctx = (_mem_ctx + chr(10) + chr(10) + _rules).strip()
+                logger.info("TAUGHT_RULES_INJECTED chars=%d", len(_rules))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("TAUGHT_RULES_LOAD_FAILED error=%s", exc)
         try:  # núcleo de memória do Cérebro: fatos duradouros que a Kira anotou (só lê o arquivo)
             from services.brain import Brain
 
@@ -1427,7 +1492,7 @@ class Assistant(
             or bool(self._whatsapp_outbound_awaiting)
             or self._pending_whatsapp_confirmation is not None
             # WHATSAPP V9: o job pendente vive no JobStore (nao no _pending_whatsapp_confirmation).
-            # Sem isto o matcher do gate rejeita "Amye"/"pode mandar" e a confirmacao vaza pro
+            # Sem isto o matcher do gate rejeita "Maria"/"pode mandar" e a confirmacao vaza pro
             # Gemini, que alucina "mensagem enviada" sem o envio real acontecer.
             or WhatsappJobStore.has_pending()
         )
@@ -1726,51 +1791,51 @@ class Assistant(
             if work_low.startswith(prefix):
                 tail = work[len(prefix):].strip()
                 tail = _sub_pronoun(tail)
-                return f"Kira: O Chefe estÃ¡ pedindo para vocÃª {tail}.".strip()
+                return f"Kira: O {kira_user_name()} estÃ¡ pedindo para vocÃª {tail}.".strip()
 
         # "dizendo que X" / "dizendo X"
         m = re.match(r"^dizendo\s+que\s+|^dizendo\s+", work, flags=re.IGNORECASE)
         if m:
             tail = work[m.end():].strip()
             tail = _sub_pronoun(tail)
-            return f"Kira: O Chefe disse que {tail}.".strip()
+            return f"Kira: O {kira_user_name()} disse que {tail}.".strip()
 
         # "quando chegar / quando vocÃª X"
         if work_low.startswith("quando "):
             tail = _sub_pronoun(work)
             # Remove "que" redundante apÃ³s verbo: "quando chegar que tem" â†’ "quando chegar tem"
             tail = re.sub(r"(chegar|voltar|chegar)\s+que\s+", r"\1 ", tail, flags=re.IGNORECASE)
-            return f"Kira: O Chefe avisou que {tail}.".strip()
+            return f"Kira: O {kira_user_name()} avisou que {tail}.".strip()
 
         # "que tem X" / "que X" â†’ aviso
         if work_low.startswith("que "):
             tail = work[3:].strip()
             tail = _sub_pronoun(tail)
-            return f"Kira: O Chefe avisou que {tail}.".strip()
+            return f"Kira: O {kira_user_name()} avisou que {tail}.".strip()
 
         # "avisar/avisa X"
         m = re.match(r"^avisa[rn]?\s+", work, flags=re.IGNORECASE)
         if m:
             tail = work[m.end():].strip()
             tail = _sub_pronoun(tail)
-            return f"Kira: O Chefe pediu para vocÃª {tail}.".strip()
+            return f"Kira: O {kira_user_name()} pediu para vocÃª {tail}.".strip()
 
         # Verbo no infinitivo como primeira palavra (termina em -ar/-er/-ir)
         words = work.split()
         if words and re.match(r".+[aei]r$", words[0], flags=re.IGNORECASE):
             tail = _sub_pronoun(work)
-            return f"Kira: O Chefe estÃ¡ pedindo para vocÃª {tail}.".strip()
+            return f"Kira: O {kira_user_name()} estÃ¡ pedindo para vocÃª {tail}.".strip()
 
         # Fallback genÃ©rico â€” evita frase quebrada
         work = work.replace(":", " ")
         work = " ".join(work.split())
         work = _sub_pronoun(work)
-        return f"Kira: O Chefe pediu para vocÃª {work}.".strip()
+        return f"Kira: O {kira_user_name()} pediu para vocÃª {work}.".strip()
 
     def _build_whatsapp_pre_send_prompt(self, *, contact: str, original_message: str) -> str:
         return (
-            "Voce e a Kira falando com o Chefe em portugues do Brasil.\n"
-            "O Chefe pediu para enviar uma mensagem de WhatsApp.\n"
+            f"Voce e a Kira falando com o {kira_user_name()} em portugues do Brasil.\n"
+            f"O {kira_user_name()} pediu para enviar uma mensagem de WhatsApp.\n"
             f"Contato: {contact}\n"
             f"Conteudo pedido: {original_message}\n"
             "Responda com uma frase curta, natural e contextualizada dizendo que VAI mandar.\n"
@@ -1782,12 +1847,12 @@ class Assistant(
     def _build_whatsapp_reformulation_prompt(self, *, contact: str, original_message: str) -> str:
         return (
             "Reformule a mensagem de WhatsApp abaixo como um recado curto, natural e correto em portugues do Brasil.\n"
-            "Chefe quer mandar essa mensagem para outra pessoa pela assistente Kira.\n"
+            f"{kira_user_name()} quer mandar essa mensagem para outra pessoa pela assistente Kira.\n"
             f"Contato: {contact}\n"
             f"Mensagem original: {original_message}\n"
             "Regras obrigatorias:\n"
             "- Comece SEMPRE com 'Kira: ' (prefixo obrigatorio, nunca omita).\n"
-            "- Continue com 'O Chefe' como sujeito da frase.\n"
+            f"- Continue com 'O {kira_user_name()}' como sujeito da frase.\n"
             "- Use o pronome 'voce' para o destinatario (substitua ela/ele por voce).\n"
             "- Forme uma frase completa, gramaticalmente correta e com sentido.\n"
             "- Preserve o sentido original. Nao invente informacao.\n"
@@ -1795,12 +1860,12 @@ class Assistant(
             "- Nao use aspas, markdown nem explicacoes extras.\n"
             "- Retorne APENAS a mensagem final.\n"
             "Exemplos:\n"
-            "  original='tomar banho' -> 'Kira: O Chefe esta pedindo para voce ir tomar banho.'\n"
-            "  original='ela tomar banho' -> 'Kira: O Chefe esta pedindo para voce tomar banho.'\n"
-            "  original='fazer a janta' -> 'Kira: O Chefe pediu para voce fazer a janta.'\n"
-            "  original='comprar pao' -> 'Kira: O Chefe pediu para voce comprar pao.'\n"
-            "  original='quando chegar tem comida na geladeira' -> 'Kira: O Chefe avisou que quando voce chegar tem comida na geladeira.'\n"
-            "  original='mandando ela tomar banho' -> 'Kira: O Chefe esta pedindo para voce tomar banho.'\n"
+            f"  original='tomar banho' -> 'Kira: O {kira_user_name()} esta pedindo para voce ir tomar banho.'\n"
+            f"  original='ela tomar banho' -> 'Kira: O {kira_user_name()} esta pedindo para voce tomar banho.'\n"
+            f"  original='fazer a janta' -> 'Kira: O {kira_user_name()} pediu para voce fazer a janta.'\n"
+            f"  original='comprar pao' -> 'Kira: O {kira_user_name()} pediu para voce comprar pao.'\n"
+            f"  original='quando chegar tem comida na geladeira' -> 'Kira: O {kira_user_name()} avisou que quando voce chegar tem comida na geladeira.'\n"
+            f"  original='mandando ela tomar banho' -> 'Kira: O {kira_user_name()} esta pedindo para voce tomar banho.'\n"
         )
 
     def _build_whatsapp_post_send_prompt(
@@ -1813,7 +1878,7 @@ class Assistant(
     ) -> str:
         modo = "simulado" if dry_run else "real"
         return (
-            "Voce e a Kira falando com o Chefe em portugues do Brasil.\n"
+            f"Voce e a Kira falando com o {kira_user_name()} em portugues do Brasil.\n"
             f"A mensagem de WhatsApp acabou de ser enviada com sucesso em modo {modo}.\n"
             f"Contato: {contact}\n"
             f"Pedido original: {original_message}\n"
@@ -1825,7 +1890,7 @@ class Assistant(
 
     def _build_whatsapp_error_prompt(self, *, contact: str, original_message: str, error: str) -> str:
         return (
-            "Voce e a Kira falando com o Chefe em portugues do Brasil.\n"
+            f"Voce e a Kira falando com o {kira_user_name()} em portugues do Brasil.\n"
             f"Tentou enviar uma mensagem de WhatsApp para {contact} e falhou.\n"
             f"Pedido original: {original_message}\n"
             f"Erro: {error}\n"
@@ -2156,6 +2221,17 @@ class Assistant(
             round(utterance_age, 2) if utterance_age is not None else None,
         )
         if decision.is_command:
+            return None
+        # O Gemini chama a ferramenta antes do texto final da fala nova chegar: a
+        # última fala gravada é a anterior ("O que tem aí?") e não serve para julgar.
+        if utterance_age is not None and utterance_age >= 6.0:
+            fallback_decision = classify_explicit_command(normalize_whatsapp_text(fallback_text))
+            logger.info(
+                "[INTENT] stale_utterance_allowed age_s=%.1f action=%s fallback_is_command=%s",
+                utterance_age,
+                action_label,
+                fallback_decision.is_command,
+            )
             return None
         return (
             f"Entendi isso mais como conversa do que como comando para {action_label}. "
@@ -2556,7 +2632,7 @@ class Assistant(
             # mensagem (a nota de envio ja foi injetada). Retorna False pra o turno
             # seguir pro Gemini. O pre-ack ("mandando...") ja saiu durante o envio.
             # Na voz o "pode" chega enquanto ela fala e o Gemini não gera resposta sozinho (o aviso de envio vai com
-            # turn_complete=false): ficava 17 s calada até o Chefe falar de novo. Confirma na hora com a frase pronta.
+            # turn_complete=false): ficava 17 s calada até o usuário falar de novo. Confirma na hora com a frase pronta.
             logger.info("WHATSAPP_SENT_CONFIRM_SPOKEN_NOW")
         # Handled mas NAO enviado (falha) -> fala o ack de falha (confiavel) e encerra.
         local = str(getattr(result, "local_response", "") or "").strip()
@@ -5685,7 +5761,8 @@ class Assistant(
         name="toggle_vision_monitor",
         description=(
             "Liga, desliga ou alterna o compartilhamento de tela contínuo da interface da Kira, só quando o usuário pedir "
-            "isso ('liga a visão', 'compartilha minha tela'). Para 'onde está X na tela?' use locate_on_screen."
+            "isso ('liga a visão', 'compartilha minha tela'). Para 'onde está X na tela?' use locate_on_screen. "
+            "Se ele quer VER o PC pelo celular ('me mostra a tela do PC/monitor 1/2'), NÃO é esta: use tela_do_pc_no_celular."
         ),
     )
     async def toggle_vision_monitor(
@@ -5708,6 +5785,17 @@ class Assistant(
         self,
         action: Literal["on", "off", "toggle"] = "toggle",
     ) -> str:
+        # 2026-11-24: com a Kira na TV, "mostra a webcam" abre o painel AO VIVO na TV (antes ligava a do PC)
+        try:
+            try:
+                from runtime.media_tools import _post_local
+            except ImportError:
+                from agent.runtime.media_tools import _post_local
+            r = await _post_local("/api/webcam/ao-vivo", {"onde": "fechar" if action == "off" else "tv", "so_se_na_tv": action != "off"}, read_timeout=40.0)
+            if isinstance(r, dict) and r.get("handled", True) is not False and action != "off":
+                return json.dumps(r, ensure_ascii=False)
+        except Exception:  # noqa: BLE001 - segue para a webcam da tela do PC
+            pass
         return await self._execute_ui_toggle(
             resource="webcam",
             action=action,

@@ -1,4 +1,4 @@
-// Rótulo de quem falou na transcrição: "VOZ · Chefe", "VOZ · desconhecida", "VOZ · Maria".
+// Rótulo de quem falou na transcrição: "VOZ · Alan", "VOZ · desconhecida", "VOZ · Maria".
 // O agente identifica a voz quando o trecho termina; a fala transcrita pode chegar antes ou depois: o rótulo vai para
 // a fala por voz do usuário que apareceu nos últimos 10 s, ou espera até 8 s pela próxima.
 

@@ -1,4 +1,6 @@
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import os
 import time
@@ -86,27 +88,27 @@ class ScreenProactiveSpeech:
         templates = {
             "erro": [
                 "Chefe... isso aqui parece um erro.",
-                "Chefe, apareceu um erro aqui na tela.",
+                f"{kira_user_name()}, apareceu um erro aqui na tela.",
                 "Chefe, isso aqui deu cara de falha.",
             ],
             "login": [
                 "Chefe, isso aqui parece tela de login.",
-                "Chefe, apareceu um pedido de login e senha aqui.",
+                f"{kira_user_name()}, apareceu um pedido de login e senha aqui.",
                 "Chefe, parece que essa parte pede autenticação.",
             ],
             "confirmacao": [
                 "Chefe, apareceu uma confirmação aqui. Quer que eu acompanhe?",
-                "Chefe, isso aqui está pedindo confirmação.",
+                f"{kira_user_name()}, isso aqui está pedindo confirmação.",
                 "Chefe, tem uma decisão de confirmar ou cancelar nessa tela.",
             ],
             "carregamento": [
                 "Chefe, isso ainda está carregando há um tempo.",
-                "Chefe, esse carregamento parece persistente.",
+                f"{kira_user_name()}, esse carregamento parece persistente.",
                 "Chefe, essa tela continua processando sem concluir.",
             ],
             "sucesso": [
                 "Chefe, parece que isso foi concluído com sucesso.",
-                "Chefe, deu sinal de sucesso aqui na tela.",
+                f"{kira_user_name()}, deu sinal de sucesso aqui na tela.",
                 "Chefe, isso aqui parece ter sido salvo.",
             ],
         }
@@ -114,13 +116,13 @@ class ScreenProactiveSpeech:
         if context == "erro" and subtype == "falha_login":
             templates["erro"] = [
                 "Chefe, parece erro de login ou senha.",
-                "Chefe, isso aqui está com falha na autenticação.",
+                f"{kira_user_name()}, isso aqui está com falha na autenticação.",
                 "Chefe, deu erro justo na parte de login.",
             ]
         if context == "confirmacao" and reason == "confirmacao_importante":
             templates["confirmacao"] = [
                 "Chefe, essa confirmação parece importante. Quer que eu fique de olho?",
-                "Chefe, apareceu uma confirmação crítica aqui.",
+                f"{kira_user_name()}, apareceu uma confirmação crítica aqui.",
                 "Chefe, essa tela está pedindo uma decisão de confirmação.",
             ]
 

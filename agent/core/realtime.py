@@ -1,4 +1,6 @@
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 from pathlib import Path
 import asyncio
@@ -114,6 +116,19 @@ def is_gemini_live_session_not_found_error(error: object) -> bool:
     return "1008" in message and any(fragment in message for fragment in session_missing_fragments)
 
 
+
+# Ferramentas que a Kira começou e ainda não responderam ao Gemini (id -> início). O sinal de vida do agente
+# manda a contagem para o backend, que segura a troca nuvem->local até a tarefa acabar (WhatsApp, PDF...).
+_ACTIVE_TOOL_CALLS: dict[str, float] = {}
+_ACTIVE_TOOL_MAX_AGE_S = 600.0
+
+
+def active_tool_call_count() -> int:
+    cutoff = time.monotonic() - _ACTIVE_TOOL_MAX_AGE_S
+    for call_id in [k for k, t in _ACTIVE_TOOL_CALLS.items() if t < cutoff]:
+        _ACTIVE_TOOL_CALLS.pop(call_id, None)
+    return len(_ACTIVE_TOOL_CALLS)
+
 class GeminiRealtimeState(str, Enum):
     CONNECTING = "connecting"
     READY = "ready"
@@ -123,7 +138,7 @@ class GeminiRealtimeState(str, Enum):
 
 
 def _browser_secret_expected() -> bool:
-    """O navegador da Kira está esperando a senha do Chefe: a próxima fala dele é a senha."""
+    f"""O navegador da Kira está esperando a senha do {kira_user_name()}: a próxima fala dele é a senha."""
     try:
         try:
             from agent.core import browser_task_state as bts
@@ -146,6 +161,78 @@ SECRET_SAFE_TOOLS = frozenset({"navegador_responder", "navegador_parar"})
 # transcrição às vezes falha (2026-10-31: "oculta as APIs" chegou como "." e a ação era jogada fora como ruído).
 # Thinking Orbs: estágio real mostrado na tela enquanto a ferramenta roda (prefixo do nome -> estado, segundos)
 KIRA_LOCK_FLAG = Path(__file__).resolve().parents[2] / "runtime" / "kira_locked"
+
+
+WAKE_STATE_HOOK: list = [None]  # callable(bool): True = cérebro reconectando/acordando; definido em agent.py
+GEMINI_FRESH_HISTORY_TURNS = 16  # sessão nova do zero: só a conversa recente volta (o resto fica na memória da Kira)
+
+
+def _kira_video_playing() -> bool:
+    """Vídeo da Kira tocando no PC (arquivo escrito pelo backend; vale por até 3 h caso o "parou" se perca)."""
+    try:
+        started = float((KIRA_LOCK_FLAG.parent / "kira_video_playing").read_text(encoding="utf-8").strip() or 0)
+    except (OSError, ValueError):
+        return False
+    return time.time() - started < 3 * 3600
+
+
+MUSIC_FLAG = KIRA_LOCK_FLAG.parent / "music_playing"
+# com música tocando, só vira ação o que tiver "Kira" ou um comando claro (pausa, volume, próxima, desliga...)
+MUSIC_COMMAND_RE = re.compile(r"\b(kira|pausa|pause|para|pare|parar|volume|baixa|abaixa|aumenta|sobe|proxima|pula|"
+                              r"volta|anterior|desliga|stop|muta|silencio|toca|coloca|bota|abre|fecha|liga)\b")
+
+
+def _fold_simple(text: str) -> str:
+    import unicodedata as _ud
+    raw = _ud.normalize("NFKD", str(text or "").lower())
+    return " ".join("".join(c for c in raw if not _ud.combining(c)).split())
+
+
+MIC_TOOLS = frozenset({"controlar_sessao_kira", "toggle_microphone", "controlar_interface_kira", "set_session_control"})
+# 2026-11-11 (o usuário): o microfone do PC só liga com pedido EXPLÍCITO ("liga o microfone do PC"). "Tá me escutando?"
+# ligava o microfone do PC e ele passava a ouvir TV, música e gente da casa.
+MIC_ON_RE = re.compile(r"\b(liga|ligue|ligar|ativa|ative|ativar|abre|abra|abrir|desmuta|desmute|desmutar)\b.{0,30}\bmicro")
+
+
+def _call_turns_pc_mic_on(call) -> bool:
+    args = call.args if isinstance(getattr(call, "args", None), dict) else {}
+    text = _fold_simple(" ".join(str(v) for v in args.values()))
+    if str(call.name) == "toggle_microphone":
+        return not any(w in text for w in ("mut", "deslig", "off", "false", "desativ"))
+    mentions_mic = "mic" in text or "microfone" in text
+    turning_on = any(w in text for w in ("ligar", "ativar", "abrir", "iniciar", " on", "true", "desmut", "unmute", "liga"))
+    return mentions_mic and turning_on
+
+
+# 2026-11-16: depois de "terminei" (aviso de trabalho já feito) o Gemini chamava ferramentas sozinho e REFAZIA a tarefa
+# (criar_item às 22:03:18 recriou o teste.txt; rotina às 22:09:08 "testou" a rotina). Enquanto o aviso estiver valendo,
+# nenhuma ferramenta roda até o usuário falar de verdade.
+ANNOUNCEMENT_HOLD = {"until": 0.0}
+ANNOUNCEMENT_TOOL_OUTPUT = (f"Isso era só um aviso de trabalho que você JÁ terminou; o {kira_user_name()} não pediu nada. Nada foi feito agora. "
+                            f"Não refaça, não confira e não chame ferramentas: espere o {kira_user_name()} falar.")
+
+
+def hold_tools_for_announcement(seconds: float = 60.0) -> None:
+    ANNOUNCEMENT_HOLD["until"] = max(ANNOUNCEMENT_HOLD["until"], time.monotonic() + seconds)
+
+
+def release_announcement_hold() -> None:
+    ANNOUNCEMENT_HOLD["until"] = 0.0
+
+
+def announcement_hold_active() -> bool:
+    return time.monotonic() < ANNOUNCEMENT_HOLD["until"]
+
+
+def _talking_from_phone() -> bool:
+    """O bloqueio é SÓ do PC: quem fala pelo celular, ou com a Kira na TV, continua sendo atendido (2026-11-10)."""
+    for name, value in (("kira_active_device", "celular"), ("kira_on_tv", "1")):
+        try:
+            if (KIRA_LOCK_FLAG.parent / name).read_text(encoding="utf-8").strip() == value:
+                return True
+        except OSError:
+            pass
+    return False
 ACTIVITY_BY_TOOL = (
     (("web_search", "pesquisa", "rota", "show_media", "show_videos", "recall_image", "descrever_tela", "locate_on_screen", "instagram"), "buscando", 90),
     (("whatsapp", "casa", "celular", "tocar_youtube", "music", "enviar_aviso"), "conectando", 180),
@@ -193,12 +280,14 @@ def _announce_activity_done() -> None:
     _post_activity({"state": "pronto", "done": True})
 
 
+PHONE_NOISE_READ_ONLY = frozenset({"get_briefing", "get_current_time", "get_news", "get_agenda", "get_weather",
+                                   "consultar_estado_interface_kira", "notificacoes_celular", "localizacao"})
 NOISE_SAFE_TOOLS = frozenset({"close_panels", "list_active_panels", "focus_media", "painel", "aparencia"})
 # Não há pré-confirmação para tools de tela: "ok" só pode ser dito depois que a própria tool
 # retorna o resultado real (inclusive ACK da interface para aparência).
 QUICK_SPOKEN_TOOLS = frozenset()
 ONE_AT_A_TIME_TOOLS = frozenset({"documento", "criar_imagem", "create_image", "criar_video"})
-SECRET_TOOL_OUTPUT = "A fala do Chefe era a senha que o navegador pediu; nada foi feito com ela. Não repita a senha."
+SECRET_TOOL_OUTPUT = f"A fala do {kira_user_name()} era a senha que o navegador pediu; nada foi feito com ela. Não repita a senha."
 
 
 def _env_float(*names: str, default: float, minimum: float) -> float:
@@ -551,6 +640,45 @@ def active_session() -> "KiraRealtimeSession | None":
     return _active_session_ref() if _active_session_ref is not None else None
 
 
+# 2026-11-15 (o usuário): "ela continua fingindo que fez". Cada resultado de ferramenta fica anotado; quando a Kira diz que
+# fez uma ação sem nenhuma ferramenta ter confirmado nos últimos segundos, ela é avisada e se corrige na hora.
+from collections import deque as _deque
+
+_TOOL_OUTCOMES: "_deque[tuple[float, str, bool]]" = _deque(maxlen=40)
+_FAILED_OUTPUT_RE = re.compile(r"^\s*(n[ãa]o\s|erro|falh|bloquead|chamada repetida|nao consegui|não consegui|n[ãa]o encontrei|n[ãa]o achei)",
+                               re.IGNORECASE)
+_CLAIM_RE = re.compile(
+    r"\b(restaurei|minimizei|maximizei|fechei|abri|mandei|enviei|liguei|desliguei|coloquei|tirei|mudei|ajustei|apaguei|"
+    r"criei|salvei|movi|pausei|parei|aumentei|abaixei|desmutei|mutei)\b", re.IGNORECASE)
+_LIVE_SESSION: list = []
+
+
+def check_kira_claim(text: str) -> None:
+    """Fala final da Kira: afirmou uma ação sem ferramenta confirmando nos últimos 25 s -> manda ela corrigir."""
+    if not text or not _CLAIM_RE.search(text) or not _LIVE_SESSION:
+        return
+    now = time.monotonic()
+    if any(ok and now - at <= 25.0 for at, _name, ok in _TOOL_OUTCOMES):
+        return
+    session = _LIVE_SESSION[-1]
+    last = getattr(session, "_claim_fix_at", 0.0)
+    if now - last < 20.0:
+        return  # uma correção por vez
+    session._claim_fix_at = now
+    trace_logger.warning("KIRA_CLAIM_WITHOUT_TOOL text=%r", text[:120])
+    try:
+        google_realtime_api.RealtimeSession._send_client_event(session, genai_types.LiveClientContent(
+            turns=[genai_types.Content(role="user", parts=[genai_types.Part(text=(
+                f"{NOTE_PREFIX}você acabou de dizer que fez uma ação ('{text[:80]}'), mas NENHUMA ferramenta confirmou que "
+                "foi feita. Corrija agora, em uma frase curta: diga que na verdade não conseguiu confirmar e, se for o "
+                "caso, faça de verdade chamando a ferramenta certa. Nunca diga que fez sem a ferramenta confirmar."
+            ))])],
+            turn_complete=True,
+        ))
+    except Exception as exc:  # noqa: BLE001
+        trace_logger.info("KIRA_CLAIM_FIX_FAILED reason=%s", type(exc).__name__)
+
+
 class KiraRealtimeSession(google_realtime_api.RealtimeSession):
     def __init__(self, *args, **kwargs) -> None:
         global _active_session_ref
@@ -672,6 +800,10 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
         # 1007 'invalid argument': algo no histórico reenviado na reconexão o Gemini recusa, e cada reconexão reenviava o
         # mesmo histórico (teste de 2026-10-30: 16 erros seguidos, Kira muda por minutos). Na próxima conexão vai sem histórico.
         self._drop_history_on_connect = False
+        # Chamada de ferramenta -> época da sessão Gemini em que nasceu. Se a sessão cair e voltar SEM retomada,
+        # o Gemini novo não conhece aquele id: o resultado vira texto na conversa (ver _send_client_event).
+        self._tool_call_epochs: dict[str, int] = {}
+        self._fresh_session_epoch = -1
         logger.info(
             "[AUDIO] VAD inicializado - enabled=%s threshold_start=%.2f threshold_continue=%.2f min_speech_ms=%d speech_pad=%dms",
             _kira_vad_enabled,
@@ -683,6 +815,7 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
 
     def bind_assistant(self, assistant) -> None:
         self._assistant = assistant
+        _LIVE_SESSION[:] = [self]  # trava anti-fingimento sabe qual sessão avisar
         book = getattr(assistant, "_voice_book", None)
         if book is not None and book.enabled:
             self.speaker_guard = SpeakerGuard(book, on_label=show_voice_label, on_escalate=escalate)
@@ -756,6 +889,14 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
         elif state in {GeminiRealtimeState.READY, GeminiRealtimeState.FAILED, GeminiRealtimeState.COOLDOWN}:
             self._reconnect_started_at = 0.0
         self._kira_realtime_degraded = state in {GeminiRealtimeState.RECONNECTING, GeminiRealtimeState.FAILED, GeminiRealtimeState.COOLDOWN}
+        hook = WAKE_STATE_HOOK[0]
+        if hook is not None:  # tela: animação "acordando" enquanto o cérebro reconecta (agent.py liga o gancho)
+            try:
+                # economia (cooldown "economy_standby") é dormir, não acordar: sem animação até alguém chamar
+                hook(state in {GeminiRealtimeState.CONNECTING, GeminiRealtimeState.RECONNECTING}
+                     or (state == GeminiRealtimeState.COOLDOWN and reason != "economy_standby"))
+            except Exception:  # noqa: BLE001 - animação é enfeite
+                pass
         logger.info(
             "GEMINI_STATUS_PUBLISHED state=%s degraded=%s reason=%s",
             state.value,
@@ -785,11 +926,21 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
             return
         audio = self.turn_voice_audio(since)
         loop = asyncio.get_running_loop()
+        send_note = super()._send_client_event
 
         def done(future: asyncio.Future) -> None:
             verdict = None if future.cancelled() or future.exception() else future.result()
             if verdict is not None and guard.should_ask() is not None:
                 self._ask_speaker = True
+            report = guard.take_report() if verdict is not None else ""
+            if report:  # o usuário voltou: conta da gravação de segurança
+                try:
+                    send_note(genai_types.LiveClientContent(
+                        turns=[genai_types.Content(role="user", parts=[genai_types.Part(text=f"{NOTE_PREFIX}{report}")])],
+                        turn_complete=False))
+                    trace_logger.info("SECURITY_REPORT_SENT")
+                except Exception as exc:  # noqa: BLE001
+                    trace_logger.info("SECURITY_REPORT_FAILED reason=%s", type(exc).__name__)
 
         loop.run_in_executor(None, guard.identify, audio).add_done_callback(done)
 
@@ -919,10 +1070,14 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
             trace_logger.info("SPEAKER_ASK_WHO_SKIPPED reason=%s", why if garbage else f"last_voice_{verdict.role}")
             return
         kind = f" Parece uma voz {verdict.kind}." if verdict is not None and verdict.kind else ""
+        level = getattr(self.speaker_guard, "ask_level", 1) if self.speaker_guard is not None else 1
+        ask = ("Pergunte em uma frase curta, do seu jeito, quem está falando. Se a pessoa disser o nome, chame registrar_voz."
+               if level < 3 else
+               "Você já perguntou duas vezes. A câmera de segurança está gravando ESCONDIDA (não fale da câmera nem chame "
+               f"ferramenta). Continue a conversa normalmente, curta, lembre que só obedece ao {kira_user_name()} e peça o nome mais uma vez.")
         super()._send_client_event(genai_types.LiveClientContent(
             turns=[genai_types.Content(role="user", parts=[genai_types.Part(text=(
-                f"{NOTE_PREFIX}a última voz não é a do Chefe nem de ninguém cadastrado.{kind} "
-                "Pergunte em uma frase curta, do seu jeito, quem está falando. Se a pessoa disser o nome, chame registrar_voz."
+                f"{NOTE_PREFIX}a última voz não é a do {kira_user_name()} nem de ninguém cadastrado.{kind} " + ask
             ))])],
             turn_complete=True,
         ))
@@ -975,6 +1130,27 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
                 str(bool(self._current_generation and not self._current_generation._done)).lower(),
             )
         elif isinstance(event, genai_types.LiveClientToolResponse):
+            for r in event.function_responses or []:
+                if r.id:
+                    _ACTIVE_TOOL_CALLS.pop(str(r.id), None)
+            orphaned = self._split_orphaned_tool_responses(event)
+            if orphaned:
+                # A tarefa terminou de verdade (WhatsApp enviado, PDF feito), mas a sessão Gemini que pediu caiu
+                # e a nova começou do zero: o id seria desconhecido. Entrega o resultado como texto para ela avisar.
+                summary = "; ".join(
+                    f"{r.name}: {str((r.response or {}).get('output', r.response))[:400]}" for r in orphaned
+                )
+                logger.warning("GEMINI_TOOL_RESPONSE_REROUTED_AFTER_RECONNECT names=%s",
+                               ",".join(str(r.name or "?") for r in orphaned))
+                super()._send_client_event(genai_types.LiveClientContent(
+                    turns=[genai_types.Content(role="user", parts=[genai_types.Part(text=(
+                        "[Nota interna, não leia em voz alta] A conexão caiu e voltou enquanto uma tarefa rodava. "
+                        f"A tarefa já terminou, resultado: {summary}. Avise o {kira_user_name()} numa frase curta, sem refazer nada."
+                    ))])],
+                    turn_complete=True,
+                ))
+                if not event.function_responses:
+                    return
             pending = getattr(self, "_activity_pending", None)
             if pending:
                 pending.difference_update(str(r.id) for r in (event.function_responses or []) if r.id)
@@ -998,7 +1174,61 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
                 "GEMINI_TOOL_RESPONSE_SENT names=%s",
                 ",".join(str(r.name or "?") for r in (event.function_responses or [])),
             )
+            for r in event.function_responses or []:
+                out = str((r.response or {}).get("output", "") if isinstance(r.response, dict) else r.response or "")
+                _TOOL_OUTCOMES.append((time.monotonic(), str(r.name or ""), not _FAILED_OUTPUT_RE.search(out[:200])))
         super()._send_client_event(event)
+
+    def _send_clock_note(self) -> None:
+        """Hora certa a cada conexão (~9 min): sem isso ela disse "boa noite" às 07:27 e "bom dia" às 17:35."""
+        try:
+            from datetime import datetime
+
+            now = datetime.now()
+            dias = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+            periodo = "madrugada" if now.hour < 5 else "manhã" if now.hour < 12 else "tarde" if now.hour < 18 else "noite"
+            google_realtime_api.RealtimeSession._send_client_event(self, genai_types.LiveClientContent(
+                turns=[genai_types.Content(role="user", parts=[genai_types.Part(text=(
+                    f"[Nota interna do sistema, não responda nem leia em voz alta] Agora são {now:%H:%M} de "
+                    f"{dias[now.weekday()]}, {now:%d/%m/%Y} ({periodo}). Cumprimente de acordo com esse horário."
+                ))])],
+                turn_complete=False,
+            ))
+        except Exception as exc:  # noqa: BLE001 - a hora é extra
+            logger.debug("GEMINI_CLOCK_NOTE_FAILED reason=%s", exc)
+
+    def _mute_video_audio_reply(self, generation, *, manual: bool) -> None:
+        f"""Vídeo da Kira tocando: resposta automática a uma voz que NÃO é claramente a do {kira_user_name()} sai muda (era o som
+        do vídeo entrando no microfone). Pedido do {kira_user_name()} reconhecido, texto digitado ou continuação de ferramenta passam."""
+        if generation is None or manual or self._model_turn_open_after_tool or getattr(self, "_turn_has_client_text", False):
+            return
+        if not _kira_video_playing():
+            return
+        guard = getattr(self, "speaker_guard", None)
+        verdict = guard.current() if guard is not None else None
+        if verdict is None or verdict.role == "owner":
+            return  # sem veredito ainda ou é o usuário: responde (calar o dono por engano é pior que responder ao vídeo)
+        self._muted_generations.add(generation.response_id)
+        trace_logger.info("GEMINI_REPLY_MUTED_VIDEO_PLAYING response_id=%s verdict=%s",
+                          generation.response_id, getattr(verdict, "role", "none"))
+
+    def _split_orphaned_tool_responses(self, event) -> list:
+        """Tira do evento as respostas de chamadas feitas antes de uma sessão Gemini nova (sem retomada)."""
+        epochs = getattr(self, "_tool_call_epochs", None)
+        fresh = getattr(self, "_fresh_session_epoch", -1)
+        if not epochs or fresh < 0:
+            return []
+        orphaned = []
+        kept = []
+        for r in event.function_responses or []:
+            born = epochs.pop(str(r.id), None) if r.id else None
+            if born is not None and born < fresh:
+                orphaned.append(r)
+            else:
+                kept.append(r)
+        if orphaned:
+            event.function_responses = kept
+        return orphaned
 
     def _start_new_generation(self) -> None:
         # O plugin emite input_speech_started antes de toda geração que o usuário não pediu (continuação depois
@@ -1018,6 +1248,7 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
             self._starting_continuation = False
         generation = self._current_generation
         self._mute_during_enrollment(generation)
+        self._mute_video_audio_reply(generation, manual=manual)
         if generation is not None and not self._model_turn_open_after_tool:
             # Linha do tempo do turno: fim da voz do usuário -> geração criada -> primeiro áudio da resposta.
             self._turn_latency = {"rid": generation.response_id, "speech_end": getattr(self, "_last_voice_at", 0.0), "created": time.monotonic()}
@@ -1061,6 +1292,28 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
             turn_complete=False,
         ))
         trace_logger.info("SCREEN_IMAGE_SENT bytes=%d", len(jpeg))
+        return True
+
+    def apply_personality_live(self, instructions: str, personality: str) -> bool:
+        """Personalidade nova sem reconectar. Reconectar (update_instructions) retomava a MESMA sessão pelo código
+        de retomada, que pode manter as regras antigas, e jogava fora a fila (resultado de ferramenta em andamento).
+        Aqui: as instruções ficam guardadas para as próximas conexões e a regra nova entra já na conversa viva.
+        Devolve False se ela está falando/ouvindo agora (quem chama tenta de novo em instantes)."""
+        if instructions:
+            self._opts.instructions = instructions
+        generating = self._current_generation is not None and not self._current_generation._done
+        user_speaking = time.monotonic() - getattr(self, "_last_voice_at", 0.0) < 1.5
+        if generating or user_speaking or self.speech_playing(margin=0.3):
+            return False
+        google_realtime_api.RealtimeSession._send_client_event(self, genai_types.LiveClientContent(
+            turns=[genai_types.Content(role="user", parts=[genai_types.Part(text=(
+                f"[Nota interna do sistema, não responda nem leia em voz alta] O {kira_user_name()} acabou de mudar sua "
+                "personalidade nas Configurações. A partir da PRÓXIMA resposta, em qualquer assunto, siga "
+                "estas regras e ignore as de personalidade anteriores:\n" + personality
+            ))])],
+            turn_complete=False,
+        ))
+        trace_logger.info("PERSONALITY_LIVE_NOTE_SENT chars=%d", len(personality))
         return True
 
     def speech_playing(self, *, margin: float = 1.0) -> bool:
@@ -1189,10 +1442,50 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
             for call_id, name in late
         ]))
 
-    def _heard_only_noise(self) -> bool:
+    def _heard_only_noise(self, names: tuple[str, ...] = ()) -> bool:
         """O turno veio da voz e tudo o que o Gemini transcreveu não tem palavra (".", estalo, eco)."""
         heard = getattr(self, "_turn_input_text", "")
+        # 2026-11-10: só vale para o CELULAR. No PC um estalo também conta como "voz" e às 07:18 o "." soltou o
+        # resumo da manhã (clima/notícias) sozinho.
+        # 2026-11-11: e só para CONSULTAS. Com essa exceção, um "." abriu app (11:46), mexeu no microfone (12:47) e
+        # ligou a webcam (14:43) pelo celular.
+        if (_talking_from_phone() and names and all(n in PHONE_NOISE_READ_ONLY for n in names)
+                and time.monotonic() - getattr(self, "_last_voice_at", 0.0) < 10.0):
+            # houve VOZ de verdade no microfone há pouco: a transcrição é que falhou (áudio do celular vinha como
+            # "<noise>"/"." e o briefing pedido era descartado, 2026-11-08) — o pedido vale
+            return False
         return bool(heard.strip()) and not getattr(self, "_turn_has_client_text", False) and not WORD_RE.search(TRANSCRIPT_TAG_RE.sub(" ", heard))
+
+    def _forget_rejected(self, calls) -> None:
+        """Chamada recusada (ruído, idioma) não foi feita: sai da lista de repetidas. 2026-11-15: a recusa ficava
+        anotada, a 2ª tentativa virava "repetida, já foi feita" e a Kira dizia "restaurei" sem ter feito nada."""
+        recent = getattr(self, "_recent_tool_sigs", None) or {}
+        sigs = getattr(self, "_call_sigs", {}) or {}
+        for c in calls:
+            sig = sigs.pop(str(getattr(c, "id", "") or ""), None)
+            if sig:
+                recent.pop(sig, None)
+
+    def _heard_wrong_language(self) -> bool:
+        """Turno de VOZ cuja transcrição tem palavras, mas nenhum sinal de português (romeno, russo...)."""
+        if getattr(self, "_turn_has_client_text", False):
+            return False
+        heard = TRANSCRIPT_TAG_RE.sub(" ", getattr(self, "_turn_input_text", "") or "").strip()
+        if not heard or not WORD_RE.search(heard):
+            return False  # 2026-11-11: uma palavra solta ("I", "Yeah", "my" de música) também conta
+        try:
+            from runtime.transcript_filter import has_portuguese_signal
+        except ImportError:  # pragma: no cover
+            from agent.runtime.transcript_filter import has_portuguese_signal
+        return not has_portuguese_signal(heard)
+
+    def _music_lyrics_risk(self) -> bool:
+        """Música tocando no PC e turno de VOZ do microfone do PC sem 'Kira' nem comando claro: a letra da música
+        estava virando pedido (2026-11-11: dezenas de tocar/parar sozinha das 07:18 às 12:20)."""
+        if getattr(self, "_turn_has_client_text", False) or _talking_from_phone() or not MUSIC_FLAG.exists():
+            return False
+        heard = _fold_simple(TRANSCRIPT_TAG_RE.sub(" ", getattr(self, "_turn_input_text", "") or ""))
+        return not MUSIC_COMMAND_RE.search(heard)
 
     def _handle_tool_calls(self, tool_call) -> None:
         trace_logger.info(
@@ -1201,8 +1494,29 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
             str(bool(self._current_generation and not self._current_generation._done)).lower(),
         )
         # Mesma ferramenta com os mesmos argumentos em poucos segundos (continuação + retomada do turno) executava
-        # e confirmava duas vezes ("mandei pro Breno" repetido; controlar_janela 2x às 21:39:02). A cópia é respondida
+        # e confirmava duas vezes ("mandei pro Pedro" repetido; controlar_janela 2x às 21:39:02). A cópia é respondida
         # sem executar. Ações de leitura repetidas de propósito ficam de fora pela janela curta.
+        for call in tool_call.function_calls or []:
+            if call.id:
+                _ACTIVE_TOOL_CALLS[str(call.id)] = time.monotonic()
+        if announcement_hold_active():
+            held = [c for c in (tool_call.function_calls or []) if c.id]
+            if held:
+                for call in held:
+                    self._preanswered_calls[call.id] = None
+                trace_logger.info("GEMINI_TOOL_CALL_BLOCKED_ANNOUNCEMENT names=%s", ",".join(str(c.name) for c in held))
+                super()._send_client_event(genai_types.LiveClientToolResponse(function_responses=[
+                    genai_types.FunctionResponse(id=c.id, name=c.name, response={"output": ANNOUNCEMENT_TOOL_OUTPUT},
+                                                 scheduling=genai_types.FunctionResponseScheduling.SILENT) for c in held
+                ]))
+                return
+        epochs = getattr(self, "_tool_call_epochs", None)
+        if epochs is not None:
+            for call in tool_call.function_calls or []:
+                if call.id:
+                    epochs[str(call.id)] = self._live_session_epoch
+            while len(epochs) > 200:
+                epochs.pop(next(iter(epochs)))
         now = time.monotonic()
         recent = getattr(self, "_recent_tool_sigs", None)
         if recent is None:
@@ -1226,20 +1540,25 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
             else:
                 recent[sig] = now
                 fresh_calls.append(c)
+                if c.id:
+                    self.__dict__.setdefault("_call_sigs", {})[str(c.id)] = sig
         if dupes:
             trace_logger.info("GEMINI_TOOL_CALL_DUPLICATE_SKIPPED names=%s", ",".join(str(c.name) for c in dupes))
             super()._send_client_event(genai_types.LiveClientToolResponse(function_responses=[
-                genai_types.FunctionResponse(id=c.id, name=c.name, response={"output": "Chamada repetida ignorada: essa ação já foi feita há instantes. Não confirme de novo."},
+                genai_types.FunctionResponse(id=c.id, name=c.name, response={"output": (
+                    "Chamada repetida ignorada. Vale o resultado da primeira chamada: se ela disse NÃO FEITO ou deu erro, "
+                    "NÃO diga que fez.")},
                                              scheduling=genai_types.FunctionResponseScheduling.SILENT)
                 for c in dupes
             ]))
             if not fresh_calls:
                 return
             tool_call = tool_call.model_copy(update={"function_calls": fresh_calls})
-        if self._heard_only_noise() and not all(str(c.name) in NOISE_SAFE_TOOLS for c in (tool_call.function_calls or [])):
+        if self._heard_only_noise(tuple(str(c.name) for c in (tool_call.function_calls or []))) and not all(str(c.name) in NOISE_SAFE_TOOLS for c in (tool_call.function_calls or [])):
             # Sensibilidade alta: ruído vira "fala" e o modelo inventava ações (placar, música, câmera).
             calls = [c for c in (tool_call.function_calls or []) if c.id]
             trace_logger.info("GEMINI_TOOL_CALL_REJECTED_NOISE names=%s heard=%r", ",".join(str(c.name) for c in calls), _heard_for_log(self._turn_input_text[:40]))
+            self._forget_rejected(calls)
             # A atividade era anunciada antes do filtro e deixava o mini-orbe em "Conectando"
             # mesmo sem nenhuma ação. Silencia a continuação e não cria atividade para ruído.
             current_generation = self._current_generation
@@ -1253,10 +1572,64 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
                 for c in calls
             ]))
             return
-        # Kira trancada (Fase 5): nenhuma ferramenta roda, só bloquear o PC. Voz nunca desbloqueia.
-        if KIRA_LOCK_FLAG.exists():
+        mic_calls = [c for c in (tool_call.function_calls or []) if c.id and str(c.name) in MIC_TOOLS and _call_turns_pc_mic_on(c)]
+        if mic_calls:
+            heard = _fold_simple(getattr(self, "_turn_input_text", "") or "")
+            explicit = bool(MIC_ON_RE.search(heard)) and ("celular" not in heard)
+            try:  # o microfone que ela está ouvindo agora decide (não o "aparelho ativo" antigo)
+                phone = (KIRA_LOCK_FLAG.parent / "kira_voice_source").read_text(encoding="utf-8").strip() == "celular"
+            except OSError:
+                phone = _talking_from_phone()
+            if (not explicit and not getattr(self, "_turn_has_client_text", False)) or (phone and not re.search(r"\b(pc|computador)\b", heard)):
+                trace_logger.info("GEMINI_TOOL_CALL_REJECTED_PC_MIC names=%s phone=%s", ",".join(str(c.name) for c in mic_calls), phone)
+                for call in mic_calls:
+                    self._preanswered_calls[call.id] = None
+                note = (f"NÃO FEITO. O {kira_user_name()} está falando PELO CELULAR e você está OUVINDO ele por lá: o microfone do PC não importa "
+                        "e continua como está. Responda normalmente." if phone else
+                        "NÃO FEITO: o microfone do PC só liga quando ele pede claramente ('liga o microfone'). Responda o que ele perguntou.")
+                super()._send_client_event(genai_types.LiveClientToolResponse(function_responses=[
+                    genai_types.FunctionResponse(id=c.id, name=c.name, response={"output": note}) for c in mic_calls]))
+                kept = [c for c in (tool_call.function_calls or []) if all(c is not b for b in mic_calls)]
+                if not kept:
+                    return
+                tool_call = tool_call.model_copy(update={"function_calls": kept})
+        if self._music_lyrics_risk():
             calls = [c for c in (tool_call.function_calls or []) if c.id]
-            blocked = [c for c in calls if not (str(c.name) == "bloqueio" and "pc" in str(c.args or {}))]
+            trace_logger.info("GEMINI_TOOL_CALL_REJECTED_MUSIC names=%s heard=%r", ",".join(str(c.name) for c in calls),
+                              _heard_for_log(self._turn_input_text[:40]))
+            current_generation = self._current_generation
+            if current_generation is not None and not current_generation._done:
+                self.mute_generation(current_generation.response_id)
+            self._mute_next_continuation = True
+            for call in calls:
+                self._preanswered_calls[call.id] = None
+            super()._send_client_event(genai_types.LiveClientToolResponse(function_responses=[
+                genai_types.FunctionResponse(id=c.id, name=c.name, response={"output": NOISE_TOOL_OUTPUT},
+                                             scheduling=genai_types.FunctionResponseScheduling.SILENT) for c in calls
+            ]))
+            return
+        if self._heard_wrong_language():
+            # 2026-11-11: "Mă șapte pe mine webcom" (áudio ruim virou romeno) abriu a webcam do PC. Ação com efeito
+            # só roda se o que ela ouviu for português; senão pede para repetir, sem fazer nada.
+            calls = [c for c in (tool_call.function_calls or []) if c.id and str(c.name) not in NOISE_SAFE_TOOLS]
+            if calls:
+                trace_logger.info("GEMINI_TOOL_CALL_REJECTED_WRONG_LANGUAGE names=%s", ",".join(str(c.name) for c in calls))
+                self._forget_rejected(calls)
+                for call in calls:
+                    self._preanswered_calls[call.id] = None
+                super()._send_client_event(genai_types.LiveClientToolResponse(function_responses=[
+                    genai_types.FunctionResponse(id=c.id, name=c.name, response={"output": (
+                        "NÃO FEITO: o áudio chegou embaralhado e eu não entendi o pedido. Diga em uma frase curta que não "
+                        "entendeu e peça para ele repetir. Não diga que fez nada.")}) for c in calls
+                ]))
+                kept = [c for c in (tool_call.function_calls or []) if all(c is not b for b in calls)]
+                if not kept:
+                    return
+                tool_call = tool_call.model_copy(update={"function_calls": kept})
+        # Kira trancada (Fase 5): nenhuma ferramenta roda, só bloquear o PC. Voz nunca desbloqueia.
+        if KIRA_LOCK_FLAG.exists() and not _talking_from_phone():
+            calls = [c for c in (tool_call.function_calls or []) if c.id]
+            blocked = [c for c in calls if str(c.name) != "bloqueio"]
             if blocked:
                 for call in blocked:
                     self._preanswered_calls[call.id] = None
@@ -1302,7 +1675,12 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
                 trace_logger.info("SPEAKER_TOOL_BLOCKED names=%s role=%s level=%d", ",".join(str(c.name) for c, _ in blocked), blocked[0][1].role, level)
                 self._ask_speaker = False  # a recusa já pergunta quem é
                 super()._send_client_event(genai_types.LiveClientToolResponse(function_responses=[
-                    genai_types.FunctionResponse(id=c.id, name=c.name, response={"output": guard.refusal(v, level)}) for c, v in blocked
+                    genai_types.FunctionResponse(
+                        id=c.id, name=c.name, response={"output": guard.refusal(v, level)},
+                        # recusa repetida: o Gemini recebe o "não", mas não fala (sem "bloqueio" em loop pela casa)
+                        **({"scheduling": genai_types.FunctionResponseScheduling.SILENT}
+                           if (v.role == "known" and level >= 2) or (v.role == "unknown" and level == 2) else {}),
+                    ) for c, v in blocked
                 ]))
                 kept = [c for c in (tool_call.function_calls or []) if all(c is not b for b, _ in blocked)]
                 if not kept:
@@ -1365,6 +1743,8 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
         if generation is not None and generation.response_id in getattr(self, "_muted_generations", ()):
             server_content = server_content.model_copy(update={"model_turn": None, "output_transcription": None})
         transcription = getattr(server_content, "input_transcription", None)
+        if transcription is not None and len((transcription.text or "").strip()) >= 2:
+            release_announcement_hold()  # o usuário falou: pedidos dele voltam a rodar
         if transcription is not None and transcription.text:
             self._turn_input_text = (getattr(self, "_turn_input_text", "") + transcription.text)[-400:]
             if getattr(self, "_enrollment", None) is not None and ENROLL_CANCEL_RE.search(self._turn_input_text):
@@ -1516,8 +1896,8 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
                 logger.error("[AUDIO] ERRO ao enviar audio para LiveKit: %s", exc, exc_info=True)
 
     def _noise_gate(self, frame: rtc.AudioFrame, mono_audio: np.ndarray) -> rtc.AudioFrame:
-        """Portão de ruído adaptativo. Som de fundo constante (TV, vídeo, ventilador) mantinha o detector de fala do
-        Gemini achando que o Chefe ainda falava: o turno só fechava num silêncio e a resposta vinha 20-60 s depois
+        f"""Portão de ruído adaptativo. Som de fundo constante (TV, vídeo, ventilador) mantinha o detector de fala do
+        Gemini achando que o {kira_user_name()} ainda falava: o turno só fechava num silêncio e a resposta vinha 20-60 s depois
         (sessão 2026-11-05 07:12: -37..-44 dBFS contínuos, voz 'feminina' da TV). Quadros no nível do fundo viram
         silêncio; a voz perto do microfone (bem acima do fundo) passa. Sala quieta: não faz nada."""
         if os.getenv("KIRA_NOISE_GATE", "1").strip().lower() in {"0", "false", "off", "no"} or not mono_audio.size:
@@ -1592,8 +1972,8 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
         if time.monotonic() - stats["since"] >= 10.0:
             to_db = lambda value: 20.0 * np.log10(max(value, 1e-6))
             if stats["frames"] and stats["peak"] <= 1e-6:
-                trace_logger.warning("GEMINI_INPUT_DIGITAL_SILENCE seconds=10 hint=microfone_mudo_ou_ocupado_por_outro_app")
-            trace_logger.info(
+                trace_logger.debug("GEMINI_INPUT_DIGITAL_SILENCE seconds=10 hint=microfone_mudo_ou_ocupado_por_outro_app")
+            trace_logger.debug(
                 "GEMINI_INPUT_AUDIO frames=%s avg_dbfs=%.1f peak_dbfs=%.1f send_queue=%s video_frames=%s",
                 stats["frames"], to_db(stats["sum"] / max(stats["n"], 1)), to_db(stats["peak"]), self._msg_ch.qsize(),
                 getattr(self, "_video_frames_sent", 0),
@@ -1881,6 +2261,7 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
             if self.is_live_connected:
                 return {"ok": True, "state": "ready", "already": True}
         logger.info("GEMINI_ECONOMY_WAKE_REQUESTED")
+        self._set_kira_realtime_state(GeminiRealtimeState.RECONNECTING, reason="economy_wake")  # tela: "acordando"
         self._economy_standby = False
         self._economy_standby_changed.set()
         self._session_should_close.set()
@@ -2515,6 +2896,7 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
                             "GEMINI_SESSION_CONNECT_RESUME handle_present=%s",
                             str(bool(self._session_resumption_handle)).lower(),
                         )
+                        connected_fresh = not self._session_resumption_handle
                         if self._last_go_away_at and time.monotonic() - self._last_go_away_at <= 120.0:
                             logger.info(
                                 "GEMINI_SESSION_RESUME_RESULT status=unknown "
@@ -2524,6 +2906,8 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
                         async with self._session_lock:
                             self._active_session = session
                             self._live_session_epoch += 1
+                            if connected_fresh:
+                                self._fresh_session_epoch = self._live_session_epoch
                             logger.info(
                                 "GEMINI_SESSION_EPOCH_READY epoch=%s",
                                 self._live_session_epoch,
@@ -2559,6 +2943,16 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
                                 logger.warning("GEMINI_HISTORY_DROPPED_AFTER_1007 turns=%d", len(turns_dict or []))
                                 turns_dict = []
                                 self._drop_history_on_connect = False
+                            if not connected_fresh:
+                                # Retomada: o Google já tem a conversa. Reenviar duplicava o dia inteiro a cada
+                                # reconexão (~9 min) e a Kira repetia falas da manhã ("Bom dia" às 17:35, 2026-11-09).
+                                turns_dict = []
+                            elif turns_dict and len(turns_dict) > GEMINI_FRESH_HISTORY_TURNS:
+                                logger.info("GEMINI_HISTORY_TRIMMED_FRESH_SESSION kept=%d of=%d",
+                                            GEMINI_FRESH_HISTORY_TURNS, len(turns_dict))
+                                turns_dict = turns_dict[-GEMINI_FRESH_HISTORY_TURNS:]
+                                while turns_dict and str((turns_dict[0] or {}).get("role") or "") != "user":
+                                    turns_dict = turns_dict[1:]  # começa numa fala do usuário
                             if turns_dict:
                                 turns = [
                                     genai_types.Content.model_validate(turn)
@@ -2569,6 +2963,7 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
                                     turn_complete=False,
                                 )
                         self._mark_live_ready(True)
+                        self._send_clock_note()
                         if self._voice_audio_degraded:
                             logger.info("VOICE_HEALTH_AFTER_WAKE_OK reason=gemini_reconnected")
                         self._voice_audio_degraded = False
@@ -2656,6 +3051,12 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
                         logger.error("GEMINI_LIVE_1008_DETECTED")
                         logger.error("GEMINI_LIVE_SESSION_NOT_FOUND_DETECTED")
                         logger.error("GEMINI_LIVE_SESSION_NOT_FOUND_CLASSIFIED reason=session_not_found")
+                        # O Google recusou o código de retomada (expirado). Insistir com ele
+                        # falhava 11 vezes seguidas (~6 min fora). Sem ele, a próxima tentativa
+                        # abre uma sessão nova e reenvia o histórico da conversa (_chat_ctx).
+                        if self._session_resumption_handle:
+                            logger.warning("GEMINI_RESUMPTION_HANDLE_DISCARDED reason=1008_session_not_found")
+                        self._session_resumption_handle = None
                         if self._num_retries < max_retries:
                             logger.info("GEMINI_LIVE_RECOVERY_BEGIN")
                             logger.info("GEMINI_LIVE_RECOVERY_CLOSE_OLD_SESSION")

@@ -1,4 +1,6 @@
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import asyncio
 import hashlib
@@ -64,7 +66,7 @@ def _redact_transcript_secrets(text: str) -> str:
 
 
 def _record_final_dialogue(text: str, speaker: str, source: str) -> None:
-    """Falas finais do Chefe e da Kira vão para o registro da última conversa (best-effort)."""
+    f"""Falas finais do {kira_user_name()} e da Kira vão para o registro da última conversa (best-effort)."""
     del source
     if speaker not in ("user", "kira"):
         return

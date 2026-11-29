@@ -124,7 +124,7 @@ class VocabularyLearner:
         self._save()
 
     def learn_slang(self, word: str, meaning: str, example: str = "") -> dict:
-        """Gíria/palavra que o Chefe ensinou: significado + exemplo; vira vocabulário da Kira."""
+        """Gíria/palavra que o usuário ensinou: significado + exemplo; vira vocabulário da Kira."""
         key = " ".join(str(word or "").lower().split())[:40]
         clean = str(meaning or "").strip()[:160]
         if not key or not clean:

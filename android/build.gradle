@@ -1,0 +1,3 @@
+plugins { id 'com.android.application' version '8.5.2' apply false }
+// compilação pesada fica no disco E: (o C: está quase cheio)
+allprojects { layout.buildDirectory = file("E:/KiraAndroid/build/${project.name}") }

@@ -1,34 +1,32 @@
-# Chaves e dados pessoais: NUNCA sobem
-.env
-/configs/secure/
-/configs/*.json
-!/configs/desktop_operator_config.json
-!/configs/economy_mode.json
-!/configs/kira_features.json
-/memory/
+﻿# Programas grandes vao so dentro do instalador (releases)
+/python/
+/node/
+/bin/
+/models/
+/livekit/
+/wpf/publish/
+/wpf/KiraWpf/bin/
+/wpf/KiraWpf/obj/
+/whatsapp_bridge/node_modules/
+/Kira.exe
+# dados de quem usa (ficam em %APPDATA%\Kira\dados)
 /data/
-/logs/
-/logs_whatsapp/
+/configs/
 /runtime/
 /cache/
-/outputs/
+/logs/
+/logs_whatsapp/
 /artifacts/
-/backups/
-/restore_points/
+/outputs/
 /musics/
-whatsapp/kira_session/
-agent/venv/
-agent/learning/data/*.json
-agent/configs/voice_profiles/
-/models/
-*.sqlite
+/memory/local/
+/memory/user_vault/
+/agent/data/
+/agent/outputs/
+/agent/databases/
+.env
 *.sqlite3*
 *.db
-*.jsonl
 *.log
-# baixados pelo INSTALAR.bat
-/bin/
-livekit/livekit-server.exe
-node_modules/
 __pycache__/
 *.pyc

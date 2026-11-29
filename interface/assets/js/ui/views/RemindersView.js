@@ -14,6 +14,7 @@ const STATUS_LABELS = Object.freeze({
 });
 const KINDS = Object.freeze([['reminder', 'Lembrete'], ['alarm', 'Alarme']]);
 const REPEATS = Object.freeze([['none', 'Não'], ['daily', 'Todo dia'], ['weekly', 'Toda semana']]);
+const WHERE = Object.freeze([['auto', 'Onde eu estiver'], ['celular', 'Celular'], ['pc', 'PC (voz)'], ['tv', 'TV']]);
 const SHORTCUTS = Object.freeze([[5, 'em 5 min'], [30, 'em 30 min'], [60, 'em 1 h']]);
 const MAX_TEXT = 200;
 
@@ -142,12 +143,32 @@ export class RemindersView {
 
     const grid = create(this.document, 'div', 'kui-rem-grid');
     grid.append(this.field('Tipo', kind), this.field('Repetir', repeat));
+    // Onde avisar (2026-11-08): várias ao mesmo tempo; "Onde eu estiver" escolhe sozinho na hora
+    const where = create(this.document, 'div', 'kui-rem-segmented kui-rem-where');
+    where.dataset.value = 'auto';
+    WHERE.forEach(([value, title]) => {
+      const b = create(this.document, 'button', `kui-rem-seg${value === 'auto' ? ' is-active' : ''}`, title);
+      b.type = 'button';
+      b.dataset.value = value;
+      b.addEventListener('click', () => {
+        const picked = new Set(where.dataset.value.split(',').filter(Boolean));
+        if (value === 'auto') { picked.clear(); picked.add('auto'); } else {
+          picked.delete('auto');
+          if (picked.has(value)) picked.delete(value); else picked.add(value);
+          if (!picked.size) picked.add('auto');
+        }
+        where.dataset.value = [...picked].join(',');
+        Array.from(where.children).forEach((o) => { o.className = `kui-rem-seg${picked.has(o.dataset.value) ? ' is-active' : ''}`; });
+      });
+      where.appendChild(b);
+    });
+    this.where = where;
 
     const submit = create(this.document, 'button', 'kui-rem-submit', 'Agendar');
     submit.type = 'submit';
     this.status = create(this.document, 'p', 'kui-rem-status');
     this.status.setAttribute('role', 'status');
-    form.append(textField, dueField, grid, submit, this.status);
+    form.append(textField, dueField, grid, this.field('Avisar em', where), submit, this.status);
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       await this.create(text, due, kind, repeat, submit);
@@ -193,7 +214,7 @@ export class RemindersView {
     try {
       const response = await this.fetch('/api/reminders', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: text.value.trim(), due_at: new Date(due.value).toISOString(), kind: kind.dataset.value, repeat: repeat.dataset.value }),
+        body: JSON.stringify({ text: text.value.trim(), due_at: new Date(due.value).toISOString(), kind: kind.dataset.value, repeat: repeat.dataset.value, avisar: this.where?.dataset.value || 'auto' }),
       });
       const payload = await response.json();
       if (!response.ok || payload?.success === false) throw new Error(payload?.error || `HTTP ${response.status}`);

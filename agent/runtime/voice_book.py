@@ -26,14 +26,14 @@ AGENT_DIR = Path(__file__).resolve().parents[1]
 MODEL_FILE = Path(os.getenv("KIRA_SPEAKER_MODEL") or (AGENT_DIR.parent / "models" / "speaker" / "nemo_en_titanet_small.onnx"))
 BOOK_FILE = AGENT_DIR.parent / "configs" / "voice_profiles" / "voicebook.json"
 # Cada pessoa guarda as amostras do cadastro (fixas) e as que a Kira aprende no uso (as mais antigas saem primeiro).
-MAX_EMBEDDINGS = 1000  # 2026-11-05: Chefe quer até 1000 amostras acumulando (todos os tons/situações = menos erro)
+MAX_EMBEDDINGS = 1000  # 2026-11-05: o usuário quer até 1000 amostras acumulando (todos os tons/situações = menos erro)
 ENROLL_WINDOW_SECONDS = 3.0
 ENROLL_STEP_SECONDS = 2.0
 # Cadastro de 15 s em fala real (Mini LibriSpeech): cada janela da mesma pessoa fica a 0,79-0,95 do conjunto; janelas
 # de outra voz misturada (TV, alguém do lado, eco) ficam a 0,23-0,50. Abaixo de 0,65 a janela não entra.
 CONSISTENT_MIN_SIMILARITY = 0.65
 # Média entre as janelas que ficaram: uma pessoa lendo dá 0,70-0,85; falando de jeitos diferentes (alto, baixo,
-# rápido) cai até 0,53 na simulação e 0,58 no cadastro real do Chefe (2026-10-24); duas vozes meio a meio que o filtro
+# rápido) cai até 0,53 na simulação e 0,58 no cadastro real do usuário (2026-10-24); duas vozes meio a meio que o filtro
 # não separa ficam em 0,43. Com mistura desigual, o filtro acima já tira a voz menor.
 MIN_AGREEMENT = 0.5
 

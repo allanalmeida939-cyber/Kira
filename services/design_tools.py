@@ -1,7 +1,7 @@
 """Design da Kira (2026-11-05): PDF diagramado, gráfico, diagrama e QR Code, sem chave e sem instalar nada pesado.
 
 - PDF: HTML+CSS no estilo da Kira -> Chrome/Edge do PC em modo headless (--print-to-pdf). Capa com foto, sumário e imagens
-  embutidas (Wikipédia; sem foto, gerada por IA). Salva onde o Chefe pediu; sem lugar, Documentos\\Kira\\PDFs.
+  embutidas (Wikipédia; sem foto, gerada por IA). Salva onde o usuário pediu; sem lugar, Documentos\\Kira\\PDFs.
 - Gráfico e QR: QuickChart.io (Chart.js, grátis). Diagrama: mermaid.ink (fluxograma, sequência, Gantt, mapa mental...).
 As imagens são baixadas para runtime/design e aparecem num painel (card) com a fonte.
 """

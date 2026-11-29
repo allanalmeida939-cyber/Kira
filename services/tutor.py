@@ -11,6 +11,7 @@ import asyncio
 import hashlib
 import json
 import re
+from urllib.parse import quote, urlsplit
 import sqlite3
 import threading
 import time
@@ -142,7 +143,7 @@ class Tutor:
         """Links de resultado sem chave de API: Yahoo, depois DuckDuckGo lite, depois Bing (um cai pro outro).
         2026-11-05: o DuckDuckGo passou a pedir captcha para buscas automáticas e a pesquisa voltava vazia."""
         import base64
-        from urllib.parse import unquote
+        from urllib.parse import quote, unquote, urlsplit
         headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36",
                    "Accept-Language": "pt-BR,pt;q=0.9"}
 
@@ -169,11 +170,11 @@ class Tutor:
 
     def research(self, course: str, emit: Callable[[dict], None]) -> dict[str, Any]:
         """Edital e até 5 provas/gabaritos (PDF) do objetivo; guarda os links e baixa sem repetir."""
-        found = {"edital": [], "prova": []}
+        found: dict[str, list[str]] = {"edital": [], "prova": [], "conteudo": []}
         cached = self._q("SELECT url, kind FROM links WHERE course=? AND found > ?", (course, time.time() - 7 * 86400))
         if cached:  # pesquisa da semana: não busca de novo
             for url, kind in cached:
-                found[kind].append(url)
+                found.setdefault(kind, []).append(url)
         else:
             emit({"course": course, "source": "pesquisando na web", "stage": "buscando", "state": "running", "value": 0, "total": 0})
             for kind, q in (("edital", f"{course} edital pdf"), ("prova", f"{course} prova gabarito pdf"), ("prova", f"{course} prova anterior caderno pdf")):
@@ -181,9 +182,25 @@ class Tutor:
                     if url.lower().split("?")[0].endswith(".pdf") and url not in found["edital"] + found["prova"]:
                         found[kind].append(url)
                         self._q("INSERT OR IGNORE INTO links(course,url,kind,found) VALUES(?,?,?,?)", (course, url, kind, time.time()))
-        picks = found["edital"][:1] + found["prova"][:4]
+            # 2026-11-22 (o usuário): qualquer assunto (inglês, nutrição, pedagogia, direito penal...), não só concurso: conteúdo
+            # de estudo de vários sites — resumos, apostilas, aulas e o artigo da Wikipédia
+            seen = set(found["edital"] + found["prova"])
+            hosts: set[str] = set()
+            wiki = "https://pt.wikipedia.org/wiki/" + quote(course.strip().replace(" ", "_"))
+            for q in (f"{course} resumo conteúdo completo", f"{course} apostila pdf", f"{course} aula explicada exercícios resolvidos", f"{course} o que estudar"):
+                for url in self.web(q):
+                    host = urlsplit(url).netloc.lower().removeprefix("www.")
+                    bad = any(b in host for b in ("youtube.", "facebook.", "instagram.", "tiktok.", "twitter.", "x.com", "pinterest.", "amazon.", "mercadolivre."))
+                    if url in seen or bad or host in hosts:
+                        continue  # um site de cada (vários lugares diferentes)
+                    seen.add(url)
+                    hosts.add(host)
+                    found["conteudo"].append(url)
+                    self._q("INSERT OR IGNORE INTO links(course,url,kind,found) VALUES(?,?,?,?)", (course, url, "conteudo", time.time()))
+            found["conteudo"].insert(0, wiki)
+        picks = found["edital"][:1] + found["prova"][:4] + found["conteudo"][:8]
         jobs = [self.ingest(course, url, emit) for url in picks]
-        return {"editais": found["edital"][:5], "provas": found["prova"][:8], "baixando": len(jobs)}
+        return {"editais": found["edital"][:5], "provas": found["prova"][:8], "conteudos": found["conteudo"][:8], "baixando": len(jobs)}
 
     def search(self, course: str, query: str, limit: int = 6) -> list[dict[str, Any]]:
         words = [w for w in re.findall(r"\w{3,}", fold(query))][:12]

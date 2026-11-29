@@ -23,7 +23,7 @@ _INLINE_METADATA_PATTERNS = tuple(
 )
 
 # Etiqueta de nota do sistema imitada pelo Gemini no começo da fala ("[WHATSAPP ENVIADO] {...}", "[VOZ SALVA
-# para Chefe]", sessões de 2026-10-23/24) e o JSON que às vezes vem junto.
+# para o usuário]", sessões de 2026-10-23/24) e o JSON que às vezes vem junto.
 # Sem IGNORECASE: só etiqueta em MAIÚSCULAS ("[Racionais]", "[2 x 1]" na fala ficam).
 _SYSTEM_TAG_PATTERNS = tuple(re.compile(pattern) for pattern in (
     r"\[(?:[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-ZÁÉÍÓÚÂÊÔÃÕÇ_ ]{2,30})(?:[^\]\n]{0,60})\]",

@@ -5,8 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Kira</title>
   <link rel="icon" href="data:,">
+  <script>
+    // mesmo visual da janela principal (Aparência > Interface): Padrão ou Orbe de Plasma (2026-11-15)
+    try { const look = JSON.parse(localStorage.getItem('KIRA_APPEARANCE') || '{}') || {}; if (look.ui === 'plasma') document.documentElement.dataset.kiraUi = 'plasma'; } catch (_) {}
+  </script>
   <link rel="stylesheet" href="assets/css/windowing.css" />
   <link rel="stylesheet" href="assets/css/satellite.css" />
+  <link rel="stylesheet" href="assets/css/kira-ui-plasma.css" />
 </head>
 <body class="sat-body is-empty">
   <main class="sat-stage" id="sat-stage"></main>

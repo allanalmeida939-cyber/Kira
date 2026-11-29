@@ -1,10 +1,11 @@
 """Histórico de conversas com a Kira, um arquivo por dia (memory/local/conversas/AAAA-MM-DD.jsonl).
 
 O registro da última conversa (session_recap) guarda só 40 falas; aqui fica tudo, para "o que a gente falou ontem?"
-e "o que eu te disse sobre o carro?". Só no computador do Chefe. Busca sem acento e sem maiúsculas.
+e "o que eu te disse sobre o carro?". Só no computador do usuário. Busca sem acento e sem maiúsculas.
 """
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import json
 import logging
@@ -97,7 +98,7 @@ def search(period: str = "", query: str = "", *, limit: int = 25, today: date | 
     while day >= span[0] and len(found) < limit:
         rows = _read_day(day, folder)
         if words:
-            # o assunto pode estar na pergunta do Chefe e a resposta logo depois: leva a fala seguinte junto
+            # o assunto pode estar na pergunta do usuário e a resposta logo depois: leva a fala seguinte junto
             hits = [i for i, row in enumerate(rows) if all(w in _fold(row.get("text")) for w in words)]
             keep = sorted({j for i in hits for j in (i, i + 1) if j < len(rows)})
             rows = [rows[j] for j in keep]
@@ -130,7 +131,7 @@ def import_legacy(path: Path = LEGACY_FILE, folder: Path = HISTORY_DIR) -> int:
         except ValueError:
             continue
         for item in entries or []:
-            who = "Chefe" if str(item.get("role")) == "user" else "Kira"
+            who = f"{kira_user_name()}" if str(item.get("role")) == "user" else "Kira"
             text = " ".join(str(item.get("content") or "").split())[:280]
             if text:
                 lines.append({"t": noon, "who": who, "text": text})

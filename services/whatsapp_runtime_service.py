@@ -204,8 +204,8 @@ def prepare_message(
     if resolver is not None:
         resolved = resolver(contact)
         item = resolved.get("contact") if isinstance(resolved.get("contact"), dict) else {}
-        # nome salvo no celular primeiro ("Vanessa" = "Sunshine"); fora da lista da Kira, o WhatsApp procura na agenda
-        # do celular, como pela voz (antes "Breno" dava contact_not_found só por não estar na lista)
+        # nome salvo no celular primeiro ("Carla" = "Sunshine"); fora da lista da Kira, o WhatsApp procura na agenda
+        # do celular, como pela voz (antes "Pedro" dava contact_not_found só por não estar na lista)
         resolved_name = str(item.get("whatsapp_name") or item.get("name") or contact).strip() or contact
         found = bool(resolved.get("found")) or bool(contact.strip())
     if found:

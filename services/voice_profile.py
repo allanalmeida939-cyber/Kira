@@ -5,6 +5,8 @@ num servidor VoiceStudio — github.com/debpalash/VoiceStudio — em outro PC; a
 """
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import json
 from pathlib import Path
@@ -28,7 +30,7 @@ def _save(data: dict, path: Path) -> None:
 
 
 def gemini_voice(path: Path = FILE) -> str:
-    """Voz do Gemini escolhida pelo Chefe ('' = a do .env). Voz clonada ainda não fala: usa a nativa."""
+    f"""Voz do Gemini escolhida pelo {kira_user_name()} ('' = a do .env). Voz clonada ainda não fala: usa a nativa."""
     atual = load(path)["atual"]
     return str(atual.get("voz") or "") if atual.get("provedor") == "gemini" else ""
 

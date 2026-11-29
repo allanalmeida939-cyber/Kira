@@ -1,3 +1,5 @@
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 from dotenv import load_dotenv
 from mem0 import MemoryClient
 import logging
@@ -10,7 +12,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 class JarvisMemory:
-    def __init__(self, user_name="Chefe"):
+    def __init__(self, user_name=f"{kira_user_name()}"):
         self.user_name = user_name
         # O MemoryClient busca a MEM0_API_KEY automaticamente do seu .env
         self.client = MemoryClient()
@@ -53,7 +55,7 @@ class JarvisMemory:
 
 # --- EXECUÇÃO ---
 if __name__ == "__main__":
-    brain = JarvisMemory("Chefe")
+    brain = JarvisMemory(f"{kira_user_name()}")
 
     # 1. Primeiro enviamos a informação (Comente essa linha se já enviou uma vez e quer só testar a busca)
     brain.salvar_conversa()

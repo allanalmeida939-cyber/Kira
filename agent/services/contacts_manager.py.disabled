@@ -1,0 +1,11 @@
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+
+# Shim para reutilizar o manager raiz tambem no runtime do worker (agent/*).
+ROOT_DIR = Path(__file__).resolve().parents[2]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from services.contacts_manager import ContactsManager, get_contacts_manager  # noqa: E402,F401

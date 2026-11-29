@@ -33,7 +33,7 @@ def normalize_contact_text(text: str) -> str:
 def build_auto_aliases(contact_name: str) -> set[str]:
     """
     Generate plausible spoken variants for a contact name.
-    E.g. "Amye" -> {"amye", "amy", "amie", "ami"}
+    E.g. "Maria" -> {"maria", "amy", "amie", "ami"}
     """
     base = normalize_contact_text(contact_name)
     if not base:

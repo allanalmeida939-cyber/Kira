@@ -81,6 +81,8 @@ function bootstrap() {
   });
   const syncReadinessBadge = (snapshot) => readinessController.sync(snapshot);
   const panelDrag = installPanelDrag({ documentRef: globalThis.document, windowRef: globalThis.window });
+  globalThis.KiraPanelDrag = panelDrag; // menu do botão direito encaixa painéis de volta
+  globalThis.KiraWindowManager = windowManager;
   globalThis.KiraDispatch = (action) => dispatcher.dispatch(action); // a vitrine da aba Música abre vídeos no painel
   globalThis.KiraPanelLayout = panelDrag; // a tool "painel" da Kira move e redimensiona por aqui (evento ui_panel_layout)
   const sidebar = new Sidebar({ router: viewRouter, dispatcher, windowManager, documentRef: globalThis.document, windowRef: globalThis.window });

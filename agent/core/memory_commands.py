@@ -1,4 +1,6 @@
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import logging
 import os
@@ -197,11 +199,11 @@ def _sensitive_vault_command(raw: str) -> MemoryCommand | None:
     if has_owner and has_sensitive_term and any(term in normalized for term in ("lembra que", "lembrar que", "guarda ", "salva ", "anota ", "grava ")):
         return None
     if _REVEAL_CONFIRM_RE.match(clean) or normalized == "pode mostrar":
-        return MemoryCommand(action="vault_reveal_confirm", memory_type="sensitive", subject="Chefe", content=clean, raw_text=raw, sensitive=True)
+        return MemoryCommand(action="vault_reveal_confirm", memory_type="sensitive", subject=f"{kira_user_name()}", content=clean, raw_text=raw, sensitive=True)
     if _SENSITIVE_REVEAL_RE.search(clean) or (has_owner and has_sensitive_term and any(term in normalized for term in ("mostra", "revela", "exibe"))):
-        return MemoryCommand(action="vault_reveal_request", memory_type="sensitive", subject="Chefe", content=clean, raw_text=raw, sensitive=True)
+        return MemoryCommand(action="vault_reveal_request", memory_type="sensitive", subject=f"{kira_user_name()}", content=clean, raw_text=raw, sensitive=True)
     if _SENSITIVE_QUERY_RE.search(clean) or (has_owner and has_sensitive_term and any(term in normalized for term in ("tem", "lembra", "sabe"))):
-        return MemoryCommand(action="vault_query", memory_type="sensitive", subject="Chefe", content=clean, raw_text=raw, sensitive=True)
+        return MemoryCommand(action="vault_query", memory_type="sensitive", subject=f"{kira_user_name()}", content=clean, raw_text=raw, sensitive=True)
     return None
 
 
@@ -305,7 +307,7 @@ def _extract_subject_from_text(text: str, *, default: str = "") -> str:
             return _capitalize_name(match.group(1))
     normalized = _normalize(clean)
     if "sobre mim" in normalized or "sobre alan" in normalized or "meu perfil" in normalized:
-        return "Chefe"
+        return f"{kira_user_name()}"
     if "meu projeto" in normalized or normalized == "projeto":
         return "projeto"
     for token in clean.split():
@@ -349,9 +351,9 @@ def route_memory_type(text: str) -> str:
 def _relation_from_text(text: str) -> str:
     normalized = _normalize(text)
     if "minha amiga" in normalized:
-        return "amiga do Chefe"
+        return f"amiga do {kira_user_name()}"
     if "meu amigo" in normalized:
-        return "amigo do Chefe"
+        return f"amigo do {kira_user_name()}"
     if "cliente" in normalized:
         return "cliente"
     if "contato" in normalized:
@@ -365,8 +367,15 @@ def detect_memory_command(text: str) -> MemoryCommand | None:
         return None
     normalized = _normalize(raw)
     if re.match(r"^(e )?o que (voce|vc) (sabe|lembra) (sobre|de) (mim|eu)\b", normalized):
-        # sobre o próprio Chefe: o Gemini responde com o núcleo de memória (cerebro 'o_que_sabe'); aqui virava
+        # sobre o próprio o usuário: o Gemini responde com o núcleo de memória (cerebro 'o_que_sabe'); aqui virava
         # "nao tenho nada salvo sobre a Mim"
+        return None
+    # 2026-11-22: "me lembra de testar o sininho daqui a 1 minuto" / "me lembre amanhã às 8" é LEMBRETE (agenda),
+    # não pergunta à memória ("lembra de X?"): antes virava consulta de memória e o lembrete nunca era criado.
+    if re.search(r"\b(me\s+lembr[ae]|lembr[ae]-me|me\s+avis[ae])\b", normalized) and re.search(
+        r"\b(daqui\s+a|em\s+\d+|as\s+\d|amanha|hoje|depois\s+de|minutos?|horas?|segundos?|dia\s+\d+|semana|toda?s?\s+(?:as|os)|todo\s+dia|meio\s*dia|meia\s*noite)\b",
+        normalized,
+    ):
         return None
     vault_cmd = _sensitive_vault_command(raw)
     if vault_cmd is not None:
@@ -385,7 +394,7 @@ def detect_memory_command(text: str) -> MemoryCommand | None:
             metadata={"correction": correction or raw},
         )
     if normalized in {"esquece essa preferencia", "apaga essa preferencia"}:
-        return MemoryCommand(action="forget_preference", memory_type="preference", subject="Chefe", content="", raw_text=raw)
+        return MemoryCommand(action="forget_preference", memory_type="preference", subject=f"{kira_user_name()}", content="", raw_text=raw)
     if (
         not _MEMORY_VERBS_RE.search(normalized)
         and not normalized.startswith("o que voce sabe sobre")
@@ -406,7 +415,7 @@ def detect_memory_command(text: str) -> MemoryCommand | None:
         return MemoryCommand(action="update", memory_type=memory_type, subject=subject, content=update_content, sensitive=is_sensitive(update_content), raw_text=raw)
 
     if _is_preference_query(normalized):
-        return MemoryCommand(action="query", memory_type="preference", subject="Chefe", content="preferencias de resposta", raw_text=raw)
+        return MemoryCommand(action="query", memory_type="preference", subject=f"{kira_user_name()}", content="preferencias de resposta", raw_text=raw)
 
     if _is_learned_lesson_query(normalized):
         content = _learned_lesson_query_text(raw)
@@ -424,7 +433,7 @@ def detect_memory_command(text: str) -> MemoryCommand | None:
     save_content = _match_first(_SAVE_PATTERNS, raw)
     if save_content:
         memory_type = route_memory_type(save_content)
-        subject = "Chefe" if memory_type == "preference" else normalize_memory_subject(save_content)
+        subject = f"{kira_user_name()}" if memory_type == "preference" else normalize_memory_subject(save_content)
         if memory_type == "learned_lesson" and not subject:
             subject = "aprendizado"
         if memory_type == "project" and not subject:
@@ -546,7 +555,7 @@ def _collect_query_results(subject: str, query: str, *, db_path: str | Path | No
     for row in search_memories(needle, subject=subject or None, db_path=db_path, limit=8):
         row["_table"] = "memories"
         results.append(row)
-    for row in search_preferences(needle, subject=subject if subject == "Chefe" else None, db_path=db_path, limit=5):
+    for row in search_preferences(needle, subject=subject if subject == f"{kira_user_name()}" else None, db_path=db_path, limit=5):
         row["_table"] = "preferences"
         results.append(row)
     for row in search_project_facts(needle, db_path=db_path, limit=5):
@@ -560,10 +569,10 @@ def _collect_query_results(subject: str, query: str, *, db_path: str | Path | No
 
 def _collect_preference_results(*, db_path: str | Path | None = None) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
-    for row in search_preferences(None, subject="Chefe", db_path=db_path, limit=8):
+    for row in search_preferences(None, subject=f"{kira_user_name()}", db_path=db_path, limit=8):
         row["_table"] = "preferences"
         results.append(row)
-    for row in search_memories(None, memory_type="preference", subject="Chefe", db_path=db_path, limit=8):
+    for row in search_memories(None, memory_type="preference", subject=f"{kira_user_name()}", db_path=db_path, limit=8):
         row["_table"] = "memories"
         results.append(row)
     return results
@@ -612,10 +621,10 @@ def _handle_save(cmd: MemoryCommand, *, source: str, db_path: str | Path | None 
                 confidence=1.0,
             )
         except ValueError as exc:
-            return MemoryCommandResult(True, "save", "preference", "Chefe", _ack(f"Não salvei essa preferência: {exc}.", source="memory", response_type="generic_error"))
+            return MemoryCommandResult(True, "save", "preference", f"{kira_user_name()}", _ack(f"Não salvei essa preferência: {exc}.", source="memory", response_type="generic_error"))
         logger.info("STRUCTURED_PREFERENCE_SAVED id=%s scope=%s", saved.get("id"), saved.get("scope"))
-        reply = _ack("Pronto, Chefe. Vou aplicar essa preferência quando o contexto combinar.", source="memory")
-        return MemoryCommandResult(True, "save", "preference", "Chefe", reply, int(saved.get("id") or 0), metadata={"structured": True, "scope": saved.get("scope"), "context": saved.get("context")})
+        reply = _ack(f"Pronto, {kira_user_name()}. Vou aplicar essa preferência quando o contexto combinar.", source="memory")
+        return MemoryCommandResult(True, "save", "preference", f"{kira_user_name()}", reply, int(saved.get("id") or 0), metadata={"structured": True, "scope": saved.get("scope"), "context": saved.get("context")})
     if _mem0_primary_enabled():
         if cmd.sensitive:
             from services.sensitive_vault import SensitiveVault, classify_sensitive_text, third_party_sensitive_mem0_allowed
@@ -665,7 +674,7 @@ def _handle_save(cmd: MemoryCommand, *, source: str, db_path: str | Path | None 
             provider.close()
         if bool(result.get("blocked_sensitive")):
             logger.info("MEM0_SAVE_BLOCKED_SENSITIVE source=explicit_memory_command subject=%s", cmd.subject or "")
-            reply = _ack("Isso parece sensivel, Chefe. Nao vou mandar para a memoria em nuvem.", source="memory")
+            reply = _ack(f"Isso parece sensivel, {kira_user_name()}. Nao vou mandar para a memoria em nuvem.", source="memory")
             return MemoryCommandResult(True, "save", cmd.memory_type, cmd.subject, reply, sensitive=True, metadata={"blocked_sensitive": True})
         if not bool(result.get("ok")):
             logger.warning("MEM0_EXPLICIT_SAVE_FAILED error_type=%s", result.get("error_type") or "unknown")
@@ -706,15 +715,15 @@ def _handle_save(cmd: MemoryCommand, *, source: str, db_path: str | Path | None 
             db_path=db_path,
         )
         logger.info("MEMORY_COMMAND_SAVED id=%s type=person subject=%s person_id=%s", memory_id, cmd.subject, person_id)
-        reply = _ack(f"Pronto, Chefe. Vou lembrar disso sobre {cmd.subject or 'essa pessoa'}.", source="memory")
+        reply = _ack(f"Pronto, {kira_user_name()}. Vou lembrar disso sobre {cmd.subject or 'essa pessoa'}.", source="memory")
         return MemoryCommandResult(True, "save", "person", cmd.subject, reply, memory_id)
 
     if cmd.memory_type == "preference":
-        memory_id = add_preference(subject="Chefe", preference=cmd.content, scope="geral", db_path=db_path)
-        add_memory(memory_type="preference", category="preference", subject="Chefe", content=cmd.content, source=source, db_path=db_path)
-        logger.info("MEMORY_COMMAND_SAVED id=%s type=preference subject=Chefe", memory_id)
-        reply = _ack("Pronto, Chefe. Vou lembrar essa preferencia.", source="memory")
-        return MemoryCommandResult(True, "save", "preference", "Chefe", reply, memory_id)
+        memory_id = add_preference(subject=f"{kira_user_name()}", preference=cmd.content, scope="geral", db_path=db_path)
+        add_memory(memory_type="preference", category="preference", subject=f"{kira_user_name()}", content=cmd.content, source=source, db_path=db_path)
+        logger.info(f"MEMORY_COMMAND_SAVED id=%s type=preference subject={kira_user_name()}", memory_id)
+        reply = _ack(f"Pronto, {kira_user_name()}. Vou lembrar essa preferencia.", source="memory")
+        return MemoryCommandResult(True, "save", "preference", f"{kira_user_name()}", reply, memory_id)
 
     if cmd.memory_type == "learned_lesson":
         parts = _learned_lesson_parts(cmd.content)
@@ -761,7 +770,7 @@ def _mirror_save_to_local_priority(cmd: MemoryCommand, *, source: str) -> None:
 
         store = get_local_priority_memory()
         memory_type = str(getattr(cmd, "memory_type", "general") or "general")
-        subject = str(getattr(cmd, "subject", "") or "Chefe").strip() or "Chefe"
+        subject = str(getattr(cmd, "subject", "") or f"{kira_user_name()}").strip() or f"{kira_user_name()}"
         content = str(getattr(cmd, "content", "") or "").strip()
         if not content:
             return
@@ -804,7 +813,7 @@ def _handle_sensitive_vault_query(cmd: MemoryCommand, *, reveal: bool) -> Memory
             True,
             "query",
             "sensitive",
-            "Chefe",
+            f"{kira_user_name()}",
             "Nao encontrei esse dado no cofre local.",
             result_count=0,
             sensitive=True,
@@ -839,7 +848,7 @@ def _handle_sensitive_vault_reveal_confirm(cmd: MemoryCommand) -> MemoryCommandR
             True,
             "query",
             "sensitive",
-            "Chefe",
+            f"{kira_user_name()}",
             "Nao tenho uma revelacao sensivel pendente agora.",
             result_count=0,
             sensitive=True,
@@ -930,7 +939,7 @@ def _handle_query(cmd: MemoryCommand, *, db_path: str | Path | None = None) -> M
                 True,
                 "query",
                 cmd.memory_type,
-                "Chefe",
+                f"{kira_user_name()}",
                 _ack("Nao achei preferencia de resposta salva ainda, chefe.", source="memory"),
                 result_count=0,
             )
@@ -977,7 +986,7 @@ def _handle_query(cmd: MemoryCommand, *, db_path: str | Path | None = None) -> M
             True,
             "query",
             cmd.memory_type,
-            "Chefe",
+            f"{kira_user_name()}",
             _ack(f"Lembro que voce prefere: {joined}", source="memory"),
             result_count=len(results),
         )
@@ -1158,7 +1167,7 @@ def _handle_forget_preference(*, source: str, db_path: str | Path | None = None)
         logger.warning("STRUCTURED_PREFERENCE_FORGET_FAILED error_type=%s", exc.__class__.__name__)
         count = 0
     message = "Pronto. Esqueci a preferência mais recente." if count else "Não encontrei uma preferência ativa para esquecer."
-    return MemoryCommandResult(True, "forget_preference", "preference", "Chefe", _ack(message, source=source), result_count=count)
+    return MemoryCommandResult(True, "forget_preference", "preference", f"{kira_user_name()}", _ack(message, source=source), result_count=count)
 
 
 def build_memory_response(result: MemoryCommandResult) -> str:

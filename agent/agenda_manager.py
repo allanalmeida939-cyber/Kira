@@ -26,7 +26,7 @@ class AgendaError(Exception):
 
 class AgendaManager:
     def __init__(self, base_dir: Path | None = None) -> None:
-        self._base_dir = Path(base_dir or Path.cwd())
+        self._base_dir = Path(base_dir or Path(__file__).resolve().parent / "data")
         self._agenda_path = self._base_dir / "agenda.json"
         self._reminders_path = self._base_dir / "lembretes.json"
         self._lock = threading.RLock()

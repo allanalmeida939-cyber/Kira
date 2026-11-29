@@ -255,7 +255,7 @@
   .krv[data-model="radar"] .krv-mode { transform: translate(-50%, -50%) rotate(calc(135deg + var(--i) * 22.5deg)) translateY(-46vw) rotate(calc(-135deg - var(--i) * 22.5deg)); width: 56px; height: 56px; }
   .krv[data-model="radar"] .krv-alts, .krv[data-model="radar"] .krv-bus { display: none; }
 }
-/* o Windows do Chefe está com "mostrar animações" desligado; ele quer as animações da Kira: não seguimos o reduced-motion aqui */
+/* o Windows do Alan está com "mostrar animações" desligado; ele quer as animações da Kira: não seguimos o reduced-motion aqui */
 
 /* ===================== FUSÕES do Cockpit (coluna de dados) com o Holograma (transparente, projetado) ===================== */
 .krv[data-model^="fusao"] {

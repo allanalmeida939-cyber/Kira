@@ -1,9 +1,12 @@
 // Tela de bloqueio da Kira (Fase 5). Cobre a janela principal; só sai com a senha (conferida no servidor).
 // Segurar Espaço liga o microfone (falar com a Kira), soltar desliga; voz nunca desbloqueia.
-// Aviso honesto: isto não tranca o Windows. Para isso existe "Kira, bloquear o PC" (bloqueio nativo).
+// 2026-11-10: é o bloqueio do PC (nunca o Win+L). Só existe na janela do PC: o app do celular e a TV carregam esta
+// mesma página e continuam funcionando normalmente; a senha digitada no celular nunca destrava o PC.
 import './appearance/thinkingOrbs.js';
 
 const doc = document;
+// janela do PC = página aberta pelo próprio computador (127.0.0.1/localhost) e fora do app Android
+const IS_PC_WINDOW = ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(location.hostname) && !/KiraApp/i.test(navigator.userAgent);
 let box = null;
 let clockTimer = 0;
 let micBefore = false;
@@ -98,6 +101,7 @@ function onKey(e) {
 }
 
 function show(keepMic = false) {
+  if (!IS_PC_WINDOW) return;
   if (!box) build();
   if (!box.hidden && box.isConnected && box.classList.contains('is-on')) return;
   micBefore = Boolean(window.kiraMicOn?.());
@@ -140,5 +144,5 @@ function setup() {
 }
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && box?.__setup && !box.hidden) { box.__setup = false; unlockAnimation(); } }, true);
 window.KiraLock = { show, setup, lock: () => post('lock') };
-// reinício com a Kira trancada: volta trancada
-fetch('/api/lock/state').then((r) => r.json()).then((s) => { if (s.locked) show(); }).catch(() => {});
+// reinício com a Kira trancada: volta trancada (só no PC)
+if (IS_PC_WINDOW) fetch('/api/lock/state').then((r) => r.json()).then((s) => { if (s.locked) show(); }).catch(() => {});

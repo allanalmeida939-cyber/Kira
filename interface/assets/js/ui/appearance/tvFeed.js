@@ -22,7 +22,8 @@ function tick() {
   setTimeout(tick, alive ? 125 : 1000);
 }
 
-if (globalThis.document && globalThis.fetch && !globalThis.__kiraTvFeed) {
+// o celular não alimenta a TV (isso é do PC): eram 2 consultas a cada 4 s à toa no app (2026-11-10)
+if (globalThis.document && globalThis.fetch && !globalThis.__kiraTvFeed && !globalThis.KIRA_REMOTE) {
   globalThis.__kiraTvFeed = true;
   check();
   setInterval(check, 4000);

@@ -1,4 +1,4 @@
-"""Voz da Kira fora da sessão ao vivo (perfis comuns do celular): o mesmo timbre da voz do Chefe (a voz do Gemini escolhida
+"""Voz da Kira fora da sessão ao vivo (perfis comuns do celular): o mesmo timbre da voz do usuário (a voz do Gemini escolhida
 em GEMINI_REALTIME_VOICE, ou a do personagem ativo) pelo Gemini TTS, entregue em MP3 (uma frase ~15 KB, cabe nos dados
 móveis). Antes, a tela do convidado lia as respostas com a voz robótica do navegador."""
 

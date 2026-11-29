@@ -64,12 +64,26 @@ export function createGalleryPanel({ documentRef = globalThis.document, windowRe
         state.timer = null;
       };
       state.render = () => {
+        // Só trocou o destaque (troca automática, setas, cue): move a classe e refaz só o lightbox, sem recriar as
+        // 12 imagens (antes cada troca redecodificava tudo no processador e dava tranco) - 2026-11-15
+        if (state.builtFor === state.props && state.grid) {
+          state.cards.forEach((card, index) => {
+            card.className = `kui-gallery-card${index === state.currentIndex && (state.lightbox || state.autoHighlight) ? ' is-current' : ''}`;
+          });
+          state.renderLightbox();
+          return;
+        }
+        state.builtFor = state.props;
         state.items = galleryItems(state.props);
         if (state.currentIndex >= state.items.length) state.currentIndex = Math.max(0, state.items.length - 1);
         clear(root);
         const query = safeText(state.props.query);
         if (query) root.appendChild(create(documentForPanel, 'p', 'kui-gallery-query', `Pesquisa: ${query}`));
+        if (state.props.loading && !state.items.length) {
+          root.appendChild(create(documentForPanel, 'p', 'kui-gallery-loading', 'Buscando imagens…'));
+        }
         const grid = create(documentForPanel, 'div', 'kui-gallery-grid');
+        state.cards = [];
         state.items.forEach((item, index) => {
           const card = create(documentForPanel, 'button', `kui-gallery-card${index === state.currentIndex && (state.lightbox || state.autoHighlight) ? ' is-current' : ''}`);
           card.type = 'button';
@@ -81,9 +95,17 @@ export function createGalleryPanel({ documentRef = globalThis.document, windowRe
           card.appendChild(caption);
           card.addEventListener?.('click', () => { markInteraction(); state.currentIndex = index; state.lightbox = true; state.render(); });
           grid.appendChild(card);
+          state.cards.push(card);
         });
         root.appendChild(grid);
+        state.grid = grid;
+        state.lightboxEl = null;
+        state.renderLightbox();
+      };
+      state.renderLightbox = () => {
+        if (state.lightboxEl) root.removeChild?.(state.lightboxEl);
         const lightbox = create(documentForPanel, 'div', 'kui-gallery-lightbox');
+        state.lightboxEl = lightbox;
         lightbox.hidden = !state.lightbox || !state.items.length;
         const previous = create(documentForPanel, 'button', 'kui-panel-button kui-gallery-previous', '‹');
         const next = create(documentForPanel, 'button', 'kui-panel-button kui-gallery-next', '›');
@@ -93,7 +115,7 @@ export function createGalleryPanel({ documentRef = globalThis.document, windowRe
         previous.addEventListener?.('click', () => moveIndex(state, -1));
         next.addEventListener?.('click', () => moveIndex(state, 1));
         lightbox.appendChild(previous);
-        if (state.items.length) {
+        if (state.items.length && !lightbox.hidden) {
           const current = state.items[state.currentIndex];
           lightbox.appendChild(renderImage(documentForPanel, current, 'kui-gallery-lightbox-image'));
           const caption = create(documentForPanel, 'p', 'kui-gallery-lightbox-caption', `${current.title} · Fonte: ${current.source} · Licença: ${current.license}`);

@@ -27,7 +27,7 @@ PRONOUNS_PT = {
 ENTITY_CONTEXT_MAX_AGE_SECONDS = 15 * 60
 
 _KNOWN_PERSON_ALIASES = {
-    "lari": "Larissa",
+    "lari": "Ana",
 }
 
 

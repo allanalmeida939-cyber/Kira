@@ -6,6 +6,8 @@ Olho de Deus. O resultado vira um JSON que a tela desenha num mapa com zoom (int
 """
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import asyncio
 import logging
@@ -195,7 +197,7 @@ class RoutePlanner:
         far = math.dist((a["lat"], a["lon"]), (b["lat"], b["lon"])) * 111
         if far > FAR_KM and not CITY_HINT.search(destination):
             return {"ok": False, "longe": True, "message": (f"O único '{destination}' que achei fica em {b.get('label') or 'outra cidade'}, a uns "
-                                                             f"{round(far)} km. Pergunte ao Chefe o bairro ou a rua desse lugar (ou se é mesmo nessa cidade).")}
+                                                             f"{round(far)} km. Pergunte ao {kira_user_name()} o bairro ou a rua desse lugar (ou se é mesmo nessa cidade).")}
         car, bike, foot, bus = await asyncio.gather(self._osrm("carro", a, b), self._osrm("bike", a, b), self._osrm("a_pe", a, b), self._transit(a, b))
         routes = [{"id": f"carro-{i}", "mode": "carro", "alt": i > 0, **r} for i, r in enumerate(car[:3])]
         routes += [{"id": "bike-0", "mode": "bike", "alt": False, **bike[0]}] if bike else []

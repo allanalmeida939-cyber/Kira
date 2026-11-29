@@ -94,7 +94,8 @@ def create_ui_media_router(
         topic = " ".join(str(body.get("topic") or "").split())[:160]
         raw_beats = body.get("beats") if isinstance(body.get("beats"), list) else []
         beats = [
-            {key: " ".join(str(b.get(key) or "").split())[:160] for key in ("beat", "query", "caption")}
+            {**{key: " ".join(str(b.get(key) or "").split())[:160] for key in ("beat", "query", "caption")},
+             "ms": max(0, min(30000, int(b.get("ms") or 0)))}
             for b in raw_beats[:6]
             if isinstance(b, dict)
         ]
@@ -102,8 +103,16 @@ def create_ui_media_router(
             return {"ok": False, "summary": "A mídia automática está desativada pelo usuário."}
         if not clean_topic(topic) or not beats:
             return {"ok": False, "summary": "Não identifiquei o que mostrar; nada foi aberto."}
-        service.start_background(story.plan(topic, beats))
+        service.start_background(story.plan(topic, beats, wait_speech=not bool(body.get("texto"))))
         return {"ok": True, "summary": "ok"}
+
+    @router.post("/api/ui/media/shown")
+    async def shown_images_request(
+        payload: Any = Body(default=None),
+        x_kira_internal: str | None = Header(default=None, alias="X-Kira-Internal"),
+    ) -> dict[str, object]:
+        require_internal(x_kira_internal)
+        return story.describe()
 
     @router.post("/api/ui/media/recall")
     async def recall_image_request(

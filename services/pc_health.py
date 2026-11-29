@@ -1,6 +1,6 @@
 """Saúde do PC: memória, processador, disco e os programas que mais gastam; limpa a RAM sozinha quando passa do limite.
 
-A limpeza usa o Reduce Memory do Chefe (C:\\Program Files\\ReduceMemory, 'ReduceMemory_x64.exe /O' limpa sem abrir
+A limpeza usa o Reduce Memory do usuário (C:\\Program Files\\ReduceMemory, 'ReduceMemory_x64.exe /O' limpa sem abrir
 janela). Sem ele instalado, esvazia a memória de trabalho dos processos do usuário (é o que o Reduce Memory faz).
 Limite e intervalo: KIRA_RAM_LIMIT (padrão 85%) e no máximo uma limpeza a cada 10 minutos.
 """
@@ -23,8 +23,15 @@ import psutil
 logger = logging.getLogger("kira.app.pc_health")
 
 REDUCE_MEMORY = (Path(r"C:\Program Files\ReduceMemory\ReduceMemory_x64.exe"), Path(r"C:\Program Files\ReduceMemory\ReduceMemory.exe"))
-CHECK_EVERY_S = 600.0  # uma olhada a cada 10 minutos (pedido do Chefe: menos peso; "limpa a memória" limpa na hora)
-CLEAN_COOLDOWN_S = 540.0  # um pouco menos que o intervalo: cada olhada acima do limite pode limpar
+# 2026-11-11 (o usuário): proativa de verdade. Olhar a memória custa quase nada; a cada 2 min. O limite era só 85% da RAM
+# a cada 10 min e nunca disparava, enquanto a memória de RESERVA do Windows (RAM + arquivo de paginação) ficava sem
+# folga e os programas davam "sem memória" com RAM sobrando.
+CHECK_EVERY_S = 30.0  # 2026-11-22: olhar a memória custa quase nada; a tela branca veio em menos de 2 min de aperto
+CLEAN_COOLDOWN_S = 300.0
+COMMIT_FREE_MIN = 0.20  # reserva livre abaixo de 20%: limpa e avisa quem está segurando memória
+COMMIT_CRITICAL = 0.10  # abaixo de 10% (ou RAM >= 92%): emergência, limpa de novo depois de só 1 minuto
+EMERGENCY_COOLDOWN_S = 60.0
+CPU_EVERY_CHECKS = 5  # o processador continua sendo olhado a cada ~10 min
 DISK_LOW_GB = 8.0
 CPU_HOT_PERCENT = 90.0
 CPU_HOT_CHECKS = 2  # 2 olhadas seguidas (~10 minutos) acima de 90%
@@ -35,6 +42,37 @@ def ram_limit() -> float:
         return max(50.0, min(97.0, float(os.getenv("KIRA_RAM_LIMIT") or 85)))
     except ValueError:
         return 85.0
+
+
+def commit_free_ratio() -> float:
+    """Fração livre da memória de reserva do Windows (commit: RAM + paginação)."""
+    import ctypes
+
+    class MS(ctypes.Structure):
+        _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong), ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong), ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong), ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+    ms = MS()
+    ms.dwLength = ctypes.sizeof(MS)
+    try:
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)) and ms.ullTotalPageFile:
+            return ms.ullAvailPageFile / ms.ullTotalPageFile
+    except Exception:  # noqa: BLE001
+        pass
+    return 1.0
+
+
+def top_memory(n: int = 3) -> list[str]:
+    rows = []
+    for proc in psutil.process_iter(["name", "memory_info"]):
+        try:
+            rows.append((proc.info["memory_info"].private if hasattr(proc.info["memory_info"], "private") else proc.info["memory_info"].rss, proc.info["name"]))
+        except Exception:  # noqa: BLE001
+            continue
+    totals: dict[str, int] = {}
+    for size, name in rows:
+        totals[name] = totals.get(name, 0) + size
+    return [f"{name} ({size / 2 ** 30:.1f} GB)" for name, size in sorted(totals.items(), key=lambda kv: -kv[1])[:n]]
 
 
 def gb(value: float) -> float:
@@ -105,6 +143,7 @@ class HealthWatch:
     def __init__(self) -> None:
         self.events: deque = deque(maxlen=30)
         self._last_clean = 0.0
+        self._checks = 0
         self._hot = 0
         self._disk_warned: set[str] = set()
         self._task: asyncio.Task | None = None
@@ -126,10 +165,24 @@ class HealthWatch:
 
     async def check(self) -> None:
         mem = psutil.virtual_memory()
-        if mem.percent >= ram_limit() and time.time() - self._last_clean > CLEAN_COOLDOWN_S:
+        commit = await asyncio.to_thread(commit_free_ratio)
+        tight_ram = mem.percent >= min(ram_limit(), 80.0)
+        tight_commit = commit < COMMIT_FREE_MIN
+        critical = commit < COMMIT_CRITICAL or mem.percent >= 92.0
+        cooldown = EMERGENCY_COOLDOWN_S if critical else CLEAN_COOLDOWN_S
+        if (tight_ram or tight_commit) and time.time() - self._last_clean > cooldown:
             self._last_clean = time.time()
             result = await asyncio.to_thread(optimize)
-            self._note("memoria", f"Memória em {mem.percent:.0f}%: limpei sozinha e liberei {result['liberou_mb']} MB (agora {result['uso_agora']:.0f}%).")
+            why = f"memória em {mem.percent:.0f}%" if tight_ram else f"reserva do Windows com só {commit * 100:.0f}% livre"
+            text = f"Limpei a memória sozinha ({why}) e liberei {result['liberou_mb']} MB."
+            if tight_commit:
+                heavy = await asyncio.to_thread(top_memory)
+                text += " Quem mais segura memória: " + ", ".join(heavy) + "." if heavy else ""
+            logger.info("PC_HEALTH_AUTO_CLEAN ram=%.0f commit_free=%.2f", mem.percent, commit)
+            self._note("memoria", text)
+        self._checks += 1
+        if self._checks % (CPU_EVERY_CHECKS * 4):  # processador/discos continuam a cada ~10 min
+            return
         cpu = await asyncio.to_thread(psutil.cpu_percent, 3.0)  # média de 3 s (uma leitura instantânea a cada 10 min engana)
         self._hot = self._hot + 1 if cpu >= CPU_HOT_PERCENT else 0
         if self._hot == CPU_HOT_CHECKS:

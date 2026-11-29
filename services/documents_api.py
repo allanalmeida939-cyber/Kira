@@ -1,6 +1,8 @@
 """Rota da tool 'documento' (services/documents.py). O trabalho pesado (LibreOffice, PDF) roda fora do laço do servidor."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import asyncio
 import hmac
@@ -54,7 +56,7 @@ def run(body: dict[str, Any]) -> dict[str, Any]:
             return {**docs.split_pdf(src, str(body.get("pages") or ""), where=where, name=name).as_dict(), "origem": src.name}
         if action == "ler":
             return {"ok": True, "arquivo": src.name, "texto": docs.read_text(src),
-                    "como_responder": "Resuma ou responda o que o Chefe perguntou sobre esse texto; não leia tudo em voz alta."}
+                    "como_responder": f"Resuma ou responda o que o {kira_user_name()} perguntou sobre esse texto; não leia tudo em voz alta."}
         if action == "achar":
             more = _files(files, many=True)
             return {"ok": True, "arquivos": [{"nome": p.name, "onde": docs.friendly(p.parent)} for p in more[:8]]}

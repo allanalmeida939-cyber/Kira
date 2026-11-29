@@ -185,7 +185,7 @@ export function createRemoteAccess({ documentRef = globalThis.document, windowRe
     }
   });
 
-  // ---------- perfis (até 3; o do Chefe é o dono) ----------
+  // ---------- perfis (até 3; o do Alan é o dono) ----------
   const send = async (method, path, body) => {
     const response = await windowRef.fetch(path, { method, headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
       body: body === undefined ? undefined : JSON.stringify(body) });

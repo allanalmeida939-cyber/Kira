@@ -1,4 +1,6 @@
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import concurrent.futures
 import logging
@@ -233,11 +235,11 @@ _STOP_WORDS = {
     "meu",
 }
 _PREFERENCE_HINTS = {"explica", "explicar", "resume", "resumo", "prompt", "relatorio", "relatório", "resposta", "estilo", "fala", "simples"}
-_PREFERENCE_ALWAYS_HINTS = {"larissa", "mensagem", "resposta", "preferencia", "preferencias", "preferência", "preferências", "lembra", "lembrar"}
+_PREFERENCE_ALWAYS_HINTS = {"ana", "mensagem", "resposta", "preferencia", "preferencias", "preferência", "preferências", "lembra", "lembrar"}
 _LESSON_HINTS = {"erro", "bug", "problema", "solucao", "solução", "voltou", "funcionou", "messages", "internet", "rota", "gate", "gemini", "livekit"}
 _PROJECT_HINTS = {"kira", "projeto", "arquivo", "prompts.py", "personality_response.py", "boot", "livekit", "gemini", "manus", "messages", "internet", "memoria", "memória", "personalidade"}
 _SENSITIVE_HINTS = {"senha", "token", "chave", "documento", "cpf", "rg", "segredo", "secret"}
-_MEMORY_QUERY_ALIASES = {"lari": "Larissa"}
+_MEMORY_QUERY_ALIASES = {"lari": "Ana"}
 _MEMORY_QUERY_RE = re.compile(
     r"\b(?:lembra(?:r)?|recorda|sabe|conhece|quem\s+e|quem\s+eh|quem\s+é|o\s+que\s+voce\s+lembra|o\s+que\s+você\s+lembra)\b",
     re.IGNORECASE,
@@ -320,7 +322,7 @@ def _resolve_subject_with_session_context(text: str) -> tuple[str, list[str], st
     normalized_subject = _normalize(raw_subject)
     logger.info("MEMORY_SUBJECT_NORMALIZED subject=%s", normalized_subject or "none")
     last_person = str(getattr(tracker, "last_person_name", "") or "").strip()
-    if normalized_subject == "alegria" and _normalize(last_person) == "larissa":
+    if normalized_subject == "alegria" and _normalize(last_person) == "ana":
         logger.info("MEMORY_SUBJECT_CONTEXT_CORRECTED raw=%s corrected=%s reason=recent_person", raw_subject, last_person)
         return last_person, list(getattr(tracker, "last_person_aliases", []) or []), None, False
     return raw_subject, [], None, False
@@ -333,7 +335,7 @@ _REMINDER_TIME_RE = re.compile(
 )
 
 
-# "Preciso lembrar de comprar carvão" é tarefa do Chefe, não pergunta sobre o que a Kira lembra.
+# "Preciso lembrar de comprar carvão" é tarefa do usuário, não pergunta sobre o que a Kira lembra.
 _TASK_REMEMBER_RE = re.compile(
     r"\b(?:preciso|precisava|tenho\s+que|tenho\s+de|devo|vou|nao\s+posso\s+esquecer\s+de|quero)\s+(?:me\s+)?lembrar\b"
 )
@@ -350,7 +352,7 @@ def is_memory_query(text: str) -> bool:
     if not normalized or is_reminder_request(text) or _TASK_REMEMBER_RE.search(normalized):
         return False
     if re.search(r"\b(sabe|lembra) (sobre|de) (mim|eu)\b", normalized):
-        # sobre o próprio Chefe: o Gemini responde com o núcleo de memória (cerebro 'o_que_sabe'); aqui virava
+        # sobre o próprio o usuário: o Gemini responde com o núcleo de memória (cerebro 'o_que_sabe'); aqui virava
         # "Nao tenho nada salvo sobre a Mim"
         return False
     if re.match(r"^(?:kira\s+)?(?:lembra|lembre|lembre se|se lembra|guarda|grava|anota|memoriza|salva)\s+(?:que|disso)\b", normalized):
@@ -482,10 +484,10 @@ def retrieve_preferences_context(text: str, terms: list[str], *, db_path: str | 
         # Preferences are useful, but keep them quiet for unrelated chatter.
         return []
     results: list[RetrievedMemory] = []
-    for row in search_preferences(subject="Chefe", db_path=db_path, limit=5):
+    for row in search_preferences(subject=f"{kira_user_name()}", db_path=db_path, limit=5):
         preference = str(row.get("preference") or "").strip()
         score = score_memory_relevance(row, terms) + (2.0 if any(hint in normalized for hint in _PREFERENCE_HINTS) else 0.5)
-        results.append(RetrievedMemory("preferences", int(row.get("id") or 0), "preference", "Chefe", f"Preferencia do Chefe: {preference}", score))
+        results.append(RetrievedMemory("preferences", int(row.get("id") or 0), "preference", f"{kira_user_name()}", f"Preferencia do {kira_user_name()}: {preference}", score))
     return _dedupe(results)
 
 
@@ -515,7 +517,7 @@ def retrieve_experience_context(text: str, terms: list[str], *, db_path: str | P
                 "memory_preferences",
                 int(row.get("id") or 0),
                 "preference",
-                "Chefe",
+                f"{kira_user_name()}",
                 f"Preferência contextual ({scope}): {preference}",
                 score,
                 metadata={"scope": scope, "source": row.get("source") or "structured_local_memory", "priority": "saved_explicit_preference"},
@@ -696,7 +698,7 @@ def build_natural_memory_context_block(results: list[RetrievedMemory], *, max_it
             "REGRAS:",
             "* Use essas informacoes somente se forem relevantes para a resposta atual.",
             "* Hierarquia: instrução explícita da mensagem atual; depois preferência salva; depois procedimento comprovado; por último qualquer inferência.",
-            "* A resposta final deve ser natural, como Akira falando com Chefe.",
+            f"* A resposta final deve ser natural, como Akira falando com {kira_user_name()}.",
             "* Nao diga que recebeu um bloco tecnico ou um sistema de memoria.",
             "* Nunca responda com SYSTEM_NOTE_FOR_REASONING_ONLY, SYSTEM_NOTE ou metadados internos.",
             "* Nao invente detalhes. Se a memoria nao responder tudo, diga apenas o que sabe.",
@@ -898,8 +900,8 @@ def build_memory_context_for_reply(
 
 
 def _natural_memory_line(text: str) -> str:
-    clean = re.sub(r"^\s*(Pessoa|Projeto|Preferencia do Chefe|Preferencia|Aprendizado tecnico|Memoria)\s*:\s*", "", str(text or "").strip(), flags=re.IGNORECASE)
-    clean = re.sub(r"^\s*Larissa\s*-\s*", "", clean, flags=re.IGNORECASE)
+    clean = re.sub(rf"^\s*(Pessoa|Projeto|Preferencia do {kira_user_name()}|Preferencia|Aprendizado tecnico|Memoria)\s*:\s*", "", str(text or "").strip(), flags=re.IGNORECASE)
+    clean = re.sub(r"^\s*Ana\s*-\s*", "", clean, flags=re.IGNORECASE)
     return clean.strip(" .")
 
 
@@ -915,7 +917,7 @@ def build_memory_query_gate_response(
         return {"handled": False, "matched": False}
     subject, context_aliases, pronoun, ambiguous_pronoun = _resolve_subject_with_session_context(user_text)
     if ambiguous_pronoun:
-        response = "Dela quem, Chefe? Pode me dizer?"
+        response = f"Dela quem, {kira_user_name()}? Pode me dizer?"
         logger.info("MEMORY_QUERY_GATE_MATCHED subject=ambiguous_pronoun source=%s", source)
         logger.info("MEMORY_QUERY_GATE_RESULT found=false reason=ambiguous_pronoun")
         logger.info("MEMORY_QUERY_GATE_HANDLED voice=%s text=%s", str(source == "speech").lower(), str(source == "text").lower())
@@ -981,7 +983,7 @@ def build_memory_query_gate_response(
         )
     else:
         logger.info("MEMORY_QUERY_GATE_RESULT found=false reason=no_subject_relevant_memory")
-        response = f"Nao tenho nada salvo sobre a {subject} ainda, Chefe."
+        response = f"Nao tenho nada salvo sobre a {subject} ainda, {kira_user_name()}."
         reply_instruction = (
             f"Pergunta de memoria real sobre {subject}. "
             f"Responda de forma natural, sem inventar memoria: {response}"

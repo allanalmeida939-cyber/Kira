@@ -8,6 +8,8 @@ import { createStatsStream } from './widgets/statsStream.js';
 import { el, clear } from './widgets/kit.js';
 import { clampToViewport } from './windowing/placement.js';
 import { loadMotionSettings } from './shell/motionSettings.js';
+import { installDeskWidgets } from './widgets/deskWidgets.js';
+import { ensurePlasmaSky } from './appearance/plasmaUi.js';
 
 const WINDOW_ID_RE = /^[a-z0-9_-]{1,32}$/;
 const SAVE_DELAY_MS = 500;
@@ -55,6 +57,8 @@ function bootstrap() {
   const windowId = windowIdFromLocation();
   const stage = document.getElementById('sat-stage');
   if (!windowId || !stage) return;
+  installDeskWidgets({ windowId }); // botão direito -> Adicionar widget (mesmos da janela principal)
+  if (document.documentElement.dataset.kiraUi === 'plasma' && new URLSearchParams(location.search).get('float') !== '1') ensurePlasmaSky();
   // Flutuante (Kira minimizada/na bandeja): monitor inteiro transparente, só os painéis aparecem.
   if (new URLSearchParams(location.search).get('float') === '1') {
     document.documentElement.classList.add('sat-float');
@@ -157,8 +161,11 @@ function bootstrap() {
     Object.assign(node.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.width}px`, height: `${rect.height}px` });
   }
 
+  // 2026-11-22: aparências (valem para todos os widgets, somadas ao estilo próprio de cada um)
+  const SKINS = [['kira', 'Kira'], ['neon', 'Neon'], ['cartao', 'Cartão'], ['tech', 'Tech'], ['solto', 'Sem cabeçalho'], ['minimal', 'Minimal'], ['foto', 'Com foto'], ['aurora', 'Aurora']];
   function applyFrame(widget, definition, node) {
-    const framed = isFramed(widget, definition);
+    node.dataset.skin = widget.options?.skin || 'kira';
+    const framed = isFramed(widget, definition) && node.dataset.skin !== 'solto';
     node.classList.toggle('is-framed', framed);
     node.classList.toggle('is-bare', !framed);
     node.querySelector('.sat-widget-head')?.toggleAttribute('hidden', !framed);
@@ -214,6 +221,11 @@ function bootstrap() {
       select.addEventListener('change', () => { widget.style = select.value; changed(); });
       form.appendChild(field('Estilo', select));
     }
+    const skin = el('select', 'w-input');
+    SKINS.forEach(([value, label]) => { const option = el('option', '', label); option.value = value; skin.appendChild(option); });
+    skin.value = widget.options?.skin || 'kira';
+    skin.addEventListener('change', () => { widget.options = { ...(widget.options || {}), skin: skin.value }; changed(); });
+    form.appendChild(field('Aparência', skin));
     const frame = el('input');
     frame.type = 'checkbox';
     frame.checked = isFramed(widget, definition);
@@ -285,7 +297,7 @@ function bootstrap() {
     mountBody(widget, definition, instance);
   }
 
-  function addWidget(kind, style = '') {
+  function addWidget(kind, style = '', skin = 'kira') {
     const definition = widgetFor(kind);
     if (!definition || widgets.length >= 40) return;
     const fit = clampToViewport({ x: 0, y: 0, width: definition.size.w, height: definition.size.h }, stageSize(), { margin: 16, minWidth: MIN_W, minHeight: MIN_H });
@@ -293,7 +305,7 @@ function bootstrap() {
     const spot = freeSpot(size);
     const widget = {
       id: `${kind}-${Math.random().toString(36).slice(2, 8)}`, kind, x: spot.x, y: spot.y, w: size.w, h: size.h,
-      style: style || definition.styles?.[0]?.[0] || '', frame: !definition.bare, options: {},
+      style: style || definition.styles?.[0]?.[0] || '', frame: !definition.bare, options: { skin },
     };
     widgets.push(widget);
     mountWidget(widget);
@@ -376,24 +388,54 @@ function bootstrap() {
       let stop = mountPreview(host, definition, style, { w: 150, h: 92 });
       previews.push(() => stop());
       if (definition.styles) {
-        const variants = el('div', 'sat-variants');
-        definition.styles.forEach(([value, label]) => {
-          const button = el('button', `sat-variant${value === style ? ' is-active' : ''}`, label);
-          button.type = 'button';
-          button.addEventListener('click', () => {
-            style = value;
-            variants.querySelectorAll('.sat-variant').forEach((b) => b.classList.toggle('is-active', b === button));
-            stop();
-            stop = mountPreview(host, definition, style, { w: 150, h: 92 });
-            showLarge(definition, style);
-          });
-          variants.appendChild(button);
-        });
-        card.appendChild(variants);
+        // 2026-11-22 (Alan): em vez da fileira que rola de lado, ◀ pontinhos ▶ com o nome do estilo
+        const pager = el('div', 'sat-pager');
+        const prev = el('button', 'sat-pg-arrow', '‹'); prev.type = 'button';
+        const next = el('button', 'sat-pg-arrow', '›'); next.type = 'button';
+        const mid = el('div', 'sat-pg-mid');
+        const name = el('span', 'sat-pg-name', '');
+        const dots = el('div', 'sat-pg-dots');
+        const list = definition.styles;
+        const go = (step) => {
+          let i = Math.max(0, list.findIndex(([v]) => v === style));
+          if (step) { i = (i + step + list.length) % list.length; style = list[i][0]; stop(); stop = mountPreview(host, definition, style, { w: 150, h: 92 }); showLarge(definition, style); }
+          name.textContent = list[i][1];
+          clear(dots);
+          list.slice(0, 12).forEach((_, n) => dots.appendChild(el('i', n === i ? 'on' : '')));
+        };
+        prev.addEventListener('click', (e) => { e.stopPropagation(); go(-1); });
+        next.addEventListener('click', (e) => { e.stopPropagation(); go(1); });
+        mid.append(name, dots);
+        pager.append(prev, mid, next);
+        go(0);
+        card.appendChild(pager);
       }
+      let skin = 'kira';
+      const sp = el('div', 'sat-pager sat-skin-pager');
+      const sPrev = el('button', 'sat-pg-arrow', '‹'); sPrev.type = 'button';
+      const sNext = el('button', 'sat-pg-arrow', '›'); sNext.type = 'button';
+      const sName = el('span', 'sat-pg-name', '');
+      const sMid = el('div', 'sat-pg-mid');
+      const sDots = el('div', 'sat-pg-dots');
+      const skinGo = (step) => {
+        let i = Math.max(0, SKINS.findIndex(([v]) => v === skin));
+        i = (i + step + SKINS.length) % SKINS.length;
+        skin = SKINS[i][0];
+        host.dataset.skin = skin;
+        sName.textContent = 'Aparência: ' + SKINS[i][1];
+        clear(sDots);
+        SKINS.forEach((_, n) => sDots.appendChild(el('i', n === i ? 'on' : '')));
+      };
+      sPrev.addEventListener('click', (e) => { e.stopPropagation(); skinGo(-1); });
+      sNext.addEventListener('click', (e) => { e.stopPropagation(); skinGo(1); });
+      sMid.append(sName, sDots);
+      sp.append(sPrev, sMid, sNext);
+      skinGo(0);
+      card.appendChild(sp);
+      host.classList.add('sat-skin-host');
       card.addEventListener('mouseenter', () => showLarge(definition, style));
-      add.addEventListener('click', () => addWidget(definition.kind, style));
-      host.addEventListener('click', () => addWidget(definition.kind, style));
+      add.addEventListener('click', () => addWidget(definition.kind, style, skin));
+      host.addEventListener('click', () => addWidget(definition.kind, style, skin));
       cards.appendChild(card);
     });
   }
@@ -419,7 +461,7 @@ function bootstrap() {
   }));
 
   // ---------- conteúdo da Kira (imagens, criação, notícias...) ----------
-  // Com esta janela à mostra, vem para cá o que o Chefe pede ("mostra na janela 2", "move esse painel pra cá") ou o
+  // Com esta janela à mostra, vem para cá o que o Alan pede ("mostra na janela 2", "move esse painel pra cá") ou o
   // tipo de painel que ele já passou para cá. Mesmos painéis e o mesmo palco da principal (o anterior encolhe para o
   // lado). Minimizada ou coberta, o conteúdo vai para a principal.
   const contentLayer = el('div', 'kui-window-layer sat-kira-layer');

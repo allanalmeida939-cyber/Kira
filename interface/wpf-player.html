@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Player da Kira</title>
+<!--
+  2026-11-26: player da interface WPF (KiraPlayer.cs). A janela web escondida não tocava nada; agora a própria WPF toca.
+  Ordem: vídeo do YouTube (embed) -> se o dono bloqueia fora do site, só o áudio do YouTube (/api/music/youtube-audio)
+  -> se nem isso, a mesma música em outra versão ou no SoundCloud (/api/music/fallback). Estado vai para a WPF por
+  chrome.webview.postMessage; comandos chegam por window.kp.*.
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #yt, #yt iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  #art { position: absolute; inset: 0; display: none; background: #0d0a18 center/cover no-repeat; }
+  #art::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, transparent 30%, #0d0a18 95%); }
+</style>
+</head>
+<body>
+<div id="yt"></div>
+<div id="art"></div>
+<audio id="au" preload="auto"></audio>
+<script>
+(() => {
+  const host = window.chrome && window.chrome.webview;
+  const send = (msg) => { try { host && host.postMessage(msg); } catch (e) {} };
+  const au = document.getElementById('au');
+  const art = document.getElementById('art');
+  let yt = null, ytReady = false, mode = 'idle', item = null, volume = 70, pending = null, tries = 0;
+
+  window.onYouTubeIframeAPIReady = () => {
+    yt = new YT.Player('yt', {
+      width: '100%', height: '100%',
+      playerVars: { autoplay: 1, controls: 1, rel: 0, modestbranding: 1, playsinline: 1, origin: location.origin },
+      events: {
+        onReady: () => { ytReady = true; yt.setVolume(volume); if (pending) { const p = pending; pending = null; load(p); } },
+        onStateChange: (e) => {
+          if (mode !== 'youtube') return;
+          if (e.data === 0) send({ type: 'ended' });
+          if (e.data === 1) send({ type: 'source', source: 'youtube' });
+        },
+        onError: (e) => { if (mode === 'youtube') audioFallback('youtube_' + e.data); },
+      },
+    });
+  };
+  const s = document.createElement('script');
+  s.src = 'https://www.youtube.com/iframe_api';
+  s.onerror = () => { ytReady = false; if (pending) { const p = pending; pending = null; item = p; audioFallback('no_iframe_api'); } };
+  document.head.appendChild(s);
+
+  async function post(path, body) {
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return r.json();
+  }
+
+  function showArt() {
+    art.style.backgroundImage = item && item.thumbnail ? `url("${item.thumbnail.replace(/"/g, '')}")` : '';
+    art.style.display = 'block';
+  }
+
+  async function audioFallback(reason) {
+    const mine = ++tries;
+    const it = item;
+    if (!it) return;
+    try { yt && ytReady && yt.stopVideo(); } catch (e) {}
+    mode = 'audio';
+    showArt();
+    send({ type: 'source', source: 'buscando', reason });
+    try {
+      const r = await post('/api/music/youtube-audio', { videoId: it.videoId });
+      if (mine !== tries) return;
+      if (r.success && r.data && r.data.streamUrl && await playAudio(r.data.streamUrl, mine)) { send({ type: 'source', source: 'youtube_audio' }); return; }
+    } catch (e) {}
+    try {
+      const r = await post('/api/music/fallback', { videoId: it.videoId, title: it.title || '', channel: it.channel || '', duration: it.durationSeconds || 0 });
+      if (mine !== tries) return;
+      if (r.success && r.data && r.data.streamUrl && await playAudio(r.data.streamUrl, mine)) { send({ type: 'source', source: r.data.source || 'outra_fonte' }); return; }
+    } catch (e) {}
+    if (mine === tries) send({ type: 'error', error: 'Essa música não tocou em nenhuma fonte.' });
+  }
+
+  async function playAudio(url, mine) {
+    au.src = url;
+    au.volume = volume / 100;
+    if (item && item.start > 1) { try { au.currentTime = item.start; } catch (e) {} }
+    try { await au.play(); return mine === tries; } catch (e) { return false; }
+  }
+
+  function load(it) {
+    item = it;
+    tries++;
+    au.pause(); au.removeAttribute('src');
+    art.style.display = 'none';
+    if (!it || !it.videoId) { mode = 'idle'; return; }
+    if (it.audioOnly) { audioFallback('audio_only'); return; }
+    if (!ytReady) { pending = it; return; }
+    mode = 'youtube';
+    yt.loadVideoById({ videoId: it.videoId, startSeconds: it.start || 0 });
+  }
+
+  window.kp = {
+    load,
+    play: () => { if (mode === 'youtube') yt.playVideo(); else if (mode === 'audio') au.play(); },
+    pause: () => { if (mode === 'youtube') yt.pauseVideo(); else if (mode === 'audio') au.pause(); },
+    toggle: () => { const st = state(); st.playing ? window.kp.pause() : window.kp.play(); },
+    stop: () => { tries++; mode = 'idle'; item = null; try { yt && yt.stopVideo(); } catch (e) {} au.pause(); au.removeAttribute('src'); art.style.display = 'none'; },
+    seek: (sec) => { if (mode === 'youtube') yt.seekTo(sec, true); else if (mode === 'audio') { try { au.currentTime = sec; } catch (e) {} } },
+    volume: (v) => { volume = Math.max(0, Math.min(100, v)); au.volume = volume / 100; try { yt && ytReady && yt.setVolume(volume); } catch (e) {} },
+  };
+
+  function state() {
+    if (mode === 'youtube' && ytReady && yt.getPlayerState) {
+      return { pos: yt.getCurrentTime() || 0, dur: yt.getDuration() || 0, playing: yt.getPlayerState() === 1 };
+    }
+    if (mode === 'audio') return { pos: au.currentTime || 0, dur: isFinite(au.duration) ? au.duration : (item && item.durationSeconds) || 0, playing: !au.paused };
+    return { pos: 0, dur: 0, playing: false };
+  }
+  au.addEventListener('ended', () => { if (mode === 'audio') send({ type: 'ended' }); });
+  setInterval(() => { const st = state(); send({ type: 'state', mode, ...st }); }, 500);
+  send({ type: 'ready' });
+})();
+</script>
+</body>
+</html>

@@ -15,7 +15,11 @@ from typing import Any, Awaitable, Callable
 
 logger = logging.getLogger("kira.app.remote")
 
-TARGETS = {"godseye": frozenset({"command", "showPlace"}), "rota": frozenset({"show"})}
+TARGETS = {"godseye": frozenset({"command", "showPlace"}), "rota": frozenset({"show"}),
+           # app Android da Kira (android/): ficha do aparelho, TVs do Wi-Fi do celular, infravermelho, HTTP da rede local
+           "native": frozenset({"deviceInfo", "scanTvs", "irSend", "lan", "contacts"}),
+           "webcam": frozenset({"show", "hide"}),
+           "pcscreen": frozenset({"show", "hide"})}  # webcam do PC ao vivo num painel do celular
 MAX_ARGS = 20000
 
 

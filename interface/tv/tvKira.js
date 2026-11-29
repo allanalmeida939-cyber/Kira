@@ -10,6 +10,13 @@ import '/assets/js/ui/godseye/godsEye.js';
 // Na TV os painéis aparecem prontos, sem a animação de sair do orbe (2026-11-07: entravam clarinhos, piscando e se
 // mexendo antes de firmar; o navegador da TV não dá conta da animação).
 document.documentElement.dataset.kiraMotion = 'off';
+// 2026-11-24: o briefing rola "suave" até o trecho falado a cada frase; na TV isso brigava com o zoom (vai e volta).
+const nativeScrollIntoView = Element.prototype.scrollIntoView;
+Element.prototype.scrollIntoView = function (opts) {
+  const box = this.closest?.('.kui-content');
+  if (box && !box.classList.contains('tv-overflow')) return; // tudo cabe na tela: não rola nada
+  return nativeScrollIntoView.call(this, opts && typeof opts === 'object' ? { ...opts, behavior: 'auto' } : opts);
+};
 const layer = document.createElement('div');
 layer.className = 'kui-window-layer tv-kira-layer';
 document.body.appendChild(layer);
@@ -69,10 +76,16 @@ const overflowers = (box) => [box, ...box.querySelectorAll('*')].filter((n) => n
 const need = (box) => Math.max(1, box.scrollWidth / Math.max(1, box.clientWidth),
   ...overflowers(box).map((n) => n.scrollHeight / Math.max(1, n.clientHeight)));
 let fitTimer = 0;
+let fitKey = '';
 function fitTv() {
   fitTimer = 0;
   const box = document.querySelector('.tv-kira-layer .kui-window.tv-featured .kui-content');
   if (!box) return;
+  // 2026-11-24: o briefing troca classes a cada frase falada (destaque do trecho) e isso refazia o zoom do zero
+  // (2,1 -> encolhe) sem parar: o painel ia e voltava até ela terminar de falar. Só refaz se o CONTEÚDO mudou.
+  const key = `${box.closest('.kui-window')?.dataset?.panelId || ''}|${box.textContent.length}|${box.getElementsByTagName('*').length}|${box.getElementsByTagName('img').length}`;
+  if (key === fitKey && box.style.zoom) return;
+  fitKey = key;
   let zoom = BASE_ZOOM;
   box.style.zoom = String(zoom);
   // a largura também muda com o zoom (o texto quebra menos): mede de novo até 4 vezes

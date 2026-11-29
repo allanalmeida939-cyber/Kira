@@ -1,4 +1,4 @@
-"""Céu, chuva e aviões perto do Chefe (Olho de Deus ampliado). Fontes abertas, sem chave:
+"""Céu, chuva e aviões perto do usuário (Olho de Deus ampliado). Fontes abertas, sem chave:
 
 - ISS, satélites, Starlink e lixo espacial: TLEs do CelesTrak + Skyfield (posição agora e próximas passagens).
 - Chuva nos próximos minutos: Open-Meteo de 15 em 15 minutos + radar do RainViewer sobre um mapa escuro.

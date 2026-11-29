@@ -51,9 +51,9 @@ const dayName = (iso) => new Date(`${iso}T12:00`).toLocaleDateString('pt-BR', { 
 
 const weather = listWidget({
   kind: 'weather', title: 'Clima', size: { w: 320, h: 280 }, bare: true, every: 600000,
-  path: (ctx) => `/api/ui/widgets/weather?city=${encodeURIComponent(ctx.options.city || 'São Paulo')}`,
+  path: (ctx) => `/api/ui/widgets/weather?city=${encodeURIComponent(ctx.options.city || 'Fortaleza')}`,
   styles: [['compact', 'Compacto'], ['detailed', 'Detalhado'], ['forecast', 'Previsão 5 dias']],
-  optionDefs: [{ key: 'city', label: 'Cidade', type: 'text', default: 'São Paulo' }],
+  optionDefs: [{ key: 'city', label: 'Cidade', type: 'text', default: 'Fortaleza' }],
   render(body, data, ctx) {
     clear(body);
     const current = data.current || {};
@@ -143,7 +143,7 @@ function moonInfo(date = new Date()) {
 
 const moon = {
   kind: 'moon', title: 'Lua e sol', category: 'Informação', size: { w: 280, h: 190 }, bare: true,
-  optionDefs: [{ key: 'city', label: 'Cidade (nascer/pôr do sol)', type: 'text', default: 'São Paulo' }],
+  optionDefs: [{ key: 'city', label: 'Cidade (nascer/pôr do sol)', type: 'text', default: 'Fortaleza' }],
   mount(box, ctx) {
     applyAppearance(box, ctx.options);
     const info = moonInfo();
@@ -151,7 +151,7 @@ const moon = {
     box.append(el('div', 'w-muted w-center', 'Fase da lua'), el('div', 'w-moon-name', info.name), el('div', 'w-center', `${info.illumination}% iluminada`));
     const sun = el('div', 'w-muted w-center', 'nascer/pôr do sol: …');
     box.appendChild(sun);
-    load(`/api/ui/widgets/weather?city=${encodeURIComponent(ctx.options.city || 'São Paulo')}`).then((data) => {
+    load(`/api/ui/widgets/weather?city=${encodeURIComponent(ctx.options.city || 'Fortaleza')}`).then((data) => {
       const rise = String(data.daily?.sunrise?.[0] || '').slice(11, 16);
       const set = String(data.daily?.sunset?.[0] || '').slice(11, 16);
       setText(sun, rise ? `Nascer ${rise} · Pôr ${set}` : 'sol indisponível');

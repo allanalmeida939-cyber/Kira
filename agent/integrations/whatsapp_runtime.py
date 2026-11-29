@@ -953,7 +953,7 @@ async def send_whatsapp_message(
             wa_logger.log_error("bridge_send_http", f"status={status_code} body={error_body[:200]}")
             if 400 <= int(status_code or 0) < 500 and int(status_code or 0) != 403:
                 # A ponte respondeu e disse o motivo (contato ambíguo, não encontrado): repetir não muda nada, e
-                # "a ponte não respondeu" escondia o que o Chefe precisa resolver ("Breno final 1234 ou 5678?").
+                # "a ponte não respondeu" escondia o que o usuário precisa resolver ("Pedro final 1234 ou 5678?").
                 try:
                     reason = str(json.loads(error_body).get("message") or "").strip()
                 except (ValueError, AttributeError):

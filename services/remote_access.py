@@ -5,9 +5,9 @@ API e conexões em tempo real) para o backend do próprio PC (127.0.0.1:3000), q
 nada passa sem a sessão: o portão tira a chave interna, a origem e os cookies de quem chega, marca o pedido como
 remoto (X-Kira-Remote) e as rotas que configuram este acesso (/api/remote) não passam por ele.
 
-Perfis (até 3, como na Netflix): o do Chefe é o dono (a Kira inteira, voz e tudo); os outros são perfis comuns, cada um
+Perfis (até 3, como na Netflix): o do usuário é o dono (a Kira inteira, voz e tudo); os outros são perfis comuns, cada um
 com a sua senha, que entram numa tela própria (interface/guest.html) e só alcançam as rotas /api/guest: conversam com a
-Kira por texto e pela voz do navegador, com memória separada (services/guest_chat.py), e não veem nada do Chefe.
+Kira por texto e pela voz do navegador, com memória separada (services/guest_chat.py), e não veem nada do usuário.
 
 Senha: só o hash (scrypt com sal) em configs/secure/remote_access.json (fora do git). Sessão: cookie assinado,
 HttpOnly e SameSite=Lax (com Strict o celular pedia a senha toda vez que a Kira era aberta por atalho, notificação ou link), 30 dias; trocar a senha ou "sair de todos os aparelhos" derruba todas. Senha errada: 5
@@ -20,6 +20,7 @@ mesmo Wi-Fi: "Rede de casa" (escuta também na rede local, sem HTTPS).
 """
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 from urllib.parse import urlsplit
 
@@ -71,20 +72,20 @@ APP_HEAD = ('<link rel="manifest" href="/manifest.webmanifest"><meta name="theme
             "<script>navigator.serviceWorker&&navigator.serviceWorker.register('/sw.js').catch(function(){});</script>")
 REMOTE_MARK = "<script>window.KIRA_REMOTE=true;</script>" + APP_HEAD
 OWNER_ID = "dono"
-OWNER_NAME = os.getenv("KIRA_OWNER_NAME", "Chefe").strip() or "Chefe"
+OWNER_NAME = os.getenv("KIRA_OWNER_NAME", f"{kira_user_name()}").strip() or f"{kira_user_name()}"
 MAX_PROFILES = 3
-# O que cada perfil comum pode usar (o Chefe liga e desliga em Configurações > Celular > Perfis)
+# O que cada perfil comum pode usar (o usuário liga e desliga em Configurações > Celular > Perfis)
 GUEST_FEATURES = {"voz": "Voz da Kira", "clima": "Clima", "noticias": "Notícias e resumo", "cozinha": "Cozinha (receitas e timers)",
                   "musica": "Música", "lembretes": "Lembretes e avisos"}
 
 
 def profile_features(profile: dict[str, Any] | None) -> dict[str, bool]:
-    """Funções liberadas para o perfil: o dono tem tudo; perfil comum, o que o Chefe deixou (novo: tudo ligado)."""
+    """Funções liberadas para o perfil: o dono tem tudo; perfil comum, o que o usuário deixou (novo: tudo ligado)."""
     if not profile or profile.get("role") == "owner":
         return {key: True for key in GUEST_FEATURES}
     saved = profile.get("features") if isinstance(profile.get("features"), dict) else {}
     return {key: bool(saved.get(key, True)) for key in GUEST_FEATURES}
-# perfil comum: só a própria tela, o app e as rotas dele (todo o resto é do Chefe)
+# perfil comum: só a própria tela, o app e as rotas dele (todo o resto é do usuário)
 GUEST_PATHS = ("/api/guest/", "/assets/")
 GUEST_EXACT = ("/", "/guest", "/sw.js", "/manifest.webmanifest", "/api/phone/push/key", "/api/phone/push/subscribe")
 # Celular pelos dados móveis: abrir a Kira baixava 18 MB (PNGs de 2 MB, nada comprimido nem guardado). O portão
@@ -194,7 +195,7 @@ class LoginGuard:
     def wait_seconds(self, ip: str, known_device: bool = False) -> float:
         now = self._clock()
         # aparelho que já entrou antes (cookie de perfil) não cai no travamento geral: senão qualquer um na internet
-        # trancava o Chefe fora com poucas senhas erradas (revisão de segurança 2026-11-07)
+        # trancava o usuário fora com poucas senhas erradas (revisão de segurança 2026-11-07)
         if now < self._locked_until and not known_device:
             return self._locked_until - now
         fails = self._by_ip.get(ip) or deque()
@@ -357,7 +358,8 @@ def create_gateway_app(settings: RemoteSettings, *, backend_url: str = BACKEND_U
     client = httpx.AsyncClient(base_url=backend_url, transport=transport, follow_redirects=False,
                                timeout=httpx.Timeout(connect=5.0, read=None, write=30.0, pool=10.0))
     ws_base = backend_url.replace("http://", "ws://", 1).replace("https://", "wss://", 1)
-    security = {"X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff"}
+    # SAMEORIGIN (2026-11-15): a aba Instagram do celular abre a própria Kira numa moldura; a tela de senha segue DENY
+    security = {"X-Frame-Options": "SAMEORIGIN", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff"}
 
     def signed_in(connection: Any) -> dict[str, Any] | None:
         """Perfil da sessão (dono ou comum) ou None."""
@@ -384,7 +386,7 @@ def create_gateway_app(settings: RemoteSettings, *, backend_url: str = BACKEND_U
             if signed_in(request):
                 return RedirectResponse("/", status_code=303)
             last = str(request.cookies.get(LAST_PROFILE_COOKIE) or OWNER_ID)
-            return HTMLResponse(login_page(profiles=settings.profiles(), chosen=last), headers={**security, "Cache-Control": "no-store"})
+            return HTMLResponse(login_page(profiles=settings.profiles(), chosen=last), headers={**security, "X-Frame-Options": "DENY", "Cache-Control": "no-store"})
         ip = request.client.host if request.client else "?"
         if ip in {"127.0.0.1", "::1"}:  # atrás do Tailscale todos chegam como 127.0.0.1: usa o IP real repassado
             ip = (request.headers.get("x-forwarded-for") or ip).split(",")[0].strip() or ip
@@ -392,7 +394,7 @@ def create_gateway_app(settings: RemoteSettings, *, backend_url: str = BACKEND_U
         if wait > 0:
             minutes = max(1, int(wait // 60) + 1)
             return HTMLResponse(login_page(f"Muitas tentativas. Tente de novo em {minutes} min.", settings.profiles()), status_code=429,
-                                headers={**security, "Cache-Control": "no-store"})
+                                headers={**security, "X-Frame-Options": "DENY", "Cache-Control": "no-store"})
         form = await request.form()
         password = str(form.get("senha") or "")[:MAX_PASSWORD]
         data = settings.load()
@@ -403,7 +405,7 @@ def create_gateway_app(settings: RemoteSettings, *, backend_url: str = BACKEND_U
             guard.failed(ip)
             logger.warning("REMOTE_LOGIN_FAILED")
             return HTMLResponse(login_page("Senha errada.", settings.profiles(), profile["id"]), status_code=401,
-                                headers={**security, "Cache-Control": "no-store"})
+                                headers={**security, "X-Frame-Options": "DENY", "Cache-Control": "no-store"})
         guard.succeeded(ip)
         logger.info("REMOTE_LOGIN_OK role=%s", profile["role"])
         response = RedirectResponse("/", status_code=303, headers=security)
@@ -447,10 +449,15 @@ def create_gateway_app(settings: RemoteSettings, *, backend_url: str = BACKEND_U
         if guest and not guest_allowed(path):
             return JSONResponse({"error": "isso é só do dono da Kira"}, status_code=403, headers=security)
         if guest and path == "/":
-            path = "/guest"  # perfil comum: a tela dele, não a do Chefe
-        body = await request.body()
-        if len(body) > MAX_BODY:
-            return JSONResponse({"error": "arquivo grande demais"}, status_code=413, headers=security)
+            path = "/guest"  # perfil comum: a tela dele, não a do usuário
+        if path == "/api/phone/upload" and not guest:
+            # Compartilhar > Kira (2026-11-10): vídeo grande passa em pedaços até o PC (que limita a 500 MB), sem
+            # ficar inteiro na memória daqui
+            body = request.stream()
+        else:
+            body = await request.body()
+            if len(body) > MAX_BODY:
+                return JSONResponse({"error": "arquivo grande demais"}, status_code=413, headers=security)
         headers = [(key, value) for key, value in request.headers.items() if key.lower() not in DROP_REQUEST]
         headers.append(("x-kira-remote", "1"))
         if profile is not None:
@@ -595,7 +602,7 @@ FUNNEL_ENABLE_RE = re.compile(r"https://login\.tailscale\.com/\S+")
 
 def tailscale_serve(on: bool, port: int = GATEWAY_PORT, run: Callable[..., Any] = subprocess.run, exe: str | None = None,
                     public: bool = False) -> str:
-    """Liga (ou desliga) o HTTPS do Tailscale apontando para o portão: só para os aparelhos do Chefe (serve) ou aberto
+    """Liga (ou desliga) o HTTPS do Tailscale apontando para o portão: só para os aparelhos do usuário (serve) ou aberto
     para a internet (funnel). Devolve "" se deu certo ou o motivo."""
     exe = exe or find_tailscale()
     if not exe:
@@ -613,7 +620,7 @@ def tailscale_serve(on: bool, port: int = GATEWAY_PORT, run: Callable[..., Any] 
         try:
             done = run(command, capture_output=True, text=True, timeout=15, creationflags=flags)
         except subprocess.TimeoutExpired as exc:
-            # Funnel nunca ligado nesta conta: o Tailscale espera o Chefe liberar num link e não volta sozinho
+            # Funnel nunca ligado nesta conta: o Tailscale espera o usuário liberar num link e não volta sozinho
             link = FUNNEL_ENABLE_RE.search(str(exc.stdout or "") + str(exc.stderr or ""))
             return f"libere o Funnel uma vez neste link: {link.group(0)}" if link else "o Tailscale não respondeu"
         except (OSError, subprocess.SubprocessError) as exc:
@@ -745,7 +752,7 @@ class RemoteGateway:
         if running and state.get("running") and not self._serve_error:
             links["fixo"] = f"https://{state['name']}"
         public = self._settings.public()
-        # Com "Rede de casa" marcada, o endereço aparece mesmo antes de o acesso ligar (o Chefe vê qual vai ser).
+        # Com "Rede de casa" marcada, o endereço aparece mesmo antes de o acesso ligar (o usuário vê qual vai ser).
         address = lan_address() if public.get("lan") and "casa" not in links else ""
         return {**public, "running": running, "error": self._error, "links": links,
                 "lan_preview": f"http://{address}:{self._port}" if address else links.get("casa", ""),

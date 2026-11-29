@@ -1,4 +1,6 @@
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import base64
 import ctypes
@@ -208,7 +210,7 @@ def classify_sensitive_text(text: str | None) -> SensitiveClassification:
         match = pattern.search(clean)
         if match:
             candidate = str(match.group(1) or "").strip()
-            if candidate and candidate.lower() not in {"Chefe", "CPF".lower()}:
+            if candidate and candidate.lower() not in {f"{kira_user_name()}", "CPF".lower()}:
                 third_party = candidate
                 break
     owner = "third_party" if third_party and not any(p.search(clean) for p in OWNER_PATTERNS) else OWNER_USER_ID

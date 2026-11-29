@@ -10,7 +10,9 @@
     2: { name: 'Tático', orb: 'colmeia', accent: { main: [45, 212, 191], soft: [204, 251, 241], listen: [253, 224, 71] } },
     3: { name: 'Revista', orb: 'voxels', accent: { main: [190, 18, 60], soft: [80, 20, 30], listen: [29, 78, 216] } },
     4: { name: 'Galeria', orb: 'nuvem', accent: { main: [251, 191, 36], soft: [254, 243, 199], listen: [125, 211, 252] } },
-    5: { name: 'Terminal', orb: 'colmeia', accent: { main: [217, 70, 239], soft: [250, 232, 255], listen: [74, 222, 128] } }
+    5: { name: 'Terminal', orb: 'colmeia', accent: { main: [217, 70, 239], soft: [250, 232, 255], listen: [74, 222, 128] } },
+    // 2026-11-16 (aprovado): interface plasma do PC; orbe no centro, conteúdo num painel de vidro à direita
+    6: { name: 'Plasma', orb: 'plasma', accent: { main: [168, 85, 247], soft: [233, 213, 255], listen: [114, 221, 247] } }
   };
   var STATE_LABEL = { idle: 'em espera', listening: 'ouvindo', thinking: 'pensando', speaking: 'falando', error: 'erro' };
 
@@ -362,6 +364,7 @@
   function mount(stage, opts) {
     opts = opts || {};
     var model = MODELS[opts.modelo] ? Number(opts.modelo) : 1;
+    var plasma = null, plasmaOn = false;
     var state = 'idle', level = 0, target = 0, orb = null, ctx = null, canvas = null, lastDraw = 0, raf = 0, panels = {}, visible = true, voiceHere = false;
     var root = el('div', 'ktv');
     stage.innerHTML = ''; stage.appendChild(root);
@@ -369,9 +372,13 @@
     function build() {
       var m = MODELS[model];
       root.className = 'ktv m' + model + ' is-' + state + (voiceHere ? ' voice-here' : '');
+      document.body.classList.toggle('tv-m6', model === 6); // painéis do PC (tvKira.js) à direita do orbe
       root.innerHTML = '';
-      root.appendChild(el('div', 'ktv-bg'));
-      var orbBox = el('div', 'ktv-orb'); canvas = el('canvas'); canvas.width = canvas.height = model === 1 ? 480 : model === 3 ? 260 : 360;
+      var bg = el('div', 'ktv-bg'); root.appendChild(bg);
+      if (plasma) { plasma.stop(); plasma = null; }
+      plasmaOn = model === 6 && !!window.KiraTvPlasma;
+      if (plasmaOn) { var sky = el('canvas'); sky.style.cssText = 'width:100%;height:100%;display:block'; bg.appendChild(sky); setTimeout(function () { try { window.KiraTvPlasma.sky(sky); } catch (e) { /* sem céu */ } }, 0); }
+      var orbBox = el('div', 'ktv-orb'); canvas = el('canvas'); canvas.width = canvas.height = model === 6 ? 640 : model === 1 ? 480 : model === 3 ? 260 : 360;
       orbBox.appendChild(canvas); orbBox.appendChild(el('div', 'ktv-state'));
       var clock = el('div', 'ktv-clock'); clock.appendChild(el('div', 'ktv-time')); clock.appendChild(el('div', 'ktv-date'));
       var deck = el('div', 'ktv-deck'), music = el('div', 'ktv-music');
@@ -379,7 +386,7 @@
       if (model === 2) { ['tl', 'tr', 'bl', 'br'].forEach(function (c) { root.appendChild(el('i', 'ktv-corner ' + c)); }); root.appendChild(el('div', 'ktv-ticks')); }
       if (model === 3) { var mast = el('div', 'ktv-mast'); mast.appendChild(el('span', '', 'KIRA')); mast.appendChild(el('span', 'ktv-ed', 'Edição da sala')); root.appendChild(mast); }
       if (model === 5) root.appendChild(el('div', 'ktv-prompt', 'kira@sala:~$'));
-      ctx = canvas.getContext('2d'); orb = makeOrb(m.orb);
+      if (plasmaOn) { ctx = null; orb = null; } else { ctx = canvas.getContext('2d'); orb = makeOrb(m.orb); }
       tick(); Object.keys(panels).forEach(function (id) { place(panels[id].action, true); }); focus();
     }
 
@@ -389,7 +396,7 @@
       t.textContent = pad(n.getHours()) + ':' + pad(n.getMinutes());
       var dias = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'], meses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
       d.textContent = dias[n.getDay()] + ', ' + n.getDate() + ' de ' + meses[n.getMonth()];
-      var s = root.querySelector('.ktv-state'); if (s) s.textContent = model === 5 ? '[kira]' : 'Kira'; // só o nome (pedido do Chefe, 2026-11-07)
+      var s = root.querySelector('.ktv-state'); if (s) s.textContent = model === 5 ? '[kira]' : 'Kira'; // só o nome (pedido do Alan, 2026-11-07)
     }
 
     // Orbe (2026-11-07): anima de verdade só falando ou pensando (todo quadro, fluido); parado/ouvindo fica quase
@@ -397,11 +404,16 @@
     var vt = 0, lastNow = 0, spd = 0.12;
     function frame(now) {
       raf = 0;
-      if (!visible || !ctx) return;
+      if (!visible || (!ctx && !plasmaOn)) return;
       level += (target - level) * (target > level ? 0.35 : 0.08);
       var busy = state === 'speaking' || state === 'thinking' || level > 0.05;
       spd += ((busy ? 1 : 0.12) - spd) * 0.06;
       vt += (lastNow ? Math.min(0.1, (now - lastNow) / 1000) : 0) * spd; lastNow = now;
+      if (plasmaOn) { // orbe de plasma (WebGL): espera o three.js carregar
+        if (!plasma && window.THREE) plasma = window.KiraTvPlasma.orb(canvas);
+        if (plasma && (spd > 0.2 || now - lastDraw >= 66)) { lastDraw = now; try { plasma.draw(state, Math.min(1, level), vt * 3); } catch (e) { if (window.console) console.error('KIRA_TV_PLASMA', e && e.message); plasma = null; plasmaOn = false; ctx = canvas.getContext('2d'); orb = fallbackOrb(); } }
+        raf = requestAnimationFrame(frame); return;
+      }
       if (spd > 0.2 || now - lastDraw >= 125) {
         lastDraw = now;
         try { orb.draw(ctx, { t: vt, w: canvas.width, h: canvas.height, state: state, level: Math.min(1, level), accent: MODELS[model].accent }); } catch (e) { orb = fallbackOrb(); }
@@ -414,7 +426,7 @@
       node.style.transition = 'none'; node.style.opacity = ''; node.style.transform = '';
     }
 
-    // Foco (pedido do Chefe, 2026-11-06): com qualquer conteúdo na TV somem relógio e estado, o orbe encolhe para o
+    // Foco (pedido do Alan, 2026-11-06): com qualquer conteúdo na TV somem relógio e estado, o orbe encolhe para o
     // canto de cima à direita (continua reagindo à voz) e o conteúdo fica grande no centro. FLIP: só transform.
     var external = 0; // painéis do PC (tvKira.js) e Olho de Deus abertos
     function focus() {
@@ -422,6 +434,7 @@
       root.classList.toggle('is-focus', on);
       var o = root.querySelector('.ktv-orb'); if (!o) return;
       if (!on) { o.style.transform = ''; return; }
+      if (model === 6) { o.style.transformOrigin = '50% 50%'; o.style.transform = 'translate(' + (360 - (o.offsetLeft + o.offsetWidth / 2)) + 'px,40px) scale(.72)'; return; }
       var size = 168, s = size / (o.offsetWidth || size);
       o.style.transformOrigin = '0 0';
       o.style.transform = 'translate(' + (1920 - 64 - size - o.offsetLeft) + 'px,' + (52 - o.offsetTop) + 'px) scale(' + s.toFixed(3) + ')';
@@ -461,7 +474,33 @@
     }
     // Música tocando NA TV (2026-11-07): m.tv + m.videoId = player do YouTube embutido (som e vídeo na TV). O mesmo
     // vídeo não recria o player (só troca o rótulo); pausar/continuar vão por postMessage (enablejsapi).
+    // Tela do PC ao vivo na TV (2026-11-24): painel grande com a imagem que o servidor da TV transmite.
+    function pcScreen(m) {
+      var box = document.getElementById('ktv-pcscreen');
+      if (!m.on) { if (box) { var im = box.querySelector('img'); if (im) im.src = ''; box.remove(); } return; }
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'ktv-pcscreen';
+        box.className = 'ktv-pcscreen';
+        document.body.appendChild(box);
+      }
+      var label = m.monitor && m.monitor !== '1' ? 'Monitor ' + m.monitor : 'Tela do PC';
+      box.innerHTML = '<div class="ktv-webcam-label">● ' + label + ' · ao vivo</div><img alt="">';
+      box.querySelector('img').src = '/pc-screen.mjpg?m=' + encodeURIComponent(m.monitor || '1') + '&_=' + Date.now();
+    }
     var curVid = '';
+    var altList = [];
+    var ytStarted = false, ytWatch = 0;
+    function ytSrc(v) { return 'https://www.youtube.com/embed/' + v + '?autoplay=1&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1'; }
+    window.addEventListener('message', function (ev) {
+      var d; try { d = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data; } catch (e) { return; }
+      // 2026-11-24: tocando de verdade (estado 1) = cancela o plano B do app do YouTube
+      if (d && (d.event === 'infoDelivery' || d.event === 'onStateChange') && ((d.info && d.info.playerState === 1) || d.info === 1)) { ytStarted = true; return; }
+      if (!d || d.event !== 'onError') return;
+      var f = root.querySelector('.ktv-video'), next = altList.shift();
+      if (!f || !next) return;
+      curVid = next; f.src = ytSrc(next);
+    });
     function ytCmd(func) {
       var f = root.querySelector('.ktv-video');
       if (f && f.contentWindow) f.contentWindow.postMessage(JSON.stringify({ event: 'command', func: func, args: [] }), '*');
@@ -479,8 +518,19 @@
       if (keep) box.appendChild(keep);
       else if (vid) {
         var fr = el('iframe', 'ktv-video'); fr.allow = 'autoplay; encrypted-media'; fr.setAttribute('frameborder', '0');
-        fr.src = 'https://www.youtube.com/embed/' + vid + '?autoplay=1&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1';
+        // 2026-11-16: clipe que proíbe tocar fora do YouTube dá erro no player; a TV pula para a próxima versão (alts)
+        altList = (m.alts || []).filter(function (a) { return /^[\w-]{6,20}$/.test(str(a)); });
+        fr.onload = function () { try { fr.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1 }), '*'); } catch (e) { /* sem acesso */ } };
+        fr.src = ytSrc(vid);
         box.appendChild(fr);
+        // 2026-11-24: o YouTube às vezes pede login dentro do player embutido ("confirme que não é um robô") e o vídeo
+        // nunca começa. Sem tocar em 12 s: a Kira abre o vídeo no app oficial do YouTube da TV (que já tem a conta).
+        ytStarted = false;
+        clearTimeout(ytWatch);
+        ytWatch = setTimeout(function () {
+          if (ytStarted || curVid !== vid) return;
+          fetch('/music-fail?v=' + encodeURIComponent(vid)).catch(function () {});
+        }, 12000);
       } else if (cover) { var im = el('img', 'ktv-cover'); im.alt = ''; im.onerror = function () { var e = el('div', 'ktv-cover is-empty', '♪'); if (im.parentNode) im.parentNode.replaceChild(e, im); }; im.src = cover; box.appendChild(im); } else box.appendChild(el('div', 'ktv-cover is-empty', '♪'));
       var info = el('div', 'ktv-track'); info.appendChild(el('strong', '', str(m.title, 120))); info.appendChild(el('span', '', str(m.artist, 120)));
       var eq = el('div', 'ktv-eq' + (m.playing === false ? ' is-paused' : '')); for (var i = 0; i < 5; i++) eq.appendChild(el('i'));
@@ -522,6 +572,7 @@
         else if (msg.t === 'music') setMusic(msg);
         else if (msg.t === 'music_cmd') ytCmd(msg.cmd === 'pause' ? 'pauseVideo' : 'playVideo');
         else if (msg.t === 'aviso') toast(msg);
+        else if (msg.t === 'pcscreen') pcScreen(msg); // tela do PC ao vivo (2026-11-24)
         else if (msg.t === 'scroll' && window.KiraTvPanels) window.KiraTvPanels.scroll(msg.dir);
         else if (msg.t === 'call' && window.KiraTvPanels) window.KiraTvPanels.call(msg);
         else if (msg.t === 'ui' && msg.action && window.KiraTvPanels) window.KiraTvPanels.dispatch(msg.action); // mesmos painéis do PC

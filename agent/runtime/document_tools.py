@@ -1,6 +1,7 @@
 """Tool de documentos e PDF (services/documents_api.py): converter, juntar, separar, criar, ler, achar e abrir arquivos."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import json
 
@@ -19,7 +20,7 @@ class DocumentToolsMixin:
     @function_tool(
         name="documento",
         description=(
-            "Arquivos do Chefe: Word, PDF, Excel, PowerPoint, texto e imagens. acao: 'converter' ('transforma esse Word em PDF', "
+            f"Arquivos do {kira_user_name()}: Word, PDF, Excel, PowerPoint, texto e imagens. acao: 'converter' ('transforma esse Word em PDF', "
             "'passa esse PDF para Word'; formato = pdf, word, texto, excel, png); 'juntar' ('junta esses 3 PDFs'; arquivos = os "
             "nomes, ou uma pista só como 'os PDFs do Downloads'); 'separar' (paginas '1-3, 5'); 'criar' ('faz um documento com "
             "a lista de compras': você escreve o conteudo completo; linhas com '# ' título, '- ' item, '[ ] ' caixinha, 'a | b' "

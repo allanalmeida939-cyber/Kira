@@ -1,6 +1,7 @@
 """Tool do assistente de cozinha (services/kitchen_api.py): receita de verdade num painel, passo a passo e timers."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import json
 import logging
@@ -27,7 +28,7 @@ class KitchenToolsMixin:
             "Use para QUALQUER pedido de receita ou de como fazer um prato ('receita de pudim', 'como faz bolo de cenoura', "
             "'me ensina a fazer feijoada', 'vamos cozinhar estrogonofe') — nunca pesquisa web nem Wikipédia para isso. "
             "acao: 'receita' (prato obrigatório; porcoes opcional) abre a receita no passo 1; 'proximo', 'anterior', "
-            "'repetir', 'ir' (passo = número) guiam enquanto o Chefe cozinha; 'ingredientes' lista de novo; 'timer' marca um "
+            f"'repetir', 'ir' (passo = número) guiam enquanto o {kira_user_name()} cozinha; 'ingredientes' lista de novo; 'timer' marca um "
             "timer (minutos; sem minutos usa o tempo do passo atual; rotulo opcional, ex. 'pudim no forno') que avisa por "
             "voz quando acabar; 'cancelar_timers'; 'fechar'; 'estado'. Fale como quem está na cozinha junto: curto, um passo "
             "por vez, e ofereça o timer quando o passo tiver tempo."

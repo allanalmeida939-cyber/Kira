@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Olho de Deus (interface WPF)</title>
+<!-- 2026-11-22: o Olho de Deus da interface WPF é o MESMO motor da web (godsEye.js: globo three.js, mapa de satélite até as
+     ruas, aviões, terremotos, satélites, chuva, raios, navios, eventos, lua, APOD...). A WPF abre esta página em tela cheia
+     e repassa os comandos da Kira (window.KiraGodsEye.command/open/close/showPlace). -->
+<link rel="stylesheet" href="/assets/css/godseye.css">
+<link rel="stylesheet" href="/assets/css/godseye-themes.css">
+<style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#02010a;color:#efe7ff;font-family:Inter,"Segoe UI",sans-serif}
+#kira-plasma-sky{display:none!important}
+</style>
+<script src="/assets/vendor/three.min.js"></script>
+</head>
+<body>
+<script type="module">
+// 2026-11-22: na WPF o globo desenha a 60 quadros/s (a 30 ele girava aos trancos)
+globalThis.__kiraGodsEyeFps = 60;  // só nesta página (não mexe no modo econômico da web)
+await import('/assets/js/ui/godseye/godsEye.js');
+const eye = window.KiraGodsEye;
+// avisa a WPF quando o Alan fecha (X ou Esc), para ela esconder a tela cheia
+if (eye && !eye.__wpf) {
+  eye.__wpf = true;
+  const close = eye.close.bind(eye);
+  eye.close = (...a) => { const r = close(...a); window.chrome?.webview?.postMessage(JSON.stringify({ op: 'fechou' })); return r; };
+}
+window.chrome?.webview?.postMessage(JSON.stringify({ op: 'pronto' }));
+</script>
+</body>
+</html>

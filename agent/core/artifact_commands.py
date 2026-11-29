@@ -123,6 +123,9 @@ def detect_artifact_command(text: str) -> ArtifactCommand | None:
         return None
     if re.search(r"\b(abre o google|abre o youtube|abre o site)\b", n):
         return None
+    # relato/reclamação sobre um pedido antigo não é um pedido novo
+    if re.search(r"\b(eu pedi|pedi pra|pedi para|quando eu pedi|nao conseguiu|nao consegue|nao conseguir|tem um problema|ta com um problema|esta com um problema)\b", n):
+        return None
     if re.search(r"\b(cria|gera|monta|fazer|faz um pdf)\b", n):
         return None
     if re.search(r"\boculta o sistema vital\b", n):
@@ -146,13 +149,17 @@ def detect_artifact_command(text: str) -> ArtifactCommand | None:
     ):
         return ArtifactCommand("open_folder", art, text, n, 0.93)
     if re.search(
-        r"\b(?:abre|abrir|abra)\s+(?:o\s+|a\s+)?(?:ultimo\s+|ultima\s+)?(?:pdf|arquivo|texto|documento)(?:\s+que\s+(?:voce\s+)?(?:criou|gerou|fez))?\b",
+        # 2026-11-16: "abre o arquivo zip da pasta download" abria o último PDF criado; só com "último" ou "que você criou"
+        r"\b(?:abre|abrir|abra)\s+(?:o\s+|a\s+)?(?:(?:ultimo|ultima)\s+(?:pdf|arquivo|texto|documento)|(?:pdf|arquivo|texto|documento)\s+que\s+(?:voce\s+)?(?:criou|gerou|fez)|(?:pdf|arquivo|texto|documento)\s*$)",
         n,
     ):
         return ArtifactCommand("open_last_file", art, text, n, 0.92)
     if re.search(r"\b(cade o pdf|onde esta o pdf|cade o arquivo|onde esta o arquivo|cade o texto|onde esta o texto|cade o arquivo de texto|onde salvou|onde foi salvo|qual arquivo foi criado|qual foi o ultimo arquivo|mostra o caminho do arquivo|mostra o arquivo|(?:me )?mostra o ultimo arquivo)\b", n):
         return ArtifactCommand("query_last_artifact", art, text, n, 0.94)
     if is_artifact_phrase(n):
+        # pergunta sobre o CONTEÚDO ("qual é a parte mais importante do texto?") é conversa
+        if re.search(r"\b(parte|importante|resum\w*|significa|sobre o que|fala sobre|explica)\b", n):
+            return None
         return ArtifactCommand("show_status", art, text, n, 0.75)
     return None
 

@@ -1,14 +1,15 @@
-"""Controle de programas do Windows sem atrapalhar o Chefe.
+"""Controle de programas do Windows sem atrapalhar o usuário.
 
 Ordem de preferência, sempre:
   1. por dentro, sem mouse e sem teclado: botões e campos pela acessibilidade do Windows (UI Automation: o botão é
      "apertado" sem o ponteiro andar), teclas de mídia (não roubam o foco), arquivos escritos direto;
-  2. mouse e teclado de verdade só quando não há outro jeito E o Chefe liberou ("tô longe do PC, pode mexer",
+  2. mouse e teclado de verdade só quando não há outro jeito E o usuário liberou ("tô longe do PC, pode mexer",
      "pode usar mouse e teclado"). A liberação vale por um tempo e acaba com "voltei" / "não mexe no mouse".
 Sem liberação, a ação que precisa de mouse/teclado volta como 'precisa_liberar' e a Kira pergunta antes.
 """
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import ctypes
 import logging
@@ -66,7 +67,7 @@ class PcOperator:
         if self.permission.active:
             return None
         return {"ok": False, "precisa_liberar": True,
-                "message": (f"Para {what} eu teria que mexer no mouse/teclado de verdade. Pergunte ao Chefe se pode (ou se ele "
+                "message": (f"Para {what} eu teria que mexer no mouse/teclado de verdade. Pergunte ao {kira_user_name()} se pode (ou se ele "
                             "está longe do PC); se ele liberar, chame acao 'liberar' e tente de novo.")}
 
     # ---------- sem mouse/teclado ----------

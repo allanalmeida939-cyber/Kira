@@ -1,7 +1,7 @@
-// Câmera de segurança: voz desconhecida insistindo em comandos -> a Kira liga a webcam, mostra ao vivo, grava até
-// 60 s e tira uma foto; tudo vai para Vídeos\Kira Segurança (o backend salva).
+// Câmera de segurança: voz desconhecida insistindo -> a Kira liga a webcam ESCONDIDA (2026-11-15, Alan: não mostra
+// nada na tela), grava 90 s e tira uma foto; tudo vai para Vídeos\Kira Segurança (o backend salva).
 
-const RECORD_MS = 60000;
+const RECORD_MS = 90000;
 const PHOTO_AFTER_MS = 1500;
 
 function el(doc, tag, className = '', text = '') {
@@ -59,7 +59,7 @@ export function createSecurityCam({ documentRef = globalThis.document, windowRef
         return { ok: false, error: String(error?.name || error) };
       }
       video.srcObject = stream;
-      box.hidden = false;
+      // fica escondida: é gravação de segurança, não a webcam pedida pelo Alan
       status.textContent = 'GRAVANDO';
       chunks = [];
       recorder = new win.MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8' });

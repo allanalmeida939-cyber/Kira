@@ -1,6 +1,7 @@
 """Tools das janelas satélite da Kira: falam somente com o backend local."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import os
 import re
@@ -73,10 +74,23 @@ async def _resolve_window(reference: object, *, open_saved: bool = True) -> str 
     if by_number and any(w["windowId"] == by_number for w in data.get("windows", [])):
         return by_number
     if open_saved:
-        for profile in data.get("profiles", []):
-            if text == _fold(profile.get("name")):
-                opened = (await _call("POST", "/api/ui/windows", {"profileId": profile["id"]})).json()
-                return opened.get("window", {}).get("windowId")
+        profile = _match_profile(data, reference)
+        if profile is not None:
+            if profile.get("open") and profile.get("windowId"):
+                return profile["windowId"]
+            opened = (await _call("POST", "/api/ui/windows", {"profileId": profile["id"]})).json()
+            return opened.get("window", {}).get("windowId")
+    return None
+
+
+def _match_profile(data: dict, reference: object) -> dict | None:
+    """Janela fixa pelo nome ('Painel TV'), 'janela 2', '2' ou 'dois' (2026-11-22: antes só o nome exato)."""
+    text = _fold(reference).replace("janela", "").strip()
+    text = {"dois": "2", "segunda": "2", "tres": "3", "terceira": "3", "quatro": "4", "quarta": "4"}.get(text, text)
+    for profile in data.get("profiles", []):
+        name = _fold(profile.get("name"))
+        if text and text in {name, name.replace("janela", "").strip()}:
+            return profile
     return None
 
 
@@ -86,7 +100,7 @@ class WindowToolsMixin:
         description=(
             "Lista as janelas extras da Kira (a principal não entra): quantas há, se cada uma está à mostra, minimizada ou "
             "coberta por outra janela, e os widgets de cada uma. Conteúdo que a Kira mostra (imagens, criação, notícias) "
-            "abre na principal; vai para uma janela extra à mostra quando o Chefe pede (move_panel) ou quando ele já passou "
+            f"abre na principal; vai para uma janela extra à mostra quando o {kira_user_name()} pede (move_panel) ou quando ele já passou "
             "esse tipo de painel para lá."
         ),
     )
@@ -99,13 +113,19 @@ class WindowToolsMixin:
 
     @function_tool(
         name="open_window",
-        description="Abre uma janela satélite vazia, só quando o usuário pedir. name opcional: abre a janela fixa salva com esse nome. Máximo 3 janelas extras.",
+        description=(
+            "Abre ou CRIA uma janela extra, só quando o usuário pedir. name: o nome ou número dela. Se já existe uma janela "
+            "salva com esse nome/número, abre ela; senão cria uma janela nova com esse nome ('cria uma janela chamada "
+            "Painel TV'). Toda janela fica salva (fechar não apaga). Máximo 3 abertas ao mesmo tempo."
+        ),
     )
     async def open_window(self, name: str | None = None) -> str:
         try:
             if name and await _resolve_window(name):
                 return "ok"
-            response = await _call("POST", "/api/ui/windows", {})
+            plain = (name or "").strip()
+            new_name = plain if plain and not plain.replace("janela", "").strip().isdigit() else None
+            response = await _call("POST", "/api/ui/windows", {"name": new_name} if new_name else {})
         except Exception:
             return _UNAVAILABLE
         if response.status_code == 409:
@@ -180,8 +200,47 @@ class WindowToolsMixin:
         return " ".join(str(body.get("summary") or "Não consegui mover agora.").split())[:300]
 
     @function_tool(
+        name="delete_window",
+        description=f"APAGA de vez uma janela salva, só quando o {kira_user_name()} pedir para excluir/apagar ('exclui a janela Painel TV'). window: nome ou número.",
+    )
+    async def delete_window(self, window: str) -> str:
+        try:
+            data = (await _call("GET", "/api/ui/windows")).json()
+            profile = _match_profile(data, window)
+            if profile is None:
+                wid = await _resolve_window(window, open_saved=False)
+                opened = next((w for w in data.get("windows", []) if w.get("windowId") == wid), None)
+                if opened and opened.get("profileId"):
+                    profile = {"id": opened["profileId"]}
+            if profile is None:
+                return "Não achei essa janela."
+            response = await _call("DELETE", f"/api/ui/profiles/{profile['id']}")
+        except Exception:
+            return _UNAVAILABLE
+        return "ok" if response.status_code < 400 else "Não consegui apagar agora."
+
+    @function_tool(
+        name="rename_window",
+        description="Renomeia uma janela extra (a fixa fica salva com o nome novo). window: número ou nome atual ('2', 'janela 2'). new_name: o nome novo. Ex.: 'muda o nome da janela 2 para Painel TV'.",
+    )
+    async def rename_window(self, window: str, new_name: str) -> str:
+        try:
+            data = (await _call("GET", "/api/ui/windows")).json()
+            wid = await _resolve_window(window, open_saved=False)
+            if wid:  # aberta (fixa ou temporária): renomeia ela; se for fixa o nome fica salvo
+                response = await _call("PATCH", f"/api/ui/windows/{wid}", {"name": new_name})
+            else:
+                profile = _match_profile(data, window)
+                if profile is None:
+                    return "Não achei essa janela."
+                response = await _call("PATCH", f"/api/ui/profiles/{profile['id']}", {"name": new_name})
+        except Exception:
+            return _UNAVAILABLE
+        return "ok" if response.status_code < 400 else "Não consegui renomear agora."
+
+    @function_tool(
         name="close_window",
-        description="Fecha uma janela satélite (a janela fixa continua salva). window_id: número ou nome. A janela 1 não pode ser fechada por aqui.",
+        description="Fecha uma janela extra (ela continua salva; para apagar de vez use delete_window). window_id: número ou nome. A janela 1 não pode ser fechada por aqui.",
     )
     async def close_window(self, window_id: str) -> str:
         if _fold(window_id) in {"1", "janela 1", "w1", "principal"}:

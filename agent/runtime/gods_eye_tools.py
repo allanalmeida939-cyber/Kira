@@ -1,6 +1,7 @@
-"""Tool do Olho de Deus (globo com terremotos, aviões e satélites). Abre só com a frase secreta do Chefe."""
+"""Tool do Olho de Deus (globo com terremotos, aviões e satélites). Abre só com a frase secreta do usuário."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import os
 
@@ -40,7 +41,7 @@ class GodsEyeToolsMixin:
         description=(
             f"Modo secreto: a interface some e um globo mostra terremotos, aviões, satélites, Starlink, lixo espacial, navios, radar "
             f"de chuva, raios, auroras/tempestade solar (NOAA), queimadas e tempestades (NASA), asteroides passando perto e a "
-            f"foto do dia da NASA, em tempo real. Abra quando o Chefe pedir o Olho de Deus de qualquer jeito ('ativa o olho de Deus', 'abre o globo', '"
+            f"foto do dia da NASA, em tempo real. Abra quando o {kira_user_name()} pedir o Olho de Deus de qualquer jeito ('ativa o olho de Deus', 'abre o globo', '"
             f"{SECRET_PHRASE}'). NUNCA diga que abriu, que o globo está girando ou cite números sem chamar esta ferramenta e "
             "receber a resposta dela. Com o globo aberto, use "
             "para 'mostra terremotos', 'aviões sobre Fortaleza', 'satélites', 'câmeras', 'tira os aviões', 'mostra as ruas "

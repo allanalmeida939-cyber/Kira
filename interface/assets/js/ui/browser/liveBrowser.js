@@ -39,7 +39,7 @@ const PAGE_SCALE = 1.25;
 /** Linha de status da tarefa: o que a Kira está fazendo, a pergunta dela ou o resultado. */
 export function statusLine(state = {}) {
   const task = state.task || {};
-  // a pergunta é feita por voz (o Chefe não quer caixinha para escrever); aqui só o aviso de que ela está esperando
+  // a pergunta é feita por voz (o Alan não quer caixinha para escrever); aqui só o aviso de que ela está esperando
   if (task.state === 'waiting' && task.question) return { text: 'Kira: esperando sua resposta por voz', kind: 'waiting' };
   if (task.state === 'running') return { text: `Kira: ${task.note || 'trabalhando nisso…'}`, kind: 'running' };
   if (task.state === 'done' && task.result) return { text: `Pronto: ${task.result}`, kind: 'done' };

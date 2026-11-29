@@ -68,7 +68,7 @@ def _replace_contextual_person(text: str, *, tracker: object | None) -> tuple[st
     memory_like = bool(re.search(r"\b(?:lembra|lembrar|sabe|falou|falei|ela|menina)\b", folded))
     if not memory_like:
         return text, "", 0.0
-    updated = re.sub(r"(?i)\balegria\b", "Larissa", text)
+    updated = re.sub(r"(?i)\balegria\b", "Ana", text)
     return updated, "contextual_person_larissa", 0.91
 
 

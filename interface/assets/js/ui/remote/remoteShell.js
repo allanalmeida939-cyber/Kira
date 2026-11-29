@@ -27,6 +27,7 @@ export function createRemoteShell({ documentRef = globalThis.document, windowRef
   if (transcript) transcript.dataset.kuiFloating = 'true';
 
   const menuButton = el(doc, 'button', 'phone-menu-button');
+  menuButton.id = 'phone-menu-button'; // arrastável (panelDrag.js), posição salva no aparelho
   menuButton.type = 'button';
   menuButton.setAttribute('aria-label', 'Menu');
   menuButton.setAttribute('aria-expanded', 'false');
@@ -41,6 +42,7 @@ export function createRemoteShell({ documentRef = globalThis.document, windowRef
     ['chat', 'Chat', 'Só texto: o microfone desliga'],
     ['reminders', 'Lembretes e alarmes', ''],
     ['home', 'Casa inteligente', ''],
+    ['instagram', 'Instagram', 'Seu perfil e o vigia'],
     ['whatsapp', 'WhatsApp', ''],
     ['browser', 'Internet', ''],
     ['music', 'Música', ''],
@@ -53,7 +55,12 @@ export function createRemoteShell({ documentRef = globalThis.document, windowRef
   // Neon líquido (como o Trilho do PC): um bloco de cor escorrega até o item ativo
   const blob = el(doc, 'span', 'phone-menu-blob');
   menu.append(title, blob);
+  // Dentro do app Android (kiraApp.js) instalar/trocar perfil/notificações do site não fazem sentido (2026-11-08)
+  const inApp = Boolean(win.KiraAndroid);
+  const SECTIONS = { voice: 'Conversa', reminders: 'Casa e apps', config: 'Sistema' };
   for (const [key, label, help] of items) {
+    if (inApp && ['install', 'switch', 'notify'].includes(key)) continue;
+    if (SECTIONS[key]) menu.append(el(doc, 'div', 'phone-menu-section', SECTIONS[key]));
     const item = el(doc, 'button', 'phone-menu-item');
     item.type = 'button';
     item.dataset.key = key;
@@ -63,6 +70,7 @@ export function createRemoteShell({ documentRef = globalThis.document, windowRef
     buttons[key] = item;
     menu.append(item);
   }
+  doc.documentElement.dataset.phoneMenu = '2'; // só o estilo Lista (pedido do Alan, 2026-11-08)
   const backdrop = el(doc, 'div', 'phone-menu-backdrop');
   backdrop.hidden = true;
   backdrop.addEventListener('click', () => toggleMenu(false));
@@ -138,8 +146,19 @@ export function createRemoteShell({ documentRef = globalThis.document, windowRef
     if (key === 'whatsapp') { win.openWhatsappPanel?.(); return; }
     if (key === 'browser') { win.openBrowserPanel?.(); return; }
     if (key === 'music') { win.openMusicPanel?.(); return; }
-    if (key === 'reminders') win.toggleDrawer?.('reminders');
+    // o mesmo painel do PC (criar lembrete/alarme com dia e hora); o sininho continua sendo a caixa de avisos
+    if (key === 'reminders') win.KiraDispatch?.({ type: 'open_panel', kind: 'reminders', title: 'Lembretes e alarmes', view: 'main' });
     if (key === 'home') win.KiraDispatch?.({ type: 'open_panel', kind: 'smart_home', title: 'Casa inteligente', view: 'main' });
+    if (key === 'instagram') {
+      if (typeof win.KiraOpenInstagram === 'function') { win.KiraOpenInstagram(); return; }
+      if (doc.getElementById('kira-ig-watch')) return;
+      const box = el(doc, 'div');
+      box.id = 'kira-ig-watch';
+      box.innerHTML = '<iframe src="/instagram" title="Instagram" style="width:100%;height:100%;border:0"></iframe><button type="button" aria-label="Fechar">✕</button>';
+      box.querySelector('button').addEventListener('click', () => box.remove());
+      doc.body.appendChild(box);
+      return;
+    }
     if (key === 'camera' || key === 'screen') {
       const voice = win.KiraRemoteVoice;
       voice?.setVision?.(voice.seeing === key ? null : key);

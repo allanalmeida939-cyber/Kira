@@ -1,0 +1,106 @@
+/* Chat da Kira no visual aprovado em 2026-11-09 (link "Kira — Marca", tela de chat):
+   paleta Noite/Ameixa/Roxo profundo/Violeta/Orquídea/Aurora, títulos Unbounded, texto Manrope, status IBM Plex Mono.
+   Sem lista de conversas nem "nova conversa": uma conversa só, com o cartão do que ela fez e comandos rápidos. */
+
+:root {
+  --kira-noite: #0b0614;
+  --kira-ameixa: #1e0e38;
+  --kira-roxo: #4c1d95;
+  --kira-violeta: #8b5cf6;
+  --kira-orquidea: #e879f9;
+  --kira-aurora: #22d3ee;
+  --kira-texto: #efe9ff;
+  --kira-texto-2: #a99bc9;
+  --kira-borda: #2c1a4d;
+  --kira-font-titulo: "Unbounded", "Orbitron", sans-serif;
+  --kira-font-texto: "Manrope", "Sora", system-ui, sans-serif;
+  --kira-font-mono: "IBM Plex Mono", "JetBrains Mono", monospace;
+}
+
+.kui-chat-card {
+  background: radial-gradient(circle at 70% 0%, #1d0d3a 0%, var(--kira-noite) 60%) !important;
+  border: 1px solid #241540 !important;
+  font-family: var(--kira-font-texto);
+  color: var(--kira-texto);
+}
+.kui-chat-header { padding: 16px 24px !important; border-bottom: 1px solid #1f1238 !important; }
+.kui-chat-brand { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex: 0 0 auto; box-shadow: 0 0 0 1px var(--kira-violeta); }
+.kui-chat-title { font: 800 15px/1 var(--kira-font-titulo) !important; letter-spacing: .3em !important; color: var(--kira-texto) !important; }
+.kui-chat-runtime-status, .kui-chat-chip { font-family: var(--kira-font-mono) !important; letter-spacing: .08em; }
+
+.kui-chat-messages { padding: 24px 40px 12px !important; }
+.kui-chat-message { max-width: 620px !important; }
+.kui-chat-message-meta { font-family: var(--kira-font-mono); }
+.kui-chat-avatar { width: 30px !important; height: 30px !important; border-radius: 50% !important; }
+.kui-chat-bubble {
+  font: 400 15px/1.5 var(--kira-font-texto) !important;
+  color: var(--kira-texto) !important;
+  background: #160b2b !important;
+  border: 1px solid var(--kira-borda) !important;
+  border-radius: 18px 18px 18px 4px !important;
+}
+.kui-chat-message.is-user .kui-chat-bubble {
+  background: var(--kira-roxo) !important;
+  border-color: transparent !important;
+  border-radius: 18px 18px 4px 18px !important;
+}
+
+/* cartão da ação: série na TV, print enviado... */
+.kui-chat-action { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 12px 14px; background: #120921; border: 1px solid #3b1d6e; border-radius: 14px; max-width: 420px; }
+.kui-chat-action[hidden] { display: none; }
+.kui-chat-action-icon { display: grid; place-items: center; width: 36px; height: 36px; flex: 0 0 auto; border-radius: 10px; background: var(--kira-ameixa); color: var(--kira-aurora); }
+.kui-chat-action-icon .kui-chat-icon { width: 18px; height: 18px; }
+.kui-chat-action-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.kui-chat-action-title { font: 700 13px var(--kira-font-texto); color: var(--kira-texto); }
+.kui-chat-action-detail { font: 500 11px var(--kira-font-mono); letter-spacing: .06em; color: var(--kira-texto-2); }
+.kui-chat-message.has-action .kui-chat-bubble[hidden] { display: none; }
+
+/* comandos rápidos */
+.kui-chat-quick { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 40px 10px; }
+.kui-chat-quick-chip {
+  min-height: 36px; padding: 0 14px; border-radius: 999px; cursor: pointer;
+  font: 600 12px var(--kira-font-texto); color: #e9ddff;
+  background: #140a26; border: 1px solid #3b1d6e;
+}
+.kui-chat-quick-chip:hover, .kui-chat-quick-chip:focus-visible { color: #fff; border-color: var(--kira-violeta); outline: none; }
+
+/* campo: texto + microfone + enviar */
+.kui-chat-composer {
+  display: flex !important; align-items: center; gap: 10px;
+  margin: 0 40px 22px !important; padding: 8px 8px 8px 18px !important;
+  border-radius: 18px !important; background: #140a26 !important; border: 1px solid #3b1d6e !important;
+}
+.kui-chat-input {
+  flex: 1 1 auto; min-width: 0; resize: none; min-height: 24px; max-height: 140px;
+  background: transparent !important; border: 0 !important; box-shadow: none !important; outline: none;
+  color: var(--kira-texto) !important; font: 15px/1.5 var(--kira-font-texto) !important;
+}
+.kui-chat-mic {
+  display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 auto; cursor: pointer;
+  border-radius: 12px; background: var(--kira-ameixa); border: 1px solid #3b1d6e; color: #c4b5fd;
+}
+.kui-chat-mic:hover, .kui-chat-mic:focus-visible { color: #fff; border-color: var(--kira-violeta); outline: none; }
+.kui-chat-send {
+  height: 44px; padding: 0 20px !important; border-radius: 12px !important; border: 0 !important;
+  background: linear-gradient(135deg, #a855f7, #6d28d9) !important; color: #fff !important;
+  font: 700 14px var(--kira-font-texto) !important;
+}
+
+@media (max-width: 720px) {
+  .kui-chat-messages { padding: 16px 14px 10px !important; }
+  .kui-chat-quick { padding: 6px 14px 8px; }
+  .kui-chat-composer { margin: 0 12px 14px !important; }
+  .kui-chat-send span { display: none; }
+  .kui-chat-send { padding: 0 14px !important; }
+}
+
+
+/* Modelo 3 "Imersivo" (2026-11-15): chat na tela inteira (só o menu da esquerda fica), sem cabeçalho, conversa separada da voz */
+.kui-chat-overlay { padding: 0 0 0 var(--kui-rail-w, 64px) !important; }
+.kui-chat-card { width: 100% !important; max-width: none !important; height: 100% !important; border-radius: 0 !important; border: 0 !important; position: relative; }
+.kui-chat-topbar { position: absolute; top: 12px; right: 18px; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 0 !important; border: 0 !important; background: none !important; }
+.kui-chat-new { padding: 6px 12px !important; border-radius: 999px !important; }
+.kui-chat-messages { padding: 56px max(40px, 6vw) 12px !important; }
+.kui-chat-message { max-width: min(860px, 82%) !important; }
+.kui-chat-quick { padding: 0 max(40px, 6vw) !important; }
+.kui-chat-composer { margin: 10px max(40px, 6vw) 20px !important; }

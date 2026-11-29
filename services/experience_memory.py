@@ -7,6 +7,8 @@ no SQLite da Kira para que o aprendizado não dependa de rede.
 """
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import json
 import logging
@@ -280,11 +282,11 @@ class ExperienceMemory:
         if supersedes_id is None:
             with _connect(self.db_path) as conn:
                 row = conn.execute(
-                    """
-                    SELECT id FROM preferences WHERE active=1 AND subject='Chefe' AND scope=?
+                    f"""
+                    SELECT id FROM preferences WHERE active=1 AND subject=? AND scope=?
                     ORDER BY updated_at DESC, id DESC LIMIT 1
                     """,
-                    (scope,),
+                    (kira_user_name(), scope),
                 ).fetchone()
             supersedes_id = int(row["id"]) if row is not None else None
         if supersedes_id:
@@ -292,7 +294,7 @@ class ExperienceMemory:
                 conn.execute("UPDATE preferences SET active=0, updated_at=? WHERE id=?", (_now(), int(supersedes_id)))
         preference_id = add_preference(
             preference=clean,
-            subject="Chefe",
+            subject=f"{kira_user_name()}",
             scope=scope,
             confidence=_clamp(confidence),
             source=source,
@@ -305,7 +307,7 @@ class ExperienceMemory:
         return {
             "id": preference_id,
             "preference": clean,
-            "subject": "Chefe",
+            "subject": f"{kira_user_name()}",
             "scope": scope,
             "context": inferred,
             "confidence": _clamp(confidence),

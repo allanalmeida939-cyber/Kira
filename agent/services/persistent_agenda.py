@@ -1,4 +1,6 @@
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import json
 import logging
@@ -53,7 +55,7 @@ class AgendaManager:
 
     def __init__(self, base_dir: Path | None = None) -> None:
         init_runtime_services()
-        self._base_dir = Path(base_dir or Path.cwd())
+        self._base_dir = Path(base_dir or Path(__file__).resolve().parents[1] / "data")
         self._agenda_path = self._base_dir / "agenda.json"
         self._reminders_path = self._base_dir / "lembretes.json"
         self._session_factory = get_session_factory()
@@ -650,7 +652,7 @@ class AgendaManager:
         try:
             return preferred_user_id()
         except Exception:
-            return "Chefe"
+            return f"{kira_user_name()}"
 
     def _local_now(self) -> datetime:
         return now_brasilia()

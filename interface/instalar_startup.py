@@ -13,7 +13,8 @@ from pathlib import Path
 APP_NAME = "KiraAssistente"
 # 24/7 (2026-11-07): abre pelo Kira.bat (limpeza, venv certo, reabre em queda) com --autostart: a sessão inicia sozinha.
 # Antes apontava para pythonw + kira_app.py direto (e para uma pasta antiga), sem reabertura nem sessão automática.
-BAT = str(Path(__file__).resolve().parent.parent / "Kira.bat")
+# 2026-11-24: a WPF e a interface padrao; o Kira WPF.bat sobe a Kira escondida (Kira.bat) e abre a WPF.
+BAT = str(Path(__file__).resolve().parent.parent / "Kira WPF.bat")
 CMD = f'cmd /c start "Kira" /min "{BAT}" --autostart'
 # ──────────────────────────────────────────────
 

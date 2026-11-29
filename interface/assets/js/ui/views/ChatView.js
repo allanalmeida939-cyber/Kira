@@ -15,7 +15,12 @@ const ICONS = {
   send: 'M22 2 11 13 M22 2l-7 20-4-9-9-4 20-7z',
   copy: 'M9 9h11v11H9z M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
   down: 'M12 5v14 M19 12l-7 7-7-7',
+  tv: 'M3 5h18v12H3z M8 21h8 M12 17v4',
+  acao: 'M13 2 3 14h8l-1 8 10-12h-8z',
 };
+
+// Comandos rápidos embaixo da conversa (um toque manda a frase como se ele tivesse escrito)
+export const QUICK_COMMANDS = ['Coloca minha série', 'Pausa a TV', 'Print da TV', 'Resumo do dia'];
 
 function create(documentRef, tag, className = '', text = '') {
   const node = documentRef.createElement(tag);
@@ -113,31 +118,17 @@ export class ChatView {
     root.setAttribute('aria-label', 'Chat com a Kira');
 
     const card = create(doc, 'div', 'kui-chat-card');
-    const header = create(doc, 'header', 'kui-chat-header');
-    const badge = create(doc, 'div', 'kui-chat-badge');
-    badge.appendChild(icon(doc, 'chat'));
-    const titleGroup = create(doc, 'div', 'kui-chat-title-group');
-    titleGroup.appendChild(create(doc, 'h2', 'kui-chat-title', 'Chat da Kira'));
-    titleGroup.appendChild(create(doc, 'p', 'kui-chat-subtitle', 'A conversa desta sessão, por voz e por texto.'));
+    // Modelo 3 "Imersivo" (2026-11-15): sem cabeçalho (foto, título, voltar, encerrar sessão). Só o estado da Kira e
+    // "Nova conversa" num cantinho; o menu da esquerda continua para sair do chat.
+    const header = create(doc, 'header', 'kui-chat-header kui-chat-topbar');
     const status = create(doc, 'div', 'kui-chat-runtime-status');
     status.appendChild(create(doc, 'span', 'kui-chat-status-dot'));
     this.statusText = create(doc, 'span', '', 'Pronta');
     status.appendChild(this.statusText);
-    const actions = create(doc, 'div', 'kui-chat-actions');
-    const mic = button(doc, 'kui-chat-chip', 'Microfone', 'mic', 'Ligar ou desligar microfone');
-    mic.addEventListener('click', () => this.delegateControl('toggleMic'));
-    const endSession = button(doc, 'kui-chat-chip is-danger', 'Encerrar sessão', 'power', 'Encerrar sessão');
-    endSession.addEventListener('click', () => this.delegateControl('confirmDockDisconnect'));
-    const close = button(doc, 'kui-chat-close', '', 'back', 'Voltar à tela principal');
-    close.title = 'Voltar à tela principal (Esc)';
-    close.addEventListener('click', () => this.onNavigate?.('main'));
-    actions.appendChild(status);
-    actions.appendChild(mic);
-    actions.appendChild(endSession);
-    actions.appendChild(close);
-    header.appendChild(badge);
-    header.appendChild(titleGroup);
-    header.appendChild(actions);
+    const fresh = button(doc, 'kui-chat-chip kui-chat-new', 'Nova conversa', 'chat', 'Começar uma conversa nova');
+    fresh.addEventListener('click', () => this.newConversation());
+    header.appendChild(status);
+    header.appendChild(fresh);
 
     const tools = create(doc, 'div', 'kui-chat-tools');
     const searchBox = create(doc, 'label', 'kui-chat-search-box');
@@ -160,8 +151,8 @@ export class ChatView {
     const emptyBadge = create(doc, 'div', 'kui-chat-badge');
     emptyBadge.appendChild(icon(doc, 'chat'));
     this.empty.appendChild(emptyBadge);
-    this.empty.appendChild(create(doc, 'strong', '', 'A conversa está pronta'));
-    this.empty.appendChild(create(doc, 'p', '', 'Envie uma mensagem ou fale com a Kira para começar.'));
+    this.empty.appendChild(create(doc, 'strong', '', 'Conversa nova'));
+    this.empty.appendChild(create(doc, 'p', '', 'A Kira lembra de tudo da sessão, mas aqui só aparece o que você escrever.'));
     this.endButton = button(doc, 'kui-chat-go-end', 'Ir para o fim', 'down');
     this.endButton.hidden = true;
     this.endButton.addEventListener('click', () => this.scrollToEnd());
@@ -174,19 +165,30 @@ export class ChatView {
     this.composer.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); this.send(); }
     });
+    this.composer.rows = 1;
+    this.composer.placeholder = 'Fale com a Kira…';
+    const micButton = button(doc, 'kui-chat-mic', '', 'mic', 'Ligar ou desligar o microfone');
+    micButton.addEventListener('click', () => this.delegateControl('toggleMic'));
     this.sendButton = button(doc, 'kui-chat-send', 'Enviar', 'send');
     this.sendButton.type = 'submit';
     composer.addEventListener('submit', (event) => { event.preventDefault(); this.send(); });
     composer.appendChild(this.composer);
+    composer.appendChild(micButton);
     composer.appendChild(this.sendButton);
+    const quick = create(doc, 'div', 'kui-chat-quick');
+    QUICK_COMMANDS.forEach((label) => {
+      const chip = button(doc, 'kui-chat-quick-chip', label, '');
+      chip.addEventListener('click', () => { this.composer.value = label; this.send(); });
+      quick.appendChild(chip);
+    });
     this.error = create(doc, 'p', 'kui-chat-error');
     this.error.hidden = true;
 
     card.appendChild(header);
-    card.appendChild(tools);
     card.appendChild(this.messages);
     card.appendChild(this.endButton);
     card.appendChild(this.error);
+    card.appendChild(quick);
     card.appendChild(composer);
     root.appendChild(card);
     parent.appendChild(root);
@@ -211,6 +213,33 @@ export class ChatView {
     return root;
   }
 
+  /** Conversa do chat separada da voz: só mostra o que foi escrito aqui (e as respostas) desde o início dela. */
+  get since() {
+    if (this._since == null) {
+      try { this._since = Number(this.window?.sessionStorage?.getItem?.('kira_chat_since')) || 0; } catch (_) { this._since = 0; }
+      if (!this._since) this.newConversation(false);
+    }
+    return this._since;
+  }
+
+  newConversation(redraw = true) {
+    this._since = Date.now();
+    try { this.window?.sessionStorage?.setItem?.('kira_chat_since', String(this._since)); } catch (_) { /* vale até fechar */ }
+    if (redraw) { this.render(); this.composer?.focus?.(); }
+  }
+
+  chatMessages(all) {
+    const since = this.since;
+    const out = [];
+    let typed = false; // a resposta só entra se veio depois de algo escrito no chat (fala por voz fica fora)
+    all.forEach((message) => {
+      if (Number(message.timestamp) && Number(message.timestamp) < since) return;
+      if (message.role === 'user') { typed = message.source !== 'voice'; if (typed) out.push(message); return; }
+      if (typed) out.push(message);
+    });
+    return out;
+  }
+
   delegateControl(actionName) {
     try {
       const result = this.window?.[actionName]?.();
@@ -229,20 +258,24 @@ export class ChatView {
     } catch (_) { /* sem orbe */ }
     const appShell = this.document?.getElementById?.('app-shell');
     const uiRoot = this.document?.getElementById?.('kira-ui-root');
-    [appShell, uiRoot].forEach((node) => {
+    // desligar a tela de trás (inert) recalcula a página inteira: ao abrir, o chat aparece primeiro e isso vem depois
+    const apply = () => [appShell, uiRoot].forEach((node) => {
       if (!node) return;
       if ('inert' in node) node.inert = Boolean(active);
       node.setAttribute('aria-hidden', String(Boolean(active)));
       node.style.pointerEvents = active ? 'none' : '';
     });
+    clearTimeout(this._isolateTimer);
+    if (active && typeof this.window?.setTimeout === 'function') this._isolateTimer = this.window.setTimeout(() => { if (this.root?.dataset.active === 'true') apply(); }, 350);
+    else apply();
   }
 
   render() {
     if (!this.messages || !this.store) return;
     this.dirty = false;
     const state = this.store.getState();
-    const wasAtEnd = isAtEnd(this.messages) || !this.rendered.size;
-    const messages = state.session?.messages || [];
+    const wasAtEnd = !this.rendered.size || isAtEnd(this.messages); // vazio: nem mede (medir forçava o layout ao abrir)
+    const messages = this.chatMessages(state.session?.messages || []);
     const seen = new Set();
     let previous = null;
     messages.forEach((message, index) => {
@@ -308,7 +341,19 @@ export class ChatView {
     bubble.appendChild(copy);
     article.appendChild(meta);
     article.appendChild(bubble);
-    article.__kiraParts = { source, time, body };
+    // cartão "o que ela fez" (série na TV, print enviado...): fica salvo na conversa
+    const actionCard = create(doc, 'div', 'kui-chat-action');
+    actionCard.hidden = true;
+    const actionIcon = create(doc, 'span', 'kui-chat-action-icon');
+    const actionText = create(doc, 'div', 'kui-chat-action-text');
+    const actionTitle = create(doc, 'strong', 'kui-chat-action-title');
+    const actionDetail = create(doc, 'span', 'kui-chat-action-detail');
+    actionText.appendChild(actionTitle);
+    actionText.appendChild(actionDetail);
+    actionCard.appendChild(actionIcon);
+    actionCard.appendChild(actionText);
+    article.appendChild(actionCard);
+    article.__kiraParts = { source, time, body, bubble, actionCard, actionIcon, actionTitle, actionDetail };
     return article;
   }
 
@@ -318,6 +363,15 @@ export class ChatView {
     article.classList?.toggle?.('is-partial', Boolean(message.partial));
     parts.source.textContent = sourceLabel(message.source);
     parts.time.textContent = timeLabel(message.timestamp);
+    const action = message.action && typeof message.action === 'object' ? message.action : null;
+    article.classList?.toggle?.('has-action', Boolean(action));
+    parts.actionCard.hidden = !action;
+    parts.bubble.hidden = Boolean(action);  // ação: só o cartão (o texto dele já está no cartão)
+    if (action) {
+      parts.actionIcon.replaceChildren?.(icon(this.document, ICONS[action.icone] ? action.icone : 'acao'));
+      parts.actionTitle.textContent = String(action.titulo || '');
+      parts.actionDetail.textContent = String(action.detalhe || '');
+    }
     renderMarkdown(parts.body, message.text, {
       documentRef: this.document,
       query: this.query,

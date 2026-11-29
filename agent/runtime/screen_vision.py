@@ -316,12 +316,67 @@ def near(first: tuple[int, int, int, int], second: tuple[int, int, int, int]) ->
     return first[0] - height <= cy <= first[2] + height and first[1] - width <= cx <= first[3] + width
 
 
+_TESSERACT = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+# instalador (passo 10): sem Tesseract instalado no PC, usa o que vai junto com a Kira (bin/tesseract)
+_TESSERACT_BUNDLED = Path(__file__).resolve().parents[2] / "bin" / "tesseract" / "tesseract.exe"
+if not Path(_TESSERACT).exists() and _TESSERACT_BUNDLED.exists():
+    _TESSERACT = str(_TESSERACT_BUNDLED)
+
+
+def _fold_txt(value: str) -> str:
+    import unicodedata
+
+    text = unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode().lower()
+    return " ".join("".join(ch if ch.isalnum() else " " for ch in text).split())
+
+
+def ocr_snap(image: bytes, window: tuple[int, int, int, int], size: tuple[int, int], phrase: str) -> tuple[int, int, int, int] | None:
+    """2026-11-22: texto na tela ("cadê a palavra X"): o leitor de texto (Tesseract) acha as palavras EXATAS no recorte
+    ampliado e devolve a caixa justa delas (0..1000 da imagem inteira). O palpite do modelo ficava desalinhado."""
+    words = _fold_txt(phrase).split()
+    if not words or not os.path.exists(_TESSERACT):
+        return None
+    try:
+        import pytesseract
+        from PIL import Image
+
+        pytesseract.pytesseract.tesseract_cmd = _TESSERACT
+        scale = 3
+        with Image.open(io.BytesIO(image)) as full:
+            crop = full.crop(window).convert("L")
+            crop = crop.resize((crop.width * scale, crop.height * scale), Image.LANCZOS)
+            data = pytesseract.image_to_data(crop, lang="eng", config="--psm 11", output_type=pytesseract.Output.DICT, timeout=6)
+    except Exception as exc:  # noqa: BLE001
+        logger.info("SCREEN_OCR_FAILED reason=%s", type(exc).__name__)
+        return None
+    found = [(_fold_txt(t), data["left"][i], data["top"][i], data["width"][i], data["height"][i]) for i, t in enumerate(data["text"]) if _fold_txt(t)]
+    n = len(words)
+    for i in range(len(found) - n + 1):
+        seq = found[i:i + n]
+        if all(seq[k][0] == words[k] or (len(words[k]) > 3 and words[k] in seq[k][0]) for k in range(n)):
+            x1 = min(w[1] for w in seq) / scale + window[0]
+            y1 = min(w[2] for w in seq) / scale + window[1]
+            x2 = max(w[1] + w[3] for w in seq) / scale + window[0]
+            y2 = max(w[2] + w[4] for w in seq) / scale + window[1]
+            width, height = size
+            return (round(y1 / height * 1000), round(x1 / width * 1000), round(y2 / height * 1000), round(x2 / width * 1000))
+    return None
+
+
 async def find(image: bytes, size: tuple[int, int], target: str) -> LocateResult | None:
     """Primeiro olhar na tela inteira; se houver um candidato claro, segundo olhar ampliado para acertar a caixa."""
     result = await ask_vision(image, target)
     if result is None or not result.matches or result.ambiguous or os.getenv("KIRA_SCREEN_REFINE", "1").strip() == "0":
         return result
     best = result.matches[0]
+    # 2026-11-22: alvo com texto: o leitor de texto acha a caixa exata já perto do primeiro palpite e a segunda olhada
+    # (mais uns 4 s) nem é preciso
+    phrase0 = str(getattr(best, "text_found", "") or "").strip()
+    if phrase0:
+        snapped0 = await asyncio.to_thread(ocr_snap, image, refine_window(best.box_2d, size), size, phrase0)
+        if snapped0 and near(best.box_2d, snapped0):
+            logger.info("SCREEN_LOCATE_OCR_FAST before=%s after=%s", list(best.box_2d), list(snapped0))
+            return LocateResult((Match(best.label, snapped0, best.confidence, best.text_found),) + result.matches[1:], result.screen_summary, result.ambiguous)
     window = refine_window(best.box_2d, size)
     refined = await ask_vision(await asyncio.to_thread(_zoomed_crop, image, window), target)
     if refined is None or not refined.matches:
@@ -332,6 +387,12 @@ async def find(image: bytes, size: tuple[int, int], target: str) -> LocateResult
         logger.info("SCREEN_LOCATE_REFINE_REJECTED before=%s after=%s", list(best.box_2d), list(box))
         return result
     logger.info("SCREEN_LOCATE_REFINED before=%s after=%s", list(best.box_2d), list(box))
+    phrase = str(getattr(best, "text_found", "") or "").strip()
+    if phrase:
+        snapped = await asyncio.to_thread(ocr_snap, image, refine_window(box, size), size, phrase)
+        if snapped and near(box, snapped):
+            logger.info("SCREEN_LOCATE_OCR_SNAP before=%s after=%s", list(box), list(snapped))
+            box = snapped
     return LocateResult((Match(best.label, box, best.confidence, best.text_found),) + result.matches[1:], result.screen_summary, result.ambiguous)
 
 

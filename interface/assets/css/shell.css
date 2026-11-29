@@ -245,11 +245,19 @@ body.kui-panel-dragging { user-select: none; }
 /* Configurações abertas: só a aba fica na frente; tudo atrás (menu, painéis, orbe, botões) embaçado e escuro. */
 /* A aba mora dentro do .app-shell (z-index 1): não dá para subir acima do menu. Então o fundo da aba escurece e embaça
    o que está dentro do app, e o que fica fora dele (menu, botões laterais, barra de status) é embaçado direto. */
-body.kira-settings-focus #drawer-backdrop.open { background: rgba(4, 2, 10, 0.55); backdrop-filter: blur(10px) saturate(0.8); -webkit-backdrop-filter: blur(10px) saturate(0.8); }
-body.kira-settings-focus :is(.kui-sidebar, .kui-rail, .kui-status-bar, .kui-readiness-badge, #drawer-config-btn-float, #drawer-reminders-btn-float),
-body.kira-settings-focus:has(#config-drawer.open) :is(#drawer-whatsapp-btn-float, #drawer-nav-btn-float, #drawer-music-btn-float) {
-  filter: blur(6px) brightness(0.35) saturate(0.7) !important; pointer-events: none !important; transition: filter 0.3s ease;
+/* 2026-11-15 (Alan + medição): aba aberta = fundo SÓLIDO na cor da Kira; nada atrás é pintado nem animado (orbe, céu,
+   transcrição, painéis, widgets). Menu e botões só escurecem (borrão ao vivo custava ~40 quadros/s sem placa de vídeo).
+   Medido com CPU 4x: WhatsApp 20 -> 57 qps, Configurações fechando 19 -> 60, tela parada 40 -> 54. */
+#drawer-backdrop.open.kira-behind-solid { background: #07040f !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.kira-behind-dim {
+  filter: none !important; opacity: .35; pointer-events: none !important; transition: opacity 0.2s ease;
 }
+.kira-behind-hide { visibility: hidden !important; }
+/* a marca vai direto em cada elemento (applySettingsFocus): marca no <body> fazia o navegador recalcular a página inteira
+   (~0,4 s com CPU 4x ao abrir as Configurações) */
+/* abas fechadas não são desenhadas (antes ficavam invisíveis fora da tela, mas ainda pesavam) */
+.side-drawer:not(.open) { visibility: hidden; transition: transform calc(0.28s * var(--kira-anim-speed, 1)) ease, opacity calc(0.24s * var(--kira-anim-speed, 1)) ease, visibility 0s linear .3s !important; }
+.side-drawer.open { visibility: visible; }
 
 /* Olho de Deus aberto: tudo atrás fica invisível (não é pintado nem animado); só o globo trabalha. */
 body.kira-godseye-open :is(.app-shell, .kui-sidebar, .kui-window-layer, .kui-status-bar, .kira-live-previews, .side-png-button) { visibility: hidden !important; }
@@ -313,6 +321,7 @@ html.kira-locked .app-shell { visibility: hidden; }
 .kui-rail-icon[data-icon="home"]  { color: #c084fc; }
 .kui-rail-icon[data-icon="chat"]  { color: #22d3ee; }
 .kui-rail-icon[data-icon="bell"]  { color: #fbbf24; }
+.kui-rail-icon[data-icon="instagram"] { color: #fb7185; }
 .kui-rail-icon[data-icon="house"] { color: #34d399; }
 .kui-rail-icon[data-icon="book"]  { color: #f472b6; }
 .kui-rail-icon[data-icon="plus"], .kui-rail-icon[data-icon="window"] { color: #60a5fa; }
@@ -322,4 +331,8 @@ html.kira-locked .app-shell { visibility: hidden; }
 
 /* Configurações abertas: o relógio do topo vazava atrás da borda do painel (revisão de design, 2026-11-07) */
 body:has(#config-drawer.open) #header-clock { opacity: 0; visibility: hidden; transition: opacity .15s ease; }
-#kira-activity-orb, #kira-activity-orb::before, #kira-activity-orb::after { display: none !important; animation: none !important; } /* 2026-11-07: Chefe achou feio e pesado; o orbe já mostra que ela está trabalhando */
+#kira-activity-orb, #kira-activity-orb::before, #kira-activity-orb::after { display: none !important; animation: none !important; } /* 2026-11-07: Alan achou feio e pesado; o orbe já mostra que ela está trabalhando */
+
+/* Configurações abertas (medido 2026-11-15, CPU 4x sem GPU): os borrões ao vivo (fundo, gaveta, menu e botões
+   flutuantes) derrubavam a tela para ~9 qps; escurecer em vez de borrar = 36-59 qps. */
+#config-drawer { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; filter: none !important; background-color: rgba(16, 10, 34, .97) !important; }

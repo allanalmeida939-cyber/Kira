@@ -399,7 +399,7 @@ def is_new_task_like_text(text: str) -> bool:
     n = _norm(text)
     if any(sig in n for sig in _NEW_TASK_SIGNALS):
         return True
-    # "... para <alguem>" junto de envio sugere nova tarefa (ex.: envia para Amye)
+    # "... para <alguem>" junto de envio sugere nova tarefa (ex.: envia para Maria)
     if re.search(r"\b(envia|enviar|manda|mandar)\b.*\bpar[ao]\s+\w+", n):
         return True
     return False

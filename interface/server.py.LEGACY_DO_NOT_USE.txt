@@ -1,0 +1,8 @@
+﻿ARQUIVO LEGADO MOVIDO
+Este arquivo foi movido para _legacy_disabled/ em 2026-05-17.
+Motivo: refatoracao Bloco 1 (problemas 2, 3, 21).
+Original: interface\server.py
+Novo local: _legacy_disabled\interface\server.py
+NAO recriar este arquivo neste local.
+NAO importar de _legacy_disabled/ em codigo oficial.
+Veja _legacy_disabled/README.md

@@ -1,10 +1,11 @@
 """Área de transferência e prints (2026-11-05): ler/copiar texto, print de uma janela (mesmo minimizada) ou da tela.
 
-O print sempre vai para o copiar/colar e é salvo: onde o Chefe disser, ou em Documentos\\Kira\\Imagens.
+O print sempre vai para o copiar/colar e é salvo: onde o usuário disser, ou em Documentos\\Kira\\Imagens.
 Roda no processo do agente (mesmo PC): win32 direto, sem passar pelo backend.
 """
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import asyncio
 import ctypes
@@ -126,7 +127,7 @@ class ClipboardToolsMixin:
     @function_tool(
         name="area_de_transferencia",
         description=(
-            "Copiar/colar do Chefe e prints. acao: ler (o que ele copiou) | copiar (texto vai para o copiar/colar; use quando "
+            f"Copiar/colar do {kira_user_name()} e prints. acao: ler (o que ele copiou) | copiar (texto vai para o copiar/colar; use quando "
             "ele pedir algo pronto para colar: diga 'já está no seu copiar, é só colar') | print (alvo = nome da janela/programa, "
             "ex. 'VS Code', 'Chrome', 'tela' (o PC) ou 'tv' (foto do que a TV LG mostra); funciona com a janela minimizada). O print sempre vai para o copiar/colar e é "
             "salvo: destino = onde ele pediu ('área de trabalho', 'downloads' ou caminho); sem destino, Documentos\\Kira\\Imagens."
@@ -140,7 +141,7 @@ class ClipboardToolsMixin:
             if acao == "copiar":
                 from services.clipboard_manager import copy_text
                 result = await asyncio.to_thread(copy_text, texto)
-                return "Copiado: já está no copiar/colar do Chefe." if result.ok else "Não consegui copiar."
+                return f"Copiado: já está no copiar/colar do {kira_user_name()}." if result.ok else "Não consegui copiar."
             if acao == "print":
                 if _fold(alvo) in TV_WORDS or _fold(alvo).startswith("tv"):
                     return await tv_print(destino)

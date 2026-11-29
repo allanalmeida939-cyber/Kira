@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -69,6 +70,11 @@ def create_remote_access_router(settings: RemoteSettings, gateway: RemoteGateway
         segno.make(str(link), error="m").save(buffer, kind="svg", scale=5, border=2, dark="#120a1f", light="#ffffff")
         return Response(buffer.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
 
+    PENDING_TTL_S = 120.0
+    _pending: list[tuple[str, str, float]] = []
+    _flusher: list[asyncio.Task] = []
+    _recent: dict[str, float] = {}
+
     @router.post("/api/chat/relay")
     async def chat_relay(request: Request, payload: Any = Body(default=None)) -> dict[str, Any]:
         """Texto escrito no celular: a tela do PC manda para a Kira pela sala de voz (todas as ferramentas). ok=False
@@ -80,6 +86,13 @@ def create_remote_access_router(settings: RemoteSettings, gateway: RemoteGateway
         turn = str(body.get("client_turn_id") or "")[:80]
         if not text or relay is None:
             return {"ok": False}
+        now = time.monotonic()
+        for key, at in list(_recent.items()):
+            if now - at > 8.0:
+                _recent.pop(key, None)
+        if text.casefold() in _recent or any(p[0].casefold() == text.casefold() for p in _pending):
+            return {"ok": True, "duplicate": True}  # toque duplo no enviar: a Kira recebe uma vez só
+        _recent[text.casefold()] = now
         try:
             result = await asyncio.to_thread(relay, text, turn)
         except Exception as exc:
@@ -90,10 +103,46 @@ def create_remote_access_router(settings: RemoteSettings, gateway: RemoteGateway
         ok = bool((result or {}).get("ok"))
         logger.info("REMOTE_RELAY_SENT ok=%s chars=%d", str(ok).lower(), len(text))
         from services.channel_logs import phone_log, preview
-        phone_log("CEL_TEXTO_ENVIADO_A_KIRA", ok=ok, chars=len(text), turno=turn, rota="voz_do_pc" if ok else "modo_texto", texto=preview(text))
-        return {"ok": ok}
+        phone_log("CEL_TEXTO_ENVIADO_A_KIRA", ok=ok, chars=len(text), turno=turn, rota="voz_do_pc" if ok else "fila", texto=preview(text))
+        if ok:
+            return {"ok": True}
+        # 2026-11-10: Kira reconectando. Antes o celular reenviava ~70 vezes e, quando ela voltava, várias cópias
+        # passavam (PC bloqueado 2x, 3 respostas). Agora o PC guarda UMA cópia e entrega quando ela estiver pronta.
+        _queue_pending(text, turn)
+        return {"ok": True, "queued": True}
 
-    # ---------- perfis (até 3; o dono é o Chefe) ----------
+    def _queue_pending(text: str, turn: str) -> None:
+        now = time.monotonic()
+        key = text.casefold()
+        _pending[:] = [p for p in _pending if now - p[2] < PENDING_TTL_S]
+        if any(p[0].casefold() == key for p in _pending):
+            return  # mesma mensagem já está esperando
+        _pending.append((text, turn, now))
+        del _pending[:-5]
+        if not _flusher or _flusher[0].done():
+            _flusher[:] = [asyncio.create_task(_flush_pending())]
+
+    async def _flush_pending() -> None:
+        from services.channel_logs import phone_log, preview
+        while _pending:
+            await asyncio.sleep(1.0)
+            now = time.monotonic()
+            for item in list(_pending):
+                text, turn, at = item
+                if now - at >= PENDING_TTL_S:
+                    _pending.remove(item)
+                    phone_log("CEL_TEXTO_FILA_EXPIROU", level=30, chars=len(text), texto=preview(text))
+                    continue
+                try:
+                    ok = bool((await asyncio.to_thread(relay, text, turn) or {}).get("ok"))
+                except Exception:  # noqa: BLE001 - tela do PC ocupada: tenta no próximo segundo
+                    ok = False
+                if not ok:
+                    break  # Kira ainda voltando: a ordem das mensagens é mantida
+                _pending.remove(item)
+                phone_log("CEL_TEXTO_ENTREGUE_DA_FILA", espera_s=round(now - at, 1), texto=preview(text))
+
+    # ---------- perfis (até 3; o dono é o usuário) ----------
     def profiles_view() -> list[dict[str, Any]]:
         return [{"id": item["id"], "name": item["name"], "role": item["role"], "has_password": bool(item.get("password_hash")),
                  "features": profile_features(item)} for item in settings.profiles()]

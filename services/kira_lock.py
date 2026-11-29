@@ -81,10 +81,14 @@ class KiraLock:
 
 
 def create_lock_router(lock: KiraLock, *, token_provider: Callable[[], str], run_js: Callable[[str], Any],
-                       on_change: Callable[[bool], Any] | None = None) -> APIRouter:
+                       on_change: Callable[[bool], Any] | None = None, face: Any = None,
+                       snapshot: Callable[[], Any] | None = None) -> APIRouter:
+    """face/snapshot (2026-11-24): FaceUnlock e uma função async que devolve um quadro da webcam (BGR) ou None."""
     """on_change(True/False): tela cheia, telas dos outros monitores, teclado/mouse presos e TV (kira_app).
     A tela trancada consulta /api/lock/state a cada poucos segundos: isso é o sinal de vida do bloqueio forte."""
     router = APIRouter()
+    enroll_state: dict[str, Any] = {}
+    ENROLL_NEED = 8
 
     def changed(on: bool) -> None:
         if on_change is not None:
@@ -102,7 +106,8 @@ def create_lock_router(lock: KiraLock, *, token_provider: Callable[[], str], run
         allow(request, None)
         if lock.locked:
             changed(True)  # sinal de vida (e religa tudo se a Kira reiniciou trancada)
-        return {"ok": True, "locked": lock.locked, "has_password": lock.has_password}
+        return {"ok": True, "locked": lock.locked, "has_password": lock.has_password,
+                "has_face": bool(face is not None and face.has_face)}
 
     @router.post("/api/lock/{action}")
     async def act(action: str, request: Request, body: dict = Body(default={}), x_kira_internal: str | None = Header(default=None)) -> dict[str, Any]:
@@ -129,6 +134,80 @@ def create_lock_router(lock: KiraLock, *, token_provider: Callable[[], str], run
         if action == "password":
             error = lock.set_password(str(body.get("new") or ""), str(body.get("old") or ""))
             return {"ok": not error, "error": error}
+        if action == "password_reset":  # 2026-11-24: esqueceu a senha; só com a Kira destravada (Configurações abertas)
+            if lock.locked:
+                return {"ok": False, "error": "Com a Kira trancada não dá para redefinir."}
+            new = str(body.get("new") or "")
+            if not re.fullmatch(r"[A-Za-z]{4,}", new):
+                return {"ok": False, "error": "Use só letras, sem acento (mínimo 4)."}
+            lock.secret.unlink(missing_ok=True)
+            return {"ok": not lock.set_password(new), "error": None}
+        if action in ("face_begin", "face_sample", "face_finish"):  # cadastro com câmera ao vivo, em passos curtos
+            import asyncio
+
+            if face is None or snapshot is None:
+                return {"ok": False, "error": "Rosto indisponível."}
+            if action == "face_begin":
+                if not lock.has_password or not lock._check(str(body.get("password") or "")):
+                    return {"ok": False, "error": "Senha atual errada."}
+                enroll_state.clear()
+                enroll_state.update(token=secrets.token_hex(8), vecs=[])
+                asyncio.get_running_loop().run_in_executor(None, face.warm)  # carrega por trás (a WPF desiste em 10 s)
+                return {"ok": True, "token": enroll_state["token"], "need": ENROLL_NEED}
+            if not enroll_state.get("token") or not hmac.compare_digest(str(body.get("token") or ""), enroll_state["token"]):
+                return {"ok": False, "error": "Cadastro expirou. Comece de novo."}
+            if action == "face_finish":
+                vecs = enroll_state.get("vecs") or []
+                enroll_state.clear()
+                if len(vecs) < ENROLL_NEED:
+                    return {"ok": False, "error": "Faltaram amostras do rosto."}
+                face.save(vecs)
+                return {"ok": True}
+            if face._det is None:
+                return {"ok": True, "n": 0, "need": ENROLL_NEED, "msg": "Preparando o reconhecimento…", "jpg": ""}
+            frame = await snapshot()
+            if frame is None:
+                return {"ok": False, "error": "A câmera não mandou imagem."}
+            res = await asyncio.to_thread(face.sample, frame)
+            vecs = enroll_state["vecs"]
+            if res["vec"] is not None:
+                if not vecs or min(float(res["vec"] @ v) for v in vecs) < 0.97:  # quadro novo, não o mesmo repetido
+                    vecs.append(res["vec"])
+                res["msg"] = "Ótimo, mexa a cabeça devagar…" if len(vecs) < ENROLL_NEED else "Pronto!"
+            return {"ok": True, "n": min(len(vecs), ENROLL_NEED), "need": ENROLL_NEED, "msg": res["msg"], "jpg": res["jpg"]}
+        if action in ("face_enroll", "face_unlock", "face_forget"):
+            import asyncio
+
+            if face is None or snapshot is None:
+                return {"ok": False, "error": "Rosto indisponível."}
+            if action == "face_forget":
+                if not lock._check(str(body.get("password") or "")):
+                    return {"ok": False, "error": "Senha atual errada."}
+                face.forget()
+                return {"ok": True}
+            if action == "face_enroll":
+                if not lock.has_password or not lock._check(str(body.get("password") or "")):
+                    return {"ok": False, "error": "Para cadastrar o rosto, digite a senha atual."}
+                frames = []
+                for _ in range(6):  # 6 quadros em ~2 s: mexa um pouco a cabeça
+                    frame = await snapshot()
+                    if frame is not None:
+                        frames.append(frame)
+                    await asyncio.sleep(0.3)
+                return await asyncio.to_thread(face.enroll, frames)
+            if not lock.locked:
+                return {"ok": True}
+            if lock.wait_until > lock.clock():
+                return {"ok": False, "error": "Muitas tentativas. Use a senha."}
+            frame = await snapshot()
+            if frame is None:
+                return {"ok": False, "error": "A câmera não mandou imagem. Use a senha."}
+            result = await asyncio.to_thread(face.verify, frame)
+            if result.get("ok"):
+                lock.fails, lock.wait_until = 0, 0.0
+                lock.flag.unlink(missing_ok=True)
+                changed(False)
+            return result
         raise HTTPException(status_code=404, detail="acao desconhecida")
 
     return router

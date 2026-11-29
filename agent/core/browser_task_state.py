@@ -1,7 +1,7 @@
-"""Tarefa no navegador da Kira esperando resposta do Chefe: enquanto isso, a próxima fala dele vai para o navegador
+"""Tarefa no navegador da Kira esperando resposta do usuário: enquanto isso, a próxima fala dele vai para o navegador
 (atalho de voz em try_handle_browser_task_command; "cancela" para a tarefa). Quem liga e desliga: runtime/browser_tools.py.
 
-Pergunta de senha: a fala seguinte do Chefe é a senha. O guarda da transcrição (runtime/secret_transcript_guard.py) a
+Pergunta de senha: a fala seguinte do usuário é a senha. O guarda da transcrição (runtime/secret_transcript_guard.py) a
 guarda aqui, só na memória, e o resto do agente (logs, transcrição, roteador, memórias) recebe SECRET_PLACEHOLDER.
 
 Um estado só no processo: importado como "core.browser_task_state" e como "agent.core.browser_task_state", o Python

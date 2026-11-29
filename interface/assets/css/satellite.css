@@ -305,3 +305,44 @@ html, body { height: 100%; margin: 0; }
 /* Flutuante: só o painel, sem fundo nem botões da janela (satellite.js, ?float=1) */
 html.sat-float, html.sat-float .sat-body { background: transparent !important; }
 html.sat-float :is(.sat-icon-button, .sat-fullscreen, .sat-puzzle) { display: none !important; }
+
+/* Orbe de Plasma na segunda janela (2026-11-15): mesmo céu e mesmas cores da principal */
+html[data-kira-ui="plasma"] .sat-body { background: transparent; --sat-line: rgba(114, 221, 247, .28); }
+html[data-kira-ui="plasma"] .sat-body *::-webkit-scrollbar-thumb { background: linear-gradient(180deg, rgba(168, 85, 247, .7), rgba(114, 221, 247, .55)); }
+html[data-kira-ui="plasma"] .sat-icon-button { background: rgba(14, 10, 34, .85); border-color: rgba(114, 221, 247, .28); color: #bae6fd; }
+html.sat-float[data-kira-ui="plasma"] { background: transparent; }
+
+/* 2026-11-22: seletor de estilos em páginas e widgets mais coloridos (cara da Kira) */
+.sat-pager { display: flex; align-items: center; gap: 6px; }
+.sat-pg-arrow { width: 24px; height: 24px; border-radius: 50%; border: 1px solid rgba(240,171,252,.5); background: linear-gradient(135deg, rgba(236,72,153,.35), rgba(34,211,238,.25)); color: #fff; cursor: pointer; font: 700 14px/1 Inter, sans-serif; }
+.sat-pg-arrow:hover { filter: brightness(1.35); box-shadow: 0 0 10px rgba(236,72,153,.6); }
+.sat-pg-mid { flex: 1; display: grid; justify-items: center; gap: 3px; min-width: 0; }
+.sat-pg-name { font-size: 11px; font-weight: 600; color: #f0abfc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.sat-pg-dots { display: flex; gap: 4px; }
+.sat-pg-dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.22); }
+.sat-pg-dots i.on { background: linear-gradient(135deg, #ec4899, #22d3ee); box-shadow: 0 0 6px #ec4899; }
+.sat-card-button { background: linear-gradient(160deg, rgba(139,92,246,.16), rgba(34,211,238,.07) 55%, rgba(236,72,153,.10)); border-color: rgba(240,171,252,.18); }
+.sat-card-button:hover { border-color: rgba(34,211,238,.55); box-shadow: 0 0 18px rgba(139,92,246,.35); }
+.sat-widget, .w-box { background: linear-gradient(150deg, rgba(76,29,149,.55), rgba(15,8,38,.75) 45%, rgba(8,47,73,.55)); border: 1px solid rgba(240,171,252,.28); border-radius: 18px; box-shadow: 0 10px 30px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.08); }
+.w-num.is-up { color: #4ade80; } .w-num.is-down { color: #fb7185; }
+.w-news-title { background: linear-gradient(90deg, #fff, #f0abfc 70%, #67e8f9); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* ===== 2026-11-22: 8 aparências por widget (data-skin), todas com várias cores ===== */
+.sat-widget[data-skin], .sat-skin-host[data-skin] { transition: box-shadow .3s, border-color .3s; }
+.sat-widget[data-skin="kira"], .sat-skin-host[data-skin="kira"] { background: linear-gradient(150deg, rgba(124,58,237,.55), rgba(15,8,38,.8) 45%, rgba(8,47,73,.6)); border: 1px solid rgba(240,171,252,.3); border-radius: 18px; }
+.sat-widget[data-skin="neon"], .sat-skin-host[data-skin="neon"] { background: rgba(5,3,12,.92); border: 2px solid transparent; border-radius: 16px; background-clip: padding-box; box-shadow: 0 0 0 2px #ec4899, 0 0 18px rgba(236,72,153,.7), 0 0 36px rgba(34,211,238,.35), inset 0 0 22px rgba(34,211,238,.18); }
+.sat-widget[data-skin="neon"] .sat-widget-title { color: #67e8f9; text-shadow: 0 0 8px #22d3ee; }
+.sat-widget[data-skin="cartao"], .sat-skin-host[data-skin="cartao"] { background: linear-gradient(135deg, #f43f5e, #f59e0b 55%, #facc15); border: 0; border-radius: 22px; box-shadow: 0 14px 30px rgba(0,0,0,.45); color: #1a0b05; }
+.sat-widget[data-skin="cartao"] * { color: #1a0b05 !important; }
+.sat-widget[data-skin="tech"], .sat-skin-host[data-skin="tech"] { background: linear-gradient(rgba(34,211,238,.07) 1px, transparent 1px) 0 0/100% 14px, rgba(2,14,20,.92); border: 1px solid rgba(34,211,238,.55); border-radius: 4px; font-family: "Cascadia Mono", Consolas, monospace; clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); }
+.sat-widget[data-skin="tech"] * { color: #a5f3fc; }
+.sat-widget[data-skin="tech"] .sat-widget-title { color: #a3e635; letter-spacing: .2em; }
+.sat-widget[data-skin="solto"], .sat-skin-host[data-skin="solto"] { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+.sat-widget[data-skin="solto"] * { text-shadow: 0 2px 6px #000, 0 0 14px rgba(236,72,153,.55); }
+.sat-widget[data-skin="minimal"], .sat-skin-host[data-skin="minimal"] { background: #0c0a14; border: 1px solid rgba(255,255,255,.08); border-left: 3px solid #a78bfa; border-radius: 10px; box-shadow: none; }
+.sat-widget[data-skin="foto"], .sat-skin-host[data-skin="foto"] { background: linear-gradient(180deg, rgba(5,3,10,.25), rgba(5,3,10,.85)), url("/assets/ui/Fundo.png") center/cover; border: 1px solid rgba(255,255,255,.18); border-radius: 20px; }
+.sat-widget[data-skin="aurora"], .sat-skin-host[data-skin="aurora"] { background: linear-gradient(120deg, #7c3aed, #ec4899, #f59e0b, #22d3ee, #7c3aed); background-size: 300% 300%; animation: sat-aurora 12s ease infinite; border: 0; border-radius: 20px; }
+.sat-widget[data-skin="aurora"] .sat-body-content { background: rgba(8,5,18,.55); border-radius: 14px; }
+@keyframes sat-aurora { 0% { background-position: 0 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+@media (prefers-reduced-motion: reduce) { .sat-widget[data-skin="aurora"] { animation: none; } }
+.sat-skin-pager { margin-top: 2px; }

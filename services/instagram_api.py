@@ -2,6 +2,8 @@
 de celular (perfil no meio, balões ligados por linhas: +3 seguidores, -1, mensagem de fulano, curtidas, reels)."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import hmac
 import logging
@@ -19,7 +21,7 @@ logger = logging.getLogger("kira.app.instagram")
 PRESENTATION_ID = "instagram-kira"
 LOGIN_URL = "https://www.instagram.com/accounts/login/"
 ACTIONS = ("novidades", "mensagens", "seguidores_novos", "nao_seguem", "verificados", "buscar", "perfil", "login")
-NOT_LOGGED = ("O Instagram não está logado no navegador da Kira. Abri a página de login na aba Internet: o Chefe entra "
+NOT_LOGGED = (f"O Instagram não está logado no navegador da Kira. Abri a página de login na aba Internet: o {kira_user_name()} entra "
               "com a conta dele uma vez (o Instagram não deixa a Kira digitar a senha) e depois é só pedir de novo.")
 
 
@@ -71,7 +73,7 @@ def create_instagram_router(instagram: Instagram, research: ResearchController, 
         if action == "login":
             if open_login is not None:
                 await open_login()
-            return {"ok": True, "message": "Abri o login do Instagram na aba Internet. O Chefe entra com a conta dele lá, uma vez só."}
+            return {"ok": True, "message": f"Abri o login do Instagram na aba Internet. O {kira_user_name()} entra com a conta dele lá, uma vez só."}
         me = await instagram.me()
         if action in ("novidades", "seguidores_novos", "mensagens"):
             news = await instagram.novidades()

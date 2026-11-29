@@ -12,7 +12,7 @@ from livekit.agents import ChatContext
 logger = logging.getLogger(__name__)
 
 BACKGROUND_CONTEXT_PREFIX = "[BG_CONTEXT]"
-SESSION_CONTEXT_PATH = Path(__file__).resolve().parents[1] / "agent_session_context.json"
+SESSION_CONTEXT_PATH = Path(__file__).resolve().parents[1] / "data" / "agent_session_context.json"
 SESSION_CONTEXT_EXCLUDED_PREFIXES = (
     "Aqui estao informacoes importantes sobre o usuario que voce deve lembrar e usar nas conversas:",
     "Resumo local de ontem para contexto adicional:",

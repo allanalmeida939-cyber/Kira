@@ -1,0 +1,44 @@
+{
+  "d:\\projetos\\kira\\agent\\tests_tmp\\_dbg\\w\\a.txt": {
+    "path": "D:\\PROJETOS\\Kira\\agent\\tests_tmp\\_dbg\\w\\a.txt",
+    "name": "a.txt",
+    "extension": ".txt",
+    "type": "file",
+    "last_action": "created",
+    "created_at": 1776272008.198966,
+    "updated_at": 1776272008.198966,
+    "last_seen_at": 1776272008.198966,
+    "exists": true,
+    "origin": "x",
+    "parent_folder": "D:\\PROJETOS\\Kira\\agent\\tests_tmp\\_dbg\\w",
+    "relation": ""
+  },
+  "d:\\projetos\\kira\\agent\\tests_tmp\\_dbg\\w\\b.txt": {
+    "path": "D:\\PROJETOS\\Kira\\agent\\tests_tmp\\_dbg\\w\\b.txt",
+    "name": "b.txt",
+    "extension": ".txt",
+    "type": "file",
+    "last_action": "created",
+    "created_at": 1776272008.4957774,
+    "updated_at": 1776272008.4957774,
+    "last_seen_at": 1776272008.4957774,
+    "exists": true,
+    "origin": "x",
+    "parent_folder": "D:\\PROJETOS\\Kira\\agent\\tests_tmp\\_dbg\\w",
+    "relation": ""
+  },
+  "d:\\projetos\\kira\\agent\\tests_tmp\\_dbg\\w\\x.html": {
+    "path": "D:\\PROJETOS\\Kira\\agent\\tests_tmp\\_dbg\\w\\x.html",
+    "name": "x.html",
+    "extension": ".html",
+    "type": "file",
+    "last_action": "created",
+    "created_at": 1776272008.774243,
+    "updated_at": 1776272008.774243,
+    "last_seen_at": 1776272008.774243,
+    "exists": true,
+    "origin": "x",
+    "parent_folder": "D:\\PROJETOS\\Kira\\agent\\tests_tmp\\_dbg\\w",
+    "relation": ""
+  }
+}

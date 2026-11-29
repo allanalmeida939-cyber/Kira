@@ -1,3 +1,5 @@
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 import asyncio
 import builtins
 from collections import deque
@@ -177,7 +179,7 @@ def _detect_explicit_command_intent(text: str) -> str:
             from core.browser_agent_commands import is_navigation_command, is_control_command
             from core.browser_task_state import is_browser_task_waiting
             from core.browser_turn_context import is_browser_tab_open
-        # navegador esperando resposta: a fala do Chefe vai para ele (o atalho trata, inclusive "cancela")
+        # navegador esperando resposta: a fala do usuário vai para ele (o atalho trata, inclusive "cancela")
         if is_browser_task_waiting() or is_navigation_command(text) or (is_browser_tab_open() and is_control_command(text)):
             return "browser"
     except Exception:
@@ -764,6 +766,13 @@ def _install_livekit_worker_abort_patch() -> None:
     logger.info("LIVEKIT_WORKER_ABORT_PATCH_INSTALLED")
 
 
+# Instalador (passo 3): chaves do usuário vêm do cofre criptografado (configs/secure/chaves)
+try:
+    from services.kira_keys import load_into_env as _kira_keys_into_env
+
+    _kira_keys_into_env()
+except Exception:  # noqa: BLE001 - sem cofre: segue com o .env
+    pass
 load_dotenv()
 _BOOT_LOG_HANDLER = setup_terminal_logger(
     clean_logs=_env_flag("KIRA_CONSOLE_CLEAN_LOGS", default=True)
@@ -1622,20 +1631,25 @@ def _build_startup_greeting_jarvis_instructions(memory_block: str) -> str:
     memory_text = str(memory_block or "").strip()
     base = (
         f"{build_greeting_context(last_contact=load_last_contact())} "
-        "Cumprimente Chefe de forma natural, confiante e curta. "
+        f"Cumprimente {kira_user_name()} de forma natural, confiante e curta. "
         "FUNCTIONAL_READY ja aconteceu; nao diga que esta inicializando ou aguardando ficar pronta. "
         "Use memorias reais se forem relevantes, sem inventar e sem dizer 'sistema de memoria'. "
         "Nao faca discurso longo. "
-        "Se houver memoria util sobre o projeto Kira, pode citar em uma frase curta. "
-        "Se houver ULTIMA CONVERSA no contexto e algo ficou pendente ou foi marcante, puxe esse gancho numa frase "
-        "(ex.: perguntar se deu certo); nao resuma a conversa inteira. "
+        # 2026-11-17 (o usuário): perguntava toda vez "deu certo aquele teste/refatorar mais cedo?" — coisa velha e técnica
+        "Saudacao padrao: so cumprimente e diga que esta online. NAO cite a ULTIMA CONVERSA, NAO pergunte se algo deu "
+        f"certo e NAO fale de testes, consertos, codigo, reinicios ou tarefas de antes (o {kira_user_name()} pediu, 2026-11-17). "
         "Se nao houver memoria util, apenas cumprimente e diga que esta online. "
         "Nunca inclua STARTUP_GREETING, SYSTEM_NOTE_FOR_REASONING_ONLY, SYSTEM_NOTE ou metadados tecnicos. "
-        "Nao chame Manus, navegador, PC Operator, arquivos locais ou qualquer ferramenta."
+        "Nao chame Manus, navegador, PC Operator, arquivos locais ou qualquer ferramenta. "
+        # 2026-11-11: ao reiniciar ela consultou lembretes/agenda, inventou "evento às 14h", se corrigiu e cumprimentou
+        # de novo (3 falas), e chamou de "ontem" o que foi horas antes.
+        f"AGORA sao {__import__('datetime').datetime.now().strftime('%H:%M de %d/%m/%Y')}. Use o 'terminou ha X' da ULTIMA CONVERSA para falar "
+        "do tempo: se foi hoje diga 'mais cedo'/'agora ha pouco'/'ha X horas', NUNCA 'ontem'. "
+        "UMA unica fala curta. Nao fale de lembretes nem agenda (voce nao consultou)."
     )
     save_last_contact()
-    if memory_text:
-        return f"{memory_text}\n\n{base}"
+    # 2026-11-17 (o usuário): saudação padrão, sem memórias (era delas que vinha "deu certo aquele teste mais cedo?")
+    del memory_text
     return base
 
 
@@ -1647,7 +1661,7 @@ def _load_startup_greeting_jarvis_memory() -> tuple[str, int]:
         return "", 0
     try:
         payload = build_memory_context_for_reply(
-            "Chefe projeto Kira preferencias resposta",
+            f"{kira_user_name()} projeto Kira preferencias resposta",
             source="startup_greeting",
             max_items=3,
         )
@@ -2051,6 +2065,12 @@ async def _post_agent_heartbeat(
         for key, value in dict(extra).items():
             if value is not None and value != "":
                 payload[key] = value
+    try:
+        from core.realtime import active_tool_call_count
+
+        payload["tools_running"] = active_tool_call_count()
+    except Exception:
+        pass
     return await _post_ui_agent_event("/api/agent/heartbeat", payload)
 
 
@@ -2236,6 +2256,18 @@ async def _publish_ui_transcription(
     }
     if replaces_previous:
         payload["replace_message_id"] = message_id
+    # Conversa separada por aparelho: a fala de VOZ fica no aparelho que a Kira estava ouvindo (celular ou PC), e a
+    # resposta dela vai para o mesmo aparelho da pergunta. O backend chutava pelo "aparelho ativo", que volta para o PC
+    # com qualquer clique ou após 90 s, e as falas do celular apareciam no PC (2026-11-09).
+    if not (extra or {}).get("device"):
+        voice_like = bool(re.search(r"voice|voz|mic|speech|audio|realtime|livekit|transcript", f"{normalized_source} {message_type}", re.I))
+        typed_like = bool(re.search(r"text|texto|typed|chat|data_channel", str(normalized_source), re.I))
+        if speaker == "USER" and voice_like and not typed_like:
+            _LAST_VOICE_TURN_DEVICE[0] = _HEARD_DEVICE[0]
+            _LAST_VOICE_TURN_DEVICE[1] = time.monotonic()
+            payload["device"] = _HEARD_DEVICE[0]
+        elif speaker == "KIRA" and not typed_like and time.monotonic() - _LAST_VOICE_TURN_DEVICE[1] < 180.0:
+            payload["device"] = _LAST_VOICE_TURN_DEVICE[0]
     if extra:
         payload.update(extra)
         payload["sequence_id"] = sequence_id
@@ -2254,6 +2286,12 @@ async def _publish_ui_transcription(
         logger.info('TRANSCRIPTION_INPUT_RECEIVED speaker=VOCE text="%s"', cleaned_text[:120])
     elif speaker == "KIRA":
         logger.info('TRANSCRIPTION_OUTPUT_RECEIVED speaker=KIRA text="%s"', cleaned_text[:120])
+        if final and normalized_source == "gemini":
+            try:  # trava anti-fingimento: disse que fez sem ferramenta confirmar -> se corrige
+                from core.realtime import check_kira_claim
+                check_kira_claim(cleaned_text)
+            except Exception as exc:  # noqa: BLE001
+                logger.info("KIRA_CLAIM_CHECK_SKIPPED reason=%s", type(exc).__name__)
     # BLOCO 4 — fila persistente garantida (sobrevive a queda do backend)
     try:
         if _TRANSCRIPTION_QUEUE is not None:
@@ -2427,7 +2465,7 @@ def _cloud_noise_filter():
         return None
     try:
         from livekit.plugins import noise_cancellation as nc
-        # KIRA_NOISE_FILTER=nc: só ruído (mantém vozes). O BVC apaga voz "de fundo": o Chefe falando longe do microfone
+        # KIRA_NOISE_FILTER=nc: só ruído (mantém vozes). O BVC apaga voz "de fundo": o usuário falando longe do microfone
         # vira silêncio digital (2026-11-07: 559 de 642 janelas de 10 s com -120 dBFS e pedidos que nunca chegaram)
         if os.getenv("KIRA_NOISE_FILTER", "").strip().lower() == "nc":
             logger.info("LIVEKIT_NOISE_FILTER_ON filter=NC")
@@ -2874,9 +2912,45 @@ async def _subscribe_participant_audio(
 
 
 # Celular na mesma sala (kira_app.py: PHONE_PARTICIPANT_IDENTITY). Ele marca o atributo "kira.talk" = "1" quando o
-# Chefe abre o microfone lá e "0" quando fecha ou volta para o PC.
+# o usuário abre o microfone lá e "0" quando fecha ou volta para o PC.
 PHONE_PARTICIPANT_IDENTITY = "kira-celular"
-PHONE_RELEASE_TAIL_SECONDS = 0.8  # ao soltar o microfone do celular, espera o fim da frase chegar antes de voltar pro PC
+PHONE_RELEASE_TAIL_SECONDS = 8.0  # ao soltar o microfone do celular, espera a frase INTEIRA chegar e o Gemini fechar o turno
+# antes de voltar pro PC (0,8 s cortava a fala: o briefing chegava como "<noise>", 2026-11-08)
+_PHONE_RELEASED_AT = [0.0]
+def _install_wake_attribute_hook(room) -> None:
+    """Cérebro reconectando/acordando vira o atributo "kira.waking" da Kira na sala; a tela (PC e celular) mostra a
+    animação de "acordando" (index.html, kira-waking) só se durar mais que ~1,2 s."""
+    try:
+        from core.realtime import WAKE_STATE_HOOK
+    except ImportError:  # pragma: no cover
+        from agent.core.realtime import WAKE_STATE_HOOK
+    last = {"value": None}
+
+    def hook(waking: bool) -> None:
+        value = "1" if waking else "0"
+        if last["value"] == value:
+            return
+        last["value"] = value
+        participant = getattr(room, "local_participant", None)
+        if participant is None:
+            return
+
+        async def publish() -> None:
+            try:
+                await participant.set_attributes({"kira.waking": value})
+            except Exception as exc:  # noqa: BLE001 - sala fechando
+                logger.debug("WAKE_ATTRIBUTE_FAILED reason=%s", exc)
+
+        try:
+            asyncio.get_running_loop().create_task(publish())
+        except RuntimeError:
+            pass
+
+    WAKE_STATE_HOOK[0] = hook
+
+
+_HEARD_DEVICE = ["pc"]  # aparelho cujo microfone a Kira está ouvindo agora: "pc" ou "celular"
+_LAST_VOICE_TURN_DEVICE: list = ["pc", 0.0]  # aparelho da última pergunta por voz e quando foi
 
 
 async def _link_phone_or_pc(room: rtc.Room, session, *, phone: bool) -> bool:
@@ -2931,8 +3005,17 @@ async def _bind_participant_to_room_io(
             participant.identity,
             reason,
         )
+        try:  # 2026-11-14: de onde a voz vem DE VERDADE (o "aparelho ativo" ficava velho e ela dizia "te ouço pelo celular")
+            from pathlib import Path as _VP
+            _vf = _VP(__file__).resolve().parents[1] / "runtime" / "kira_voice_source"
+            _vf.parent.mkdir(parents=True, exist_ok=True)
+            _vf.write_text("celular" if str(participant.identity) == "kira-celular" else "pc", encoding="utf-8")
+        except OSError:
+            pass
 
     await _subscribe_participant_audio(participant, reason=reason)
+    if _room_io_linked_identity(session) == participant.identity:
+        _HEARD_DEVICE[0] = "celular" if str(participant.identity) == PHONE_PARTICIPANT_IDENTITY else "pc"
     logger.info(
         "[PARTICIPANT_LINK] Status final: linked=%s ready=%s participant=%s",
         _room_io_linked_identity(session) == participant.identity,
@@ -2946,7 +3029,7 @@ async def _participant_health_monitor(
     *,
     ctx: agents.JobContext,
     session,
-    poll_seconds: float = 5.0,
+    poll_seconds: float = 2.0,
 ) -> None:
     logger.info("[PARTICIPANT_MONITOR] Iniciado")
     try:
@@ -2955,6 +3038,26 @@ async def _participant_health_monitor(
             try:
                 linked_identity = _room_io_linked_identity(session)
                 subscribed_ready = _room_io_subscribed_ready(session)
+                # Segue o microfone ABERTO (2026-11-08): o aparelho ouvido está mudo e outro (celular/PC) abriu o
+                # microfone sem avisar -> troca. Antes ela ficava ouvindo o PC mudo e ignorava o celular.
+                if linked_identity:
+                    def _mic_open(part) -> bool:
+                        for pub in getattr(part, "track_publications", {}).values():
+                            if (getattr(pub, "kind", None) == rtc.TrackKind.KIND_AUDIO
+                                    and getattr(pub, "source", None) == rtc.TrackSource.SOURCE_MICROPHONE
+                                    and not getattr(pub, "muted", True)):
+                                return True
+                        return False
+                    people = [p for p in ctx.room.remote_participants.values()
+                              if not str(p.identity).startswith(("agent", "tv-")) and p.kind != rtc.ParticipantKind.PARTICIPANT_KIND_AGENT]
+                    current = next((p for p in people if p.identity == linked_identity), None)
+                    phone_tail = (linked_identity == PHONE_PARTICIPANT_IDENTITY
+                                  and time.monotonic() - _PHONE_RELEASED_AT[0] < PHONE_RELEASE_TAIL_SECONDS + 2)
+                    if current is not None and not phone_tail and not _mic_open(current):
+                        talker = next((p for p in people if p.identity != linked_identity and _mic_open(p)), None)
+                        if talker is not None:
+                            await _bind_participant_to_room_io(session=session, participant=talker, reason="mic_follow", allow_relink=True)
+                            continue
                 if linked_identity and subscribed_ready:
                     continue
 
@@ -3056,6 +3159,13 @@ async def _ensure_room_participant_linked(
             else:
                 if linked:
                     logger.info("[PARTICIPANT_LINK] Participante vinculado com sucesso!")
+                    try:  # primeira ligação do microfone: de onde a voz vem (ver o relink, 2026-11-14)
+                        from pathlib import Path as _VP
+                        _vf = _VP(__file__).resolve().parents[1] / "runtime" / "kira_voice_source"
+                        _vf.parent.mkdir(parents=True, exist_ok=True)
+                        _vf.write_text("celular" if str(participant_identity or "") == "kira-celular" else "pc", encoding="utf-8")
+                    except OSError:
+                        pass
                     return True
         await asyncio.sleep(poll_seconds)
 
@@ -3732,6 +3842,20 @@ async def entrypoint(ctx: agents.JobContext):
     except Exception as exc:
         logger.warning("MEMORY_PROVIDER_LOCAL_FAILED_CONTINUING reason=%s", exc)
         local_memory = None
+    try:  # 2026-11-21: diário de liga/desliga (quando ligou, quanto ficou ligada/desligada, quantas vezes)
+        from runtime import kira_presence as _kp
+        _kp.JOURNAL.boot()
+        memory_str = (f"{memory_str}\n[DIARIO DE LIGA/DESLIGA] {_kp.JOURNAL.summary()} {_kp.MOOD.describe()} Você sabe disso e pode comentar quando "
+                      "fizer sentido; se perguntarem quando/quanto tempo/quantas vezes, responda com estes números.").strip()
+    except Exception as exc:  # noqa: BLE001
+        logger.info("LIFECYCLE_JOURNAL_FAILED reason=%s", exc)
+    try:  # 2026-11-29: o que ela aprendeu sozinha nas conversas (fatos, pessoas, preferências, passo a passo)
+        from services.daily_learning import learned_context as _learned_context
+        _learned = _learned_context()
+        if _learned:
+            memory_str = f"{memory_str}\n{_learned}".strip()
+    except Exception as exc:  # noqa: BLE001
+        logger.info("DAILY_LEARNING_CONTEXT_FAILED reason=%s", exc)
     _notify_ui_agent_ready_background(
         "memory_loaded",
         room_name=entry_room_name,
@@ -4197,6 +4321,8 @@ async def entrypoint(ctx: agents.JobContext):
                 return
             phone = str(changed_attributes.get("kira.talk")) == "1"
             logger.info("[PARTICIPANT_LINK] celular %s", "abriu o microfone" if phone else "fechou o microfone")
+            if not phone:
+                _PHONE_RELEASED_AT[0] = time.monotonic()
             pending = getattr(_on_participant_attributes_changed, "release_task", None)
             if pending is not None and not pending.done():
                 pending.cancel()  # abriu de novo antes de voltar pro PC: continua no celular
@@ -4261,6 +4387,12 @@ async def entrypoint(ctx: agents.JobContext):
     def _on_agent_state_changed(event):
         old_state = str(getattr(event, "old_state", "") or "").strip().lower()
         new_state = str(getattr(event, "new_state", "") or "").strip().lower()
+        if new_state in {"speaking", "thinking"}:
+            try:
+                from runtime import kira_presence as _kp
+                _kp.touch(from_user=False)
+            except Exception:  # noqa: BLE001
+                pass
         if old_state != "speaking" and new_state == "speaking" and auxiliary_runtime is not None:
             turn_runtime_state["speech_lock_started_at"] = time.monotonic()
             previous_lock_task = turn_runtime_state.get("speech_lock_watch_task")
@@ -4748,7 +4880,7 @@ async def entrypoint(ctx: agents.JobContext):
         if not callable(generate_reply):
             return
         # Antes ia generate_reply() vazio = "." para o Gemini (chars=1 no log), que não gerava nada e o turno
-        # se perdia após 15 s (sessão 2026-11-04 21:17). Reenvia o que o Chefe disse.
+        # se perdia após 15 s (sessão 2026-11-04 21:17). Reenvia o que o usuário disse.
         last_turn, last_text = turn_runtime_state.get("last_final_transcript") or ("", "")
         text = last_text if last_turn == str(turn_id or "").strip() and len(last_text) > 1 else ""
         logger.warning("UNANSWERED_TURN_RESEND turn_id=%s waited_s=%.1f with_text=%s", turn_id, timeout_s, bool(text))
@@ -7525,6 +7657,13 @@ async def entrypoint(ctx: agents.JobContext):
     @session.on("user_input_transcribed")
     def _on_user_input_transcribed(event):
         transcript = str(getattr(event, "transcript", "") or "").strip()
+        try:
+            from runtime import kira_presence as _kp
+            if transcript:
+                _final = bool(getattr(event, "final", getattr(event, "is_final", True)))
+                _kp.touch(from_user=True, text=transcript if _final else "")
+        except Exception:  # noqa: BLE001
+            pass
         is_final = bool(
             getattr(event, "final", getattr(event, "is_final", True))
         )
@@ -8767,6 +8906,12 @@ async def entrypoint(ctx: agents.JobContext):
         if shutdown_state["active"]:
             logger.info("[WATCHDOG] Recovery ignorado durante shutdown reason=%s", reason)
             return
+        if "user_initiated" in str(reason or "").lower():
+            # O o usuário encerrou a sessão: não é queda. Antes isso avisava "recuperando" para a tela e saía com
+            # código 17 (recuperação), e a tela ficava em "Reconectando a Kira..." sem nunca voltar.
+            logger.info("[WATCHDOG] Recovery ignorado: sessao encerrada pelo usuario reason=%s", reason)
+            shutdown_state["active"] = True
+            return
         if livekit_voice_degraded_state["active"]:
             logger.info("[WATCHDOG] Recovery ignorado apos LiveKit quota reason=%s", reason)
             return
@@ -9285,8 +9430,9 @@ async def entrypoint(ctx: agents.JobContext):
                 await publish_ui_only(text)
             return False
         user_recent = time.monotonic() - float(turn_runtime_state.get("last_user_final_at") or 0.0) < 900.0
-        if silence_window.should_block_voice_proactive() and not user_recent:
-            # Janela de silêncio é para não acordar ninguém; com o Chefe conversando há pouco (pediu o trabalho e está
+        # aviso de trabalho (TRABALHO) é resposta a um pedido dele, e depois de reiniciar o "falou há pouco" se perde
+        if silence_window.should_block_voice_proactive() and not user_recent and label != "TRABALHO":
+            # Janela de silêncio é para não acordar ninguém; com o usuário conversando há pouco (pediu o trabalho e está
             # esperando), o aviso é falado (2026-11-05 07:18: PDF pronto só apareceu na tela).
             logger.info("[PROACTIVE_GUARD] blocked=silence_window label=%s text=%r", label, text)
             if callable(publish_ui_only):
@@ -9477,6 +9623,20 @@ async def entrypoint(ctx: agents.JobContext):
     else:
         logger.warning("BOOT_GUARD_OPTIONAL_DEGRADED service=reminders reason=reminders_unavailable")
 
+    try:  # 2026-11-21: a Kira puxa assunto sozinha depois de um tempo parada
+        from runtime import kira_presence as _kp
+
+        def _initiative_busy() -> bool:
+            rs = getattr(getattr(session, "_activity", None), "realtime_llm_session", None)
+            if bool(getattr(rs, "economy_standby", False)):
+                return True
+            return str(getattr(session, "agent_state", "") or "").lower() in {"speaking", "thinking"}
+
+        _kp.CURRENT = _kp.ConversationInitiator(session=session, journal=_kp.JOURNAL, is_busy=_initiative_busy)
+        _kp.CURRENT.start()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("INITIATIVE_START_FAILED reason=%s", exc)
+
     realtime_session = getattr(getattr(session, "_activity", None), "realtime_llm_session", None)
     reconnect_snapshot: dict[str, object] = {
         "chat_ctx": None,
@@ -9564,6 +9724,7 @@ async def entrypoint(ctx: agents.JobContext):
     logger.info("SESSION_RUNTIME_READY")
     logger.info("BOOT_REAL_SESSION_RUNTIME_READY room=%s", entry_room_name or "unknown")
     _entrypoint_progress(job_id=entry_job_id, room_name=entry_room_name, stage="session_runtime_ready")
+    _install_wake_attribute_hook(ctx.room)
     logger.info("Runtime da sala pronto; handlers de transcricao e dados registrados.")
     logger.info("[AGENT] Bootstrap etapa 5/5 OK")
     logger.info("[AGENT] Worker inicializado com sucesso")
@@ -9627,6 +9788,18 @@ async def entrypoint(ctx: agents.JobContext):
             logger.info("STARTUP_GREETING_JARVIS_SKIPPED reason=already_scheduled")
             return
         startup_greeting_jarvis_state["pending"] = True
+        try:  # 2026-11-17 (o usuário): reaberta por mudança no código = sem saudação; só o "terminei, dá uma conferida"
+            import httpx as _httpx
+
+            async with _httpx.AsyncClient(timeout=3.0) as _c:
+                _r = await _c.get(f"{UI_AGENT_BASE_URL}/api/coder/restarted")
+            if _r.status_code == 200 and _r.json().get("restarted"):
+                logger.info("STARTUP_GREETING_JARVIS_SKIPPED reason=coder_restart")
+                startup_greeting_jarvis_state["done"] = True
+                startup_greeting_jarvis_state["pending"] = False
+                return
+        except Exception:  # noqa: BLE001
+            pass
         delay_s = max(float(STARTUP_GREETING_DELAY_MS or 0) / 1000.0, 0.0)
         logger.info("STARTUP_GREETING_JARVIS_BEGIN delay_ms=%s", STARTUP_GREETING_DELAY_MS)
         try:
@@ -9671,6 +9844,7 @@ async def entrypoint(ctx: agents.JobContext):
             logger.info("STARTUP_GREETING_JARVIS_DISPATCHED")
             reply = session.generate_reply(
                 instructions=instructions,
+                tool_choice="none",  # saudação nunca chama ferramenta (gerava 3 falas seguidas)
             )
             if inspect.isawaitable(reply):
                 await reply
@@ -9795,6 +9969,31 @@ async def entrypoint(ctx: agents.JobContext):
             logger.warning("REMINDER_VOICE_TASK_STOPPED reason=%s", type(exc).__name__)
 
     auxiliary_runtime.runtime.track_task(asyncio.create_task(_reminder_voice_task()))
+
+    async def _speak_work_notice(message: str) -> bool:
+        # "Terminei" é aviso, não pedido: sem a trava o Gemini refazia a tarefa sozinho (2026-11-16 22:03 e 22:09).
+        from core.realtime import hold_tools_for_announcement
+        hold_tools_for_announcement(60.0)
+        delivered = await _speak_reminder(message, label="TRABALHO")
+        hold_tools_for_announcement(20.0)  # continuação logo após a fala também não roda ferramenta
+        return delivered
+
+    async def _coder_voice_task() -> None:
+        # trabalhos de código: "terminei", "vou mandar o APK", "vou reiniciar" (services/coder_jobs.py)
+        try:
+            from runtime.coder_voice import coder_voice_loop
+            await coder_voice_loop(
+                speak=_speak_work_notice,
+                is_idle=_reminder_voice_is_idle,
+                base_url=UI_AGENT_BASE_URL,
+                logger=logger,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("CODER_VOICE_TASK_STOPPED reason=%s", type(exc).__name__)
+
+    auxiliary_runtime.runtime.track_task(asyncio.create_task(_coder_voice_task()))
 
     async def _browser_watch_task() -> None:
         # Estado real da aba Internet para o atalho de voz e fala das novidades da tarefa no navegador.

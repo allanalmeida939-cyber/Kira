@@ -20,6 +20,8 @@ Reusa helpers que PERMANECEM no assistant (passado como `speaker`):
 """
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import logging
 import os
@@ -47,7 +49,7 @@ logger = logging.getLogger("core.whatsapp.orchestrator")
 # A fala que pediu o envio chega ao gate junto com a tool: não é resposta à prévia (sessão de 2026-10-24 11:07, o
 # próprio pedido virou "cancelar" e o "pode" seguinte criou outro envio, com prévia repetida).
 SAME_TURN_SECONDS = 3.0
-OWNER_NAME = (os.getenv("KIRA_OWNER_NAME") or "Chefe").strip() or "Chefe"
+OWNER_NAME = (os.getenv("KIRA_OWNER_NAME") or f"{kira_user_name()}").strip() or f"{kira_user_name()}"
 
 _KIRA_PREFIX_RE = re.compile(r"^\s*kira:\s*", re.IGNORECASE)
 
@@ -58,12 +60,12 @@ def _strip_kira(text: str) -> str:
 
 
 def _apply_perspective(message: str, first_person_hint: bool = False) -> tuple[str, bool]:
-    """Decide a assinatura conforme a perspectiva.
+    f"""Decide a assinatura conforme a perspectiva.
 
     PADRAO (recado/aviso E "como se fosse VOCE" = a propria Kira falando) -> assina
     "Kira: ". E a Kira quem manda, entao ela se identifica; ela mantem o prefixo mesmo
     quando fala "do jeito dela". SOMENTE quando o usuario pede "como se fosse EU / o
-    Chefe / em meu nome" (first_person_hint=True, vindo da tool) a mensagem sai SEM
+    {kira_user_name()} / em meu nome" (first_person_hint=True, vindo da tool) a mensagem sai SEM
     "Kira:" — parece escrita pelo proprio usuario.
 
     NAO ha mais deteccao por conteudo da mensagem: so o hint explicito da tool decide.
@@ -73,7 +75,7 @@ def _apply_perspective(message: str, first_person_hint: bool = False) -> tuple[s
     starts_kira = msg.lower().startswith("kira:")
     body = msg[len("kira:"):].strip() if starts_kira else msg
     if first_person_hint:
-        # impersonando o usuario (Chefe): mensagem SEM assinatura "Kira:"
+        # impersonando o usuario (o usuário): mensagem SEM assinatura "Kira:"
         return body, True
     # qualquer outro caso (inclusive "como se fosse voce" = Kira): MANTEM "Kira:"
     return (msg if starts_kira else f"Kira: {msg}"), False
@@ -112,6 +114,21 @@ class WhatsappOrchestrator:
                     "certo (ou copie de novo e peça para mandar o que está no seu copiar).")
         if not normalized_message or len(_strip_kira(normalized_message)) < 2:
             return f"Nao consegui montar uma mensagem valida para {normalized_contact}."
+
+        # Pedido com caminho de ARQUIVO que existe ("manda o C:\...\Kira.apk pro meu número"): manda o arquivo de
+        # verdade, mesmo que o Gemini tenha escolhido a ferramenta de texto (2026-11-08: ia só um texto com o caminho)
+        media = find_file_in_request(str(getattr(speaker, "_last_user_utterance", "") or "") + " " + message)
+        if media is not None:
+            try:
+                from runtime.whatsapp_media_tools import _bridge
+            except ImportError:  # pragma: no cover
+                from agent.runtime.whatsapp_media_tools import _bridge
+            caption = _strip_kira(normalized_message).replace(str(media), "").strip(" :-")
+            result = await _bridge("POST", "/send-media", json={"contact": normalized_contact, "path": str(media), "caption": caption[:300]})
+            logger.info("WHATSAPP_FILE_ROUTED_FROM_TEXT_TOOL file=%s ok=%s", media.name, bool(result.get("success")))
+            if result.get("success"):
+                return f"ARQUIVO ENVIADO de verdade: {media.name} para {result.get('contact') or normalized_contact}."
+            return f"NAO ENVIADO: {result.get('message') or 'o WhatsApp nao respondeu'} (arquivo {media.name})."
 
         # resolucao de contato (helper permanece no assistant)
         found, resolved_name, resolved_number = self._resolve_contact(normalized_contact)
@@ -211,8 +228,8 @@ class WhatsappOrchestrator:
         if job.delivery_state != WAITING_CONFIRMATION:
             return {"handled": False, "reason": "no_pending"}
 
-        # O próprio pedido ("manda mensagem pro Breno ...") volta pelo roteador depois de esperar a fala dela terminar
-        # e o "manda" contava como "pode mandar": a mensagem saía sem o Chefe confirmar. Pedido novo não é confirmação.
+        # O próprio pedido ("manda mensagem pro Pedro ...") volta pelo roteador depois de esperar a fala dela terminar
+        # e o "manda" contava como "pode mandar": a mensagem saía sem o usuário confirmar. Pedido novo não é confirmação.
         folded = " ".join(str(transcript or "").lower().split())
         if re.search(r"\bmensage\w*\s+(pr[oa]|para|pr[oa]s?\s+o|pro\s+a|no|na)\b", folded):
             logger.info("WHATSAPP_CONFIRMATION_NEW_COMMAND_IGNORED job=%s", job.id)
@@ -236,7 +253,7 @@ class WhatsappOrchestrator:
         return {"handled": False, "cancelled": True, "decision": decision}
 
     def _message_problem(self, contact: str, message: str, first_person: bool) -> str:
-        """Motivo para não criar o envio ('' = segue): repetição do envio pendente ou mensagem falando com o Chefe."""
+        f"""Motivo para não criar o envio ('' = segue): repetição do envio pendente ou mensagem falando com o {kira_user_name()}."""
         body = fold_whatsapp_text(_strip_kira(message))
         pending = WhatsappJobStore.get_pending()
         if (pending is not None and pending.delivery_state == WAITING_CONFIRMATION
@@ -246,7 +263,7 @@ class WhatsappOrchestrator:
             return (f"Essa mensagem para {contact} já está esperando a confirmação do {OWNER_NAME}; o sistema envia "
                     "sozinho quando ele confirmar. Não leia a prévia de novo nem pergunte outra vez.")
         owner = fold_whatsapp_text(OWNER_NAME)
-        # vocativo ("Chefe, oi!", "Oi Chefe"); "Chefe te chamou" é 3ª pessoa e passa
+        # vocativo ("o usuário, oi!", "Oi o usuário"); "o usuário te chamou" é 3ª pessoa e passa
         addressed = re.match(rf"^(?:(?:oi|ola|opa|e ai|fala|ei|bom dia|boa tarde|boa noite)\W+{re.escape(owner)}\b|{re.escape(owner)}\s*[,!:])", body)
         if addressed and not first_person and not fold_whatsapp_text(contact).startswith(owner):
             logger.info("WHATSAPP_MESSAGE_ADDRESSES_OWNER contact=%s", contact)
@@ -305,7 +322,7 @@ class WhatsappOrchestrator:
                 resolved = None
             if isinstance(resolved, dict) and resolved.get("found"):
                 cdata = resolved.get("contact") if isinstance(resolved.get("contact"), dict) else {}
-                # pesquisa pelo nome salvo no celular ("Vanessa" está como "Sunshine"), não pelo jeito que o Chefe chama
+                # pesquisa pelo nome salvo no celular ("Carla" está como "Sunshine"), não pelo jeito que o usuário chama
                 name = str(cdata.get("whatsapp_name") or cdata.get("name") or query).strip() or query
                 number = str(cdata.get("number") or cdata.get("phone") or "").strip()
                 logger.info("WHATSAPP_CONTACT_FOUND contact=%s", name)
@@ -442,7 +459,7 @@ def _read_clipboard_text() -> str:
 
 
 def fill_clipboard_placeholders(message: str, reader=_read_clipboard_text) -> tuple[str, str]:
-    """'[Link do Clipboard]' vira o que o Chefe copiou de verdade. Devolve (mensagem, marcador que sobrou ou '')."""
+    f"""'[Link do Clipboard]' vira o que o {kira_user_name()} copiou de verdade. Devolve (mensagem, marcador que sobrou ou '')."""
     text = str(message or "")
     clip = None
     for hit in list(_PLACEHOLDER_RE.finditer(text)):
@@ -471,4 +488,17 @@ def attach_clipboard_if_asked(message: str, request_text: str, reader=_read_clip
     if not clip or clip in text:
         return text
     return text.rstrip() + "\n" + clip
+
+
+_FILE_RE = __import__("re").compile(r"""([A-Za-z]:[\\/][^\n"<>|?*]+?\.[A-Za-z0-9]{2,6})(?=$|[\s,;)'"]|\.(?:\s|$))""")
+
+
+def find_file_in_request(text: str):
+    """Primeiro caminho de arquivo (C:/.../x.ext) citado no pedido que existe no disco; None se não houver."""
+    from pathlib import Path
+    for hit in _FILE_RE.finditer(str(text or "")):
+        path = Path(hit.group(1).strip())
+        if path.is_file():
+            return path
+    return None
 

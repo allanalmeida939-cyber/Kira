@@ -1,0 +1,86 @@
+/* Interface "Orbe de Plasma" (2026-11-11, modelo 1 aprovado na prévia). Vale só com html[data-kira-ui="plasma"]
+   (Aparência > Interface); a interface Padrão não muda. Céu e orbe: assets/js/ui/appearance/plasmaUi.js.
+   Paleta: ciano #72ddf7, lilás #c4b5fd, roxo #a855f7, vidro escuro rgba(14,10,34,.62). */
+
+@property --kpa { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes kira-plasma-border { to { --kpa: 360deg; } }
+
+html[data-kira-ui="plasma"] { background: #04020a; }
+html[data-kira-ui="plasma"] body { background: transparent !important; }
+html[data-kira-ui="plasma"] body::before,
+html[data-kira-ui="plasma"] body::after { display: none !important; }
+#kira-plasma-sky { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+
+/* ---------- orbe: só o de plasma aparece; os outros param (appearance.js) ---------- */
+html[data-kira-ui="plasma"] .orb-wrapper > :not(.kira-plasma-orb) { visibility: hidden !important; }
+html[data-kira-ui="plasma"] .orb-wrapper { position: relative; }
+.kira-plasma-orb { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 1; }
+
+/* ---------- vidro com a borda de luz que corre em volta ---------- */
+html[data-kira-ui="plasma"] :is(#kira-transcript-panel, #header-clock, #bottom-dock) {
+  border: 1px solid transparent !important;
+  background:
+    linear-gradient(rgba(14, 10, 34, 0.72), rgba(14, 10, 34, 0.72)) padding-box,
+    conic-gradient(from var(--kpa), rgba(114, 221, 247, 0.12) 0 68%, #72ddf7 80%, #c4b5fd 88%, rgba(114, 221, 247, 0.12) 96%) border-box !important;
+  /* borda fixa: a animação girando redesenhava os 3 painéis inteiros a cada quadro no processador (2026-11-14) */
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45) !important;
+}
+html[data-kira-ui="plasma"] #kira-transcript-panel { border-radius: 20px !important; }
+html[data-kira-ui="plasma"] #kira-transcript-panel :is(h2, h3, .left-panel-title, .panel-title) { color: #bae6fd !important; }
+html[data-kira-ui="plasma"] #left-transcription-input { background: rgba(0, 0, 0, 0.3) !important; border: 1px solid rgba(114, 221, 247, 0.22) !important; border-radius: 12px !important; }
+
+/* relógio */
+html[data-kira-ui="plasma"] #header-clock { border-radius: 14px !important; }
+html[data-kira-ui="plasma"] #clock-time { color: #e0f2fe !important; text-shadow: 0 0 14px rgba(114, 221, 247, 0.6) !important; }
+html[data-kira-ui="plasma"] #header-clock :is(.date-day, .date-weekday) { color: #bae6fd !important; }
+
+/* hub de baixo: botões soltos que sobem */
+html[data-kira-ui="plasma"] #bottom-dock { border-radius: 40px !important; }
+html[data-kira-ui="plasma"] #bottom-dock .dock-btn {
+  background: rgba(14, 10, 34, 0.72) !important; border: 1px solid rgba(114, 221, 247, 0.28) !important; color: #bae6fd !important;
+  border-radius: 50% !important; transition: transform 0.2s ease, background 0.2s ease, box-shadow 0.2s ease !important;
+}
+html[data-kira-ui="plasma"] #bottom-dock .dock-btn:hover { transform: translateY(-4px); }
+html[data-kira-ui="plasma"] #bottom-dock .dock-btn:is(.active, [data-active="true"]) {
+  background: #72ddf7 !important; color: #082f49 !important; box-shadow: 0 0 22px rgba(114, 221, 247, 0.7) !important;
+}
+html[data-kira-ui="plasma"] #bottom-dock .dock-btn-danger { color: #fda4af !important; border-color: rgba(253, 164, 175, 0.4) !important; }
+
+/* menu lateral e ☰ (duas linhas que viram seta) */
+html[data-kira-ui="plasma"] .kui-sidebar {
+  background: linear-gradient(180deg, rgba(18, 10, 40, 0.62), rgba(8, 6, 20, 0.38)) !important;
+  border-right: 1px solid rgba(114, 221, 247, 0.16) !important;
+}
+html[data-kira-ui="plasma"] .kui-sidebar.is-open { background: rgba(14, 8, 32, 0.94) !important; }
+html[data-kira-ui="plasma"] .kui-sidebar-action { transition: background 0.2s ease, transform 0.2s ease !important; }
+html[data-kira-ui="plasma"] .kui-sidebar-action:hover { background: rgba(114, 221, 247, 0.1) !important; transform: translateX(3px); }
+html[data-kira-ui="plasma"] .kui-sidebar-action.kui-on {
+  background: linear-gradient(90deg, rgba(114, 221, 247, 0.25), rgba(168, 85, 247, 0.15)) !important;
+  box-shadow: inset 2px 0 0 #72ddf7 !important; color: #fff !important;
+}
+html[data-kira-ui="plasma"] .kui-hamburger { position: relative; }
+html[data-kira-ui="plasma"] .kui-hamburger svg, html[data-kira-ui="plasma"] .kui-hamburger > * { display: none !important; } /* o desenho fica dentro de um span: só as 2 linhas abaixo aparecem */
+html[data-kira-ui="plasma"] .kui-hamburger::before,
+html[data-kira-ui="plasma"] .kui-hamburger::after {
+  content: ""; position: absolute; left: 50%; height: 2px; border-radius: 2px; transform-origin: left center;
+  transition: width 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), top 0.35s;
+}
+html[data-kira-ui="plasma"] .kui-hamburger::before { top: calc(50% - 5px); width: 22px; margin-left: -11px; background: #e0f2fe; }
+html[data-kira-ui="plasma"] .kui-hamburger::after { top: calc(50% + 4px); width: 14px; margin-left: -11px; background: #72ddf7; }
+html[data-kira-ui="plasma"] .kui-hamburger:hover::after { width: 22px; }
+html[data-kira-ui="plasma"] .kui-hamburger.is-open::before { width: 13px; transform: translate(1px, 4px) rotate(-40deg); }
+html[data-kira-ui="plasma"] .kui-hamburger.is-open::after { width: 13px; transform: translate(1px, -5px) rotate(40deg); }
+
+/* sino, engrenagem e botões da direita */
+html[data-kira-ui="plasma"] :is(#drawer-reminders-btn-float, .kp-gear) {
+  background: rgba(14, 10, 34, 0.6) !important; border: 1px solid rgba(114, 221, 247, 0.28) !important; color: #bae6fd !important;
+  border-radius: 50% !important; transition: transform 0.25s ease !important;
+}
+html[data-kira-ui="plasma"] #drawer-reminders-btn-float:hover { transform: rotate(12deg); }
+html[data-kira-ui="plasma"] .kp-gear:hover { transform: rotate(90deg); }
+html[data-kira-ui="plasma"] .side-png-button { filter: drop-shadow(0 0 10px rgba(114, 221, 247, 0.35)); transition: transform 0.25s ease !important; }
+html[data-kira-ui="plasma"] .side-png-button:hover { transform: translateX(-6px); }
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-kira-ui="plasma"] :is(#kira-transcript-panel, #header-clock, #bottom-dock) { animation-duration: 18s; }
+}

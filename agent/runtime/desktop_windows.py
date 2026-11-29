@@ -11,6 +11,7 @@ import json
 import logging
 logger = logging.getLogger(__name__)
 import subprocess
+from pathlib import Path
 import unicodedata
 from ctypes import wintypes
 from dataclasses import dataclass
@@ -63,9 +64,14 @@ def _is_kira(pid: int) -> bool:
         if not proc.name().lower().startswith(("python", "qtwebengine", "pythonw")):
             return False
         command = " ".join(proc.cmdline()).lower()
+        try:
+            folder = proc.cwd().lower()
+        except (psutil.Error, OSError):
+            folder = ""
     except (psutil.Error, OSError):
         return False
-    return any(marker in command for marker in KIRA_MARKERS)
+    # 2026-11-15: a janela é "python.exe -u kira_app.py" (sem a pasta na linha de comando): olha a pasta e o arquivo
+    return any(marker in command or marker in folder for marker in KIRA_MARKERS) or "kira_app.py" in command
 
 
 def list_windows() -> list[DesktopWindow]:
@@ -121,37 +127,93 @@ def background_apps() -> list[str]:
     return sorted(names, key=str.lower)[:40]
 
 
+KIRA_WORDS = {"kira", "akira", "quira"}  # como a voz costuma ouvir "Kira"
+FILLER_WORDS = {"o", "a", "do", "da", "de", "janela", "app", "aplicativo", "programa", "navegador", "principal", "aba"}
+
+
 def find_windows(target: str) -> list[DesktopWindow]:
+    """Janelas do alvo. 2026-11-15: "janela da Kira" minimizava o VS Code (título "Kira V8 - Visual Studio Code") e
+    "Opera GX" não achava o opera.exe (o título é o da página aberta)."""
     wanted = fold(target)
     if not wanted:
         return []
-    windows = [w for w in list_windows() if not _is_kira(w.pid)]
+    words = [w for w in wanted.replace("-", " ").split() if w]
+    everything = list_windows()
+    if any(w in KIRA_WORDS for w in words):  # a própria Kira: só as janelas dela, nunca outras com "kira" no título
+        return [w for w in everything if _is_kira(w.pid)]
+    windows = [w for w in everything if not _is_kira(w.pid)]
     exact = [w for w in windows if fold(w.app) == wanted]
-    return exact or [w for w in windows if wanted in fold(w.title) or wanted in fold(w.app)]
+    if exact:
+        return exact
+    loose = [w for w in windows if wanted in fold(w.title) or wanted in fold(w.app)]
+    if loose:
+        return loose
+    # palavra a palavra: "opera gx" -> opera.exe; "visual studio code" -> code.exe pelo título
+    keys = [w for w in words if w not in FILLER_WORDS and len(w) >= 3]
+    by_app = [w for w in windows if any(k == fold(w.app) or (len(k) >= 4 and k in fold(w.app)) for k in keys)]
+    if by_app:
+        return by_app
+    return [w for w in windows if keys and all(k in fold(w.title) for k in keys)]
+
+
+def _state(hwnd: int) -> dict[str, bool]:
+    return {"minimizado": bool(user32.IsIconic(hwnd)), "maximizado": bool(user32.IsZoomed(hwnd)),
+            "na_frente": int(user32.GetForegroundWindow() or 0) == int(hwnd), "existe": bool(user32.IsWindow(hwnd))}
+
+
+def _bring_front(hwnd: int) -> None:
+    """O Windows recusa SetForegroundWindow de quem não está na frente: Alt rápido libera (truque padrão)."""
+    try:
+        user32.keybd_event(0x12, 0, 0, 0)
+        user32.keybd_event(0x12, 0, 2, 0)
+    except Exception:  # noqa: BLE001
+        pass
+    user32.SetForegroundWindow(hwnd)
 
 
 def window_action(action: str, target: str) -> str:
+    """Faz a ação e CONFERE o resultado: a resposta diz o que de fato aconteceu (nunca "feito" sem ter feito)."""
+    import time as _time
     matches = find_windows(target)
     if not matches:
-        return f"Não encontrei nenhuma janela aberta de {target}."
+        apps = ", ".join(dict.fromkeys(w.app for w in list_windows() if not _is_kira(w.pid)))[:300]
+        return f"NÃO FEITO: não encontrei janela de {target}. Janelas abertas agora: {apps or 'nenhuma'}."
+    done, failed = [], []
     for window in matches:
         if action == "minimizar":
             user32.ShowWindow(window.hwnd, SW_MINIMIZE)
         elif action == "maximizar":
             user32.ShowWindow(window.hwnd, SW_MAXIMIZE)
-            user32.SetForegroundWindow(window.hwnd)
+            _bring_front(window.hwnd)
         elif action in {"restaurar", "mostrar", "focar"}:
             user32.ShowWindow(window.hwnd, SW_RESTORE)
-            user32.SetForegroundWindow(window.hwnd)
+            _bring_front(window.hwnd)
         elif action == "fechar":
             user32.PostMessageW(window.hwnd, WM_CLOSE, 0, 0)
         else:
             return "Ação de janela inválida."
-        if action != "fechar" and action != "minimizar":
-            break  # trazer para frente só a primeira janela que combinar
-    verb = {"minimizar": "Minimizei", "maximizar": "Maximizei", "restaurar": "Restaurei", "mostrar": "Mostrei", "focar": "Trouxe para frente", "fechar": "Pedi para fechar"}[action]
-    names = ", ".join(dict.fromkeys(w.title[:50] for w in matches[:3]))
-    return f"{verb}: {names}."
+        _time.sleep(0.35)
+        st = _state(window.hwnd)
+        ok = {"minimizar": st["minimizado"], "maximizar": st["maximizado"] or not st["minimizado"],
+              "restaurar": not st["minimizado"], "mostrar": not st["minimizado"], "focar": not st["minimizado"],
+              "fechar": True}[action]
+        (done if ok else failed).append(window.title[:50])
+        if action not in {"fechar", "minimizar"}:
+            front = "" if st["na_frente"] else " (saiu do minimizado, mas o Windows não deixou trazer para a frente)"
+            break
+    else:
+        front = ""
+    if action == "fechar":
+        _time.sleep(0.6)
+        still = [w.title[:50] for w in matches if user32.IsWindow(w.hwnd) and user32.IsWindowVisible(w.hwnd)]
+        if still:
+            return f"NÃO FEITO por completo: pedi para fechar, mas continua aberta: {', '.join(still)} (talvez esteja pedindo para salvar)."
+        return f"Fechei (conferido): {', '.join(dict.fromkeys(done))}."
+    if not done:
+        return f"NÃO FEITO: tentei {action} {', '.join(failed)} e a janela não mudou."
+    verb = {"minimizar": "Minimizei", "maximizar": "Maximizei", "restaurar": "Restaurei", "mostrar": "Mostrei", "focar": "Trouxe para frente"}[action]
+    extra = f" Não mudou: {', '.join(failed)}." if failed else ""
+    return f"{verb} (conferido): {', '.join(dict.fromkeys(done))}{front}.{extra}"
 
 
 def end_process(target: str) -> str:
@@ -194,13 +256,56 @@ def installed_apps() -> list[dict[str, str]]:
     return [{"name": str(r.get("Name") or ""), "id": str(r.get("AppID") or "")} for r in rows if isinstance(r, dict) and r.get("Name")]
 
 
+ALIAS_FILE = Path(__file__).resolve().parents[2] / "data" / "apelidos_apps.json"
+
+
+def app_aliases() -> dict:
+    try:
+        import json as _json
+        data = _json.loads(ALIAS_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def learn_app_alias(alias: str, real_name: str) -> str:
+    """'Quando eu falar VS Code é o Visual Studio Code': guarda para sempre (data/apelidos_apps.json)."""
+    import json as _json
+    key, target = fold(alias), str(real_name or "").strip()
+    if len(key) < 2 or not target:
+        return "Diga o apelido e o nome do programa."
+    data = app_aliases()
+    data[key] = target
+    ALIAS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    ALIAS_FILE.write_text(_json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    return f"Guardado: '{alias}' = {target}."
+
+
+def _initials(text: str) -> str:
+    return "".join(w[0] for w in fold(text).split() if w)
+
+
 def open_installed_app(name: str) -> str:
+    # 2026-11-14: apelido ensinado pelo o usuário ou sigla ("VS Code" -> Visual Studio Code) antes de procurar
+    taught = app_aliases().get(fold(name))
+    if taught:
+        name = taught
     wanted = fold(name)
     if len(wanted) < 3:  # nome vazio/curto casava com qualquer app ("" está contido em tudo) e abria o primeiro
         return "Qual aplicativo? Diga o nome."
     apps = installed_apps()
     match = next((a for a in apps if fold(a["name"]) == wanted), None) or next(
         (a for a in apps if fold(a["name"]).startswith(wanted) or f" {wanted}" in f" {fold(a['name'])}"), None)
+    if match is None:  # sigla: "vs code" = Visual Studio Code (V S + Code), "ms edge" = Microsoft Edge
+        parts = wanted.split()
+        for a in apps:
+            words = fold(a["name"]).split()
+            if len(parts) >= 2 and len(parts[0]) <= 3 and parts[-1] in words and _initials(" ".join(words[:len(parts[0])])) == parts[0]:
+                match = a
+                break
+            if len(parts) == 1 and len(wanted) <= 4 and _initials(a["name"]) == wanted:
+                match = a
+                break
     logger.info("OPEN_INSTALLED_APP wanted=%r match=%r", wanted, match and match["name"])
     if match is None:
         return f"Não achei {name} entre os aplicativos instalados."

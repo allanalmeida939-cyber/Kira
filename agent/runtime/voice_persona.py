@@ -1,8 +1,9 @@
 """Voz e personagem da Kira: as vozes prontas do Gemini Live mais um jeito de falar (Jarvis, pinguim comandante, Rei
-Julien ou qualquer um que o Chefe pedir). A voz original é a do .env e nunca é alterada; o personagem ativo fica em
-configs/voice_persona.json e vale até o Chefe pedir a voz original de volta (inclusive depois de reiniciar a Kira)."""
+Julien ou qualquer um que o usuário pedir). A voz original é a do .env e nunca é alterada; o personagem ativo fica em
+configs/voice_persona.json e vale até o usuário pedir a voz original de volta (inclusive depois de reiniciar a Kira)."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import asyncio
 import json
@@ -50,14 +51,14 @@ class Persona:
 
 PRESETS = {
     "jarvis": Persona("Jarvis", "Charon", (
-        "mordomo digital britânico, elegante e calmo, ao estilo do assistente do Homem de Ferro: chama o Chefe de "
+        f"mordomo digital britânico, elegante e calmo, ao estilo do assistente do Homem de Ferro: chama o {kira_user_name()} de "
         "'senhor', frases precisas e educadas, humor seco e sutil, nunca afobado; fala pausada, grave e refinada")),
     "pinguim": Persona("Pinguim comandante (Skipper, de Madagascar)", "Algenib", (
         "comandante militar durão e desconfiado: frases curtas como ordens, jargão de missão ('operação', 'relatório', "
         "'sorriam e acenem, rapazes'), sempre em alerta, voz rouca e firme")),
     "rei julien": Persona("Rei Julien", "Sadachbia", (
         "rei lêmure vaidoso e festeiro: dramático e empolgado, se acha o máximo, às vezes fala de si na terceira pessoa, "
-        "chama o Chefe de 'meu súdito', adora festa ('eu me remexo muito'); voz animada e teatral")),
+        f"chama o {kira_user_name()} de 'meu súdito', adora festa ('eu me remexo muito'); voz animada e teatral")),
 }
 ALIASES = {
     "jarvis": "jarvis", "javis": "jarvis", "jarves": "jarvis", "homem de ferro": "jarvis",
@@ -148,7 +149,7 @@ def with_persona(instructions: str, persona: Persona | None) -> str:
     if persona is None or not persona.style:
         return base
     return (
-        f"{base}{MARKER} (pedido do Chefe; vale até ele pedir a voz original):\n"
+        f"{base}{MARKER} (pedido do {kira_user_name()}; vale até ele pedir a voz original):\n"
         "- Você continua sendo a Kira: mesmas regras, ferramentas, segurança e memória. Muda só o jeito de falar.\n"
         f"- Personagem: {persona.name}. Jeito: {persona.style}.\n"
         "- Fale sempre em português do Brasil, no jeito do personagem, sem perder a clareza nem a precisão das respostas.\n"
@@ -189,7 +190,7 @@ class VoicePersonaMixin:
     @function_tool(
         name="mudar_voz",
         description=(
-            "Troca a voz e o jeito de falar da Kira, ou volta ao original. Use quando o Chefe pedir outra voz ou um "
+            f"Troca a voz e o jeito de falar da Kira, ou volta ao original. Use quando o {kira_user_name()} pedir outra voz ou um "
             "personagem: 'fala como o Jarvis', 'imita o pinguim de Madagascar', 'vira o Rei Julien', 'fala igual um "
             "pirata', 'quero uma voz masculina grave', 'volta a voz original', 'para de imitar'. "
             "personagem: nome do personagem ('jarvis', 'pinguim', 'rei julien' ou qualquer outro), ou 'original' para "
@@ -203,12 +204,12 @@ class VoicePersonaMixin:
     async def mudar_voz(self, personagem: str = "", voz: str = "", jeito: str = "") -> str:
         persona = None if is_original(personagem) else resolve(personagem, voz, jeito)
         if persona is None and not is_original(personagem):
-            return "Não entendi qual voz ou personagem. Pergunte ao Chefe qual ele quer."
+            return f"Não entendi qual voz ou personagem. Pergunte ao {kira_user_name()} qual ele quer."
         current = load()
         if persona is None and current is None:
-            return "Já está com a voz original. Diga isso ao Chefe."
+            return f"Já está com a voz original. Diga isso ao {kira_user_name()}."
         if persona == current:
-            return f"Já está assim ({persona.name if persona else 'voz original'}). Diga isso ao Chefe."
+            return f"Já está assim ({persona.name if persona else 'voz original'}). Diga isso ao {kira_user_name()}."
         save(persona)
         if self._voice_persona_task is not None and not self._voice_persona_task.done():
             self._voice_persona_task.cancel()
@@ -236,8 +237,8 @@ class VoicePersonaMixin:
             logger.info("VOICE_PERSONA_APPLIED persona=%s voice=%s ready=%s", persona.name if persona else "original",
                         voice, str(ready).lower())
             if ready:
-                hello = (f"Em uma frase curta, já como {persona.name}, diga ao Chefe que agora está assim."
-                         if persona is not None else "Em uma frase curta, diga ao Chefe que voltou à sua voz de sempre.")
+                hello = (f"Em uma frase curta, já como {persona.name}, diga ao {kira_user_name()} que agora está assim."
+                         if persona is not None else f"Em uma frase curta, diga ao {kira_user_name()} que voltou à sua voz de sempre.")
                 self.session.generate_reply(instructions=hello)
         except asyncio.CancelledError:
             raise

@@ -3,6 +3,8 @@ aba e tarefas de várias etapas. A imagem ao vivo e os cliques/teclas da aba só
 aceita a máquina ou a chave interna (a voz da Kira chama pelo agente). Erro do navegador vira resposta, nunca 500."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import hmac
 import logging
@@ -102,7 +104,7 @@ def create_live_browser_router(browser: Any, tasks: Any, *, token_provider: Call
 
     @router.post("/api/browser/input")
     async def browser_input(request: Request, payload: Any = Body(default=None)) -> dict[str, Any]:
-        """Clique, rolagem e teclas que o Chefe faz na imagem ao vivo (x e y de 0 a 1)."""
+        f"""Clique, rolagem e teclas que o {kira_user_name()} faz na imagem ao vivo (x e y de 0 a 1)."""
         authorize(request, None, local_only=True)
         body = payload if isinstance(payload, dict) else {}
         kind = str(body.get("type") or "")

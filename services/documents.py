@@ -1,6 +1,6 @@
 """Documentos e PDF por voz: converter, juntar, separar, criar e ler arquivos.
 
-Acha o arquivo que o Chefe fala ("esse Word", "os PDFs do Downloads", "o contrato") nas pastas de sempre, faz a
+Acha o arquivo que o usuário fala ("esse Word", "os PDFs do Downloads", "o contrato") nas pastas de sempre, faz a
 operação e salva onde ele pediu ("na área de trabalho", "em Downloads", "na pasta Faculdade"). Sem lugar claro, salva
 na pasta padrão da Kira: Documentos\\Kira\\<PDFs | Textos | Planilhas | Slides | Imagens>.
 Word/Excel/PowerPoint -> PDF usa o LibreOffice (sem janela); PDF -> Word usa o pdf2docx; o resto é Python puro.
@@ -187,7 +187,7 @@ def _score(path: Path, words: list[str], kinds: set[str] | None, phrase: str = "
 
 
 def find_files(hint: str, *, kinds: set[str] | None = None, limit: int = 1, roots: list[Path] | None = None) -> list[Path]:
-    """Acha arquivos pelo que o Chefe disse: caminho completo, nome (ou parte) e tipo ('o Word', 'os PDFs').
+    """Acha arquivos pelo que o usuário disse: caminho completo, nome (ou parte) e tipo ('o Word', 'os PDFs').
     Sem nome, pega os mais recentes daquele tipo ('esse Word' = o Word mais novo da Área de Trabalho/Downloads)."""
     text = str(hint or "").strip().strip('"')
     if text and Path(text).is_file():
@@ -288,7 +288,7 @@ def _soffice_convert(src: Path, fmt: str, out: Path) -> None:
     if not exe:
         raise DocumentError("Para converter Word, Excel ou PowerPoint eu preciso do LibreOffice, que ainda está sendo instalado.")
     with tempfile.TemporaryDirectory() as tmp:
-        # perfil próprio: não briga com um LibreOffice aberto pelo Chefe
+        # perfil próprio: não briga com um LibreOffice aberto pelo o usuário
         profile = Path(tmp) / "perfil"
         cmd = [exe, f"-env:UserInstallation={profile.as_uri()}", "--headless", "--norestore", "--convert-to", fmt, "--outdir", tmp, str(src)]
         run = subprocess.run(cmd, capture_output=True, timeout=SOFFICE_TIMEOUT_S, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

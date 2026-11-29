@@ -183,6 +183,43 @@ class _Handler(BaseHTTPRequestHandler):
         if body:
             self.wfile.write(body)
 
+    def _pc_screen(self, query: dict) -> None:
+        tv_ip = getattr(self.screen, "pcscreen_ip", "") or getattr(self.screen, "audio_ip", "")
+        if not getattr(self.screen, "pcscreen_on", False) or (tv_ip and self.client_address[0] != tv_ip):
+            tv_log("TV_TELA_PC_NEGADA", ip=self.client_address[0])
+            return self._send(403)
+        from services.screen_watch import grab_monitor
+
+        try:
+            m = max(1, min(4, int((query.get("m") or ["1"])[0])))
+        except ValueError:
+            m = 1
+        self.send_response(200)
+        self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=kira")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        tv_log("TV_TELA_PC_ABERTA", monitor=m)
+        last, started, side, quality, gap = b"", time.time(), 1920, 70, 0.25
+        try:
+            while getattr(self.screen, "pcscreen_on", False) and time.time() - started < 60 * 60:
+                jpeg = grab_monitor(m, side, quality)
+                if jpeg != last:  # tela parada: não manda de novo
+                    last = jpeg
+                    t0 = time.monotonic()
+                    self.wfile.write(b"--kira\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(jpeg)).encode() + b"\r\n\r\n" + jpeg + b"\r\n")
+                    self.wfile.flush()
+                    took = time.monotonic() - t0
+                    if took > 0.6:
+                        quality, side = max(40, quality - 10), max(960, int(side * 0.85))
+                    elif took < 0.15:
+                        quality, side = min(70, quality + 5), min(1920, int(side * 1.1))
+                    gap = min(1.0, max(0.25, took * 1.2))
+                time.sleep(gap)
+        except (OSError, ConnectionError, ValueError):
+            pass  # a TV fechou o painel / saiu
+        finally:
+            tv_log("TV_TELA_PC_FECHADA", monitor=m)
+
     def _send_file(self, found: Path) -> None:
         """Arquivo estático com Range: o tocador da LG só aceita vídeo servido por pedaços (206); com 200 inteiro dava
         erro de decodificação (código 3), o vídeo do keep-awake nunca tocava e a TV entrava em descanso (2026-11-07)."""
@@ -261,9 +298,22 @@ class _Handler(BaseHTTPRequestHandler):
         if parts.path == "/rpc":  # resposta da TV a uma chamada (Olho de Deus, rota): {"t":"call"} -> /rpc?id=&r=<json>
             self.screen.resolve_call((query.get("id") or [""])[0][:40], (query.get("r") or ["null"])[0][:20000])
             return self._send(204)
+        if parts.path == "/music-fail":  # vídeo embutido não começou (login do YouTube): app oficial da TV (2026-11-24)
+            vid = (query.get("v") or [""])[0][:20]
+            tv_log("TV_MUSICA_NAO_COMECOU", video=vid)
+            hook = getattr(self.screen, "on_music_fail", None)
+            if hook and re.fullmatch(r"[\w-]{6,20}", vid or ""):
+                try:
+                    hook(vid)
+                except Exception:  # noqa: BLE001
+                    pass
+            return self._send(204)
+        if parts.path == "/pc-screen.mjpg":  # tela do PC ao vivo na TV (2026-11-24): só com o painel ligado, só para a TV
+            return self._pc_screen(query)
         if parts.path == "/audio-token":  # voz da Kira na TV: token só-ouvinte, só com o modo ligado (204 = desligado)
-            allowed = self.screen.audio_on and self.screen.audio_token and self.client_address[0] == self.screen.audio_ip
-            if self.screen.audio_on and not allowed:
+            on = self.screen.audio_on or getattr(self.screen, "webcam_on", False)  # voz OU webcam do PC na TV
+            allowed = on and self.screen.audio_token and self.client_address[0] == self.screen.audio_ip
+            if on and not allowed:
                 tv_log("TV_AUDIO_TOKEN_DENIED", ip=self.client_address[0])
             made = self.screen.audio_token() if allowed else None
             return self._send(200, json.dumps(made).encode("utf-8"), "application/json") if made else self._send(204)
@@ -343,12 +393,15 @@ class TvScreenServer:
         self._subs: list[queue.Queue] = []
         self._alive_at = 0.0
         self._last_state = 0.0
-        self.modelo = 1
+        self.modelo = 6  # 2026-11-16: Plasma · Centro (aprovado pelo o usuário)
         self.state: dict = {"t": "state", "state": "idle", "level": 0.0}
         self.music: dict | None = None
         self.locked = False  # Kira trancada (kira_lock): a TV mostra a tela bloqueada
         self.running = False
         self.audio_on = False  # "fala pela TV" (kira_app /api/tv/audio)
+        self.webcam_on = False  # webcam do PC ao vivo num painel da TV
+        self.pcscreen_on = False  # tela do PC ao vivo num painel da TV (/pc-screen.mjpg)
+        self.pcscreen_ip = ""
         self.audio_token = None  # callable -> {"url","token"} só-ouvinte
         self.known_ips: dict[str, float] = {}  # IPs que deram sinal de vida (a TV); só eles leem /api e /img
         self.audio_ip = ""  # só esse IP (a TV) recebe o token de áudio
@@ -445,7 +498,7 @@ class TvScreenServer:
 
     def hello(self) -> dict:
         return {"t": "hello", "modelo": self.modelo, "state": self.state.get("state"), "music": self.music, "locked": self.locked,
-                "audio": bool(getattr(self, "audio_on", False))}
+                "audio": bool(getattr(self, "audio_on", False)), "webcam": bool(getattr(self, "webcam_on", False))}
 
     def broadcast(self, msg: dict) -> int:
         """Thread-safe. Guarda estado/música/modelo para quem conectar depois. Devolve quantas TVs receberam."""

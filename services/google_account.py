@@ -1,6 +1,6 @@
-"""Conta Google principal da Kira (login oficial): o YouTube do Chefe na aba Música · Vídeos.
+"""Conta Google principal da Kira (login oficial): o YouTube do usuário na aba Música · Vídeos.
 
-Uma vez só: o Chefe cria um "ID do cliente OAuth" do tipo App para computador no Google Cloud, salva o JSON baixado em
+Uma vez só: o usuário cria um "ID do cliente OAuth" do tipo App para computador no Google Cloud, salva o JSON baixado em
 configs/google_client.json e aperta "Conectar conta Google". O token fica em configs/google_token.json (os dois fora do
 git). O YouTube não libera histórico nem a página inicial para apps: aqui vêm os canais seguidos e as curtidas.
 """
@@ -28,7 +28,10 @@ SCOPES = "openid email https://www.googleapis.com/auth/youtube.readonly"
 YT = "https://www.googleapis.com/youtube/v3/"
 CACHE_SECONDS = 3600
 # Caminho B: Chrome com um perfil só da Kira, logado no YouTube uma vez; escondido, ele lê recomendações e histórico
-CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+_SYSTEM_CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+# instalador (passo 9): PC sem Google Chrome usa o Chromium que vai junto com a Kira (python/ms-playwright)
+_BUNDLED_CHROME = Path(__file__).resolve().parents[1] / "python" / "ms-playwright" / "chromium-1208" / "chrome-win64" / "chrome.exe"
+CHROME = _SYSTEM_CHROME if Path(_SYSTEM_CHROME).exists() else str(_BUNDLED_CHROME)
 PROFILE = CONFIGS.parent / "runtime" / "youtube_profile"
 FEED_JS = r"""(() => { const out = [], seen = new Set(); const txt = (t) => t?.simpleText || t?.runs?.map((r) => r.text).join('') || t?.content || '';
   (function walk(o) { if (!o || typeof o !== 'object' || out.length >= 16) return;

@@ -8,6 +8,7 @@ O cadastro é gravado pela barra de progresso (runtime/voice_enrollment.py) e sa
 """
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import logging
 import os
@@ -25,7 +26,7 @@ from runtime.voice_book import MIN_AGREEMENT, agreement, consistent
 
 logger = logging.getLogger(__name__)
 
-OWNER_NAME = os.getenv("KIRA_OWNER_NAME", "Chefe").strip() or "Chefe"
+OWNER_NAME = os.getenv("KIRA_OWNER_NAME", f"{kira_user_name()}").strip() or f"{kira_user_name()}"
 SAMPLE_RATE = 16000
 MIN_AUDIO_SECONDS = 0.8  # "sim", "não": mantém o veredito anterior
 # TitaNet em fala real (LibriSpeech): com 0,40 passam 0,2-0,5% das outras pessoas e o dono é recusado 0,6-3,5%.
@@ -36,7 +37,7 @@ OWNER_MIN_SIMILARITY = float(os.getenv("KIRA_OWNER_MIN_SIMILARITY", "0.45"))
 DOUBT_FLOOR = OWNER_MIN_SIMILARITY - 0.10
 TRUST_SECONDS = 10 * 60
 # Trecho curto (tosse, risada, fim de frase cortado, alguém passando) não desconfirma o dono ouvido há pouco. Medido na
-# sessão de 2026-10-24: todos os "voz desconhecida" errados foram trechos de 0,8-1,4 s logo depois de o Chefe ser
+# sessão de 2026-10-24: todos os "voz desconhecida" errados foram trechos de 0,8-1,4 s logo depois de o usuário ser
 # reconhecido, e um deles bloqueou o pedido de imagem que ele tinha acabado de fazer (4,7 s, nota 0,83).
 SHORT_SECONDS = 1.5
 SHORT_TRUST_SECONDS = 3 * 60
@@ -47,10 +48,12 @@ OWNER_OUTLIER_MIN_SIMILARITY = float(os.getenv("KIRA_OWNER_OUTLIER_MIN_SIMILARIT
 OWNER_OUTLIER_WINDOW_SECONDS = float(os.getenv("KIRA_OWNER_OUTLIER_WINDOW_SECONDS", "120"))
 OWNER_OUTLIER_MIN_CONFIRMATIONS = 2
 LEARN_MIN_SIMILARITY = 0.55
+LEARN_MIN_MARGIN = 0.12  # aprende só se esta voz ganhar da 2ª mais parecida com folga
 LEARN_MIN_SECONDS = 1.5
 LEARN_COOLDOWN_SECONDS = 30.0
 VERDICT_TTL_SECONDS = 45.0
-ASK_COOLDOWN_SECONDS = 10 * 60
+ASK_COOLDOWN_SECONDS = 20  # 2026-11-15 (o usuário): pergunta 2 vezes; na 3ª fala desconhecida a câmera grava escondida
+UNKNOWN_TURNS_TO_RECORD = 3
 # Cadastro: pelo menos 3 janelas boas e no mínimo metade da gravação com a mesma voz (o resto foi TV, outra pessoa).
 ENROLL_MIN_WINDOWS = 3
 ENROLL_MIN_CONSISTENT_SHARE = 0.5
@@ -141,6 +144,10 @@ class SpeakerGuard:
         self._strikes = 0
         self._strike_at = -STRIKE_WINDOW_SECONDS
         self._struck_verdict: Verdict | None = None
+        self._unknown_turns = 0
+        self._unknown_at = -STRIKE_WINDOW_SECONDS
+        self.ask_level = 0
+        self.pending_report: float | None = None  # hora da gravação que o usuário ainda não soube
         self._own_voice: np.ndarray | None = None
         if warm and self.active:  # sem voz do dono cadastrada o modelo nem é carregado
             threading.Thread(target=self._warm, name="speaker-guard-warm", daemon=True).start()
@@ -238,6 +245,12 @@ class SpeakerGuard:
         # não aprendiam), desde que a semelhança seja alta. Assim o perfil cobre todos os tons com o tempo.
         if learn is None and role == "owner" and owner[0] is not None and owner_score >= OWNER_MIN_SIMILARITY:
             learn = owner[0]
+        # Só a voz do DONO aprende sozinha, e só com folga clara sobre a 2ª voz mais parecida. Antes outras pessoas
+        # aprendiam a 0,55: o perfil "Maria" engoliu áudio de vídeo, TV e do próprio o usuário (394 amostras num dia,
+        # 2026-11-09) e passou a "ganhar" de todo mundo — a Kira recusava o usuário dizendo que era a irmã.
+        runner_up = next((sc for p, sc in ranked if learn is not None and p.profile_id != learn.profile_id), 0.0)
+        if learn is not None and (role != "owner" or score - runner_up < LEARN_MIN_MARGIN):
+            learn = None
         if learn is not None and score >= LEARN_MIN_SIMILARITY and seconds >= LEARN_MIN_SECONDS and now - self._learned_at.get(learn.profile_id, -LEARN_COOLDOWN_SECONDS) >= LEARN_COOLDOWN_SECONDS:
             self._learned_at[learn.profile_id] = now
             learned_profile = self._book.learn(learn, embedding)
@@ -280,10 +293,12 @@ class SpeakerGuard:
             return self._strikes
         self._struck_verdict = verdict
         now = self._clock()
-        if now - self._strike_at > STRIKE_WINDOW_SECONDS:
+        recent = now - self._strike_at <= STRIKE_WINDOW_SECONDS
+        if not recent:
             self._strikes = 0
         self._strike_at = now
-        self._strikes = min(self._strikes + 1, 4) if verdict.role == "unknown" else 1
+        # conhecida: 1 = explica, 2 = calada (nunca câmera/bloqueio); desconhecida sobe até 4
+        self._strikes = min(self._strikes + 1, 4) if verdict.role == "unknown" else (2 if recent and self._strikes else 1)
         level = self._strikes
         logger.info("SPEAKER_STRIKE level=%d role=%s", level, verdict.role)
         if level >= 3 and self._on_escalate is not None:
@@ -292,17 +307,20 @@ class SpeakerGuard:
 
     def refusal(self, verdict: Verdict, level: int = 1) -> str:
         if verdict.role == "known":
+            if level >= 2:  # já explicou nesta janela: calada (2026-11-09: dezenas de "Bloqueio por causa da voz")
+                return (f"BLOQUEADO (voz de {verdict.name}, não do {self._owner_label}). Não execute. NÃO fale nada agora: "
+                        "já avisou há pouco.")
             return (f"BLOQUEADO: a voz deste pedido é de {verdict.name} (conhecida, mas não é o {self._owner_label}); só o "
-                    f"{self._owner_label} pode pedir ações. Não execute nem diga que fez. Explique em uma frase.")
+                    f"{self._owner_label} pode pedir ações. Não execute nem diga que fez. Explique em uma frase curta, sem palavrão.")
         kind = f" Parece uma voz {verdict.kind}." if verdict.kind else ""
         base = (f"BLOQUEADO: voz desconhecida; só o {self._owner_label} pode pedir ações.{kind} Não execute nem diga que fez. "
                 f"Não chame a pessoa de {self._owner_label}. Se ela disser o nome, chame registrar_voz. ")
         steps = {
-            1: "Diga que só obedece ao Chefe e pergunte, do seu jeito, quem está falando.",
-            2: ("É a segunda tentativa: seja dura e agressiva de verdade, sem brincadeira. Diga que já avisou, que não "
-                "obedece estranho e exija saber quem é, agora."),
+            1: f"Diga em UMA frase curta, sem palavrão, que só obedece ao {kira_user_name()} e pergunte quem está falando.",
+            2: (f"Já avisou há pouco: NÃO fale nada agora (fique em silêncio; o {kira_user_name()} não quer a Kira repetindo "
+                "'bloqueio' para a casa inteira)."),
             3: ("Terceira tentativa: o sistema JÁ LIGOU a câmera de segurança e está GRAVANDO a pessoa (não chame "
-                "nenhuma ferramenta). Diga isso, agressiva, que o Chefe vai ver quem mexeu no computador, e exija o nome."),
+                f"nenhuma ferramenta). Diga isso, agressiva, que o {kira_user_name()} vai ver quem mexeu no computador, e exija o nome."),
             4: ("Quarta tentativa: diga, curta e agressiva, que avisou e que está bloqueando o computador agora. "
                 "O bloqueio já foi acionado pelo sistema (não chame nenhuma ferramenta)."),
         }
@@ -315,8 +333,30 @@ class SpeakerGuard:
             return None
         if self._clock() - self._asked_at < ASK_COOLDOWN_SECONDS:
             return None
-        self._previous_asked_at, self._asked_at = self._asked_at, self._clock()
+        now = self._clock()
+        if now - self._unknown_at > STRIKE_WINDOW_SECONDS:
+            self._unknown_turns = 0
+        self._unknown_at = now
+        self._unknown_turns += 1
+        self.ask_level = self._unknown_turns
+        if self._unknown_turns == UNKNOWN_TURNS_TO_RECORD:
+            logger.info("SPEAKER_UNKNOWN_RECORD turns=%d", self._unknown_turns)
+            self.pending_report = now
+            if self._on_escalate is not None:
+                self._on_escalate(3)
+        self._previous_asked_at, self._asked_at = self._asked_at, now
         return verdict
+
+    def take_report(self) -> str:
+        """O o usuário voltou (voz dele): conta da gravação feita enquanto ele não estava. Só uma vez."""
+        verdict = self.current()
+        if self.pending_report is None or verdict is None or verdict.role != "owner":
+            return ""
+        when = time.strftime("%H:%M", time.localtime(self.pending_report)) if self.pending_report > 1e9 else "agora há pouco"
+        self.pending_report = None
+        self._unknown_turns = 0
+        return (f"Enquanto o {kira_user_name()} não estava, uma voz desconhecida conversou com você e a câmera de segurança gravou um vídeo "
+                f"(às {when}), salvo na pasta Vídeos, Kira Segurança. Conte isso a ele agora, em uma ou duas frases.")
 
     def cancel_ask(self) -> None:
         """A pergunta não saiu (era ruído): a próxima voz desconhecida de verdade ainda pode ser perguntada."""

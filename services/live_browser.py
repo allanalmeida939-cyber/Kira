@@ -3,7 +3,7 @@ página transmitida para a aba Internet (screencast do Chromium: um quadro só q
 
 Roda numa thread própria, com o próprio laço de eventos: se o Chromium travar ou demorar, o backend e a conversa não
 sentem. Sobe sob demanda e fecha sozinho depois de um tempo parado (ninguém vendo e nenhuma tarefa). O perfil fica
-salvo (logins continuam). Só abre http/https; download só durante uma tarefa pedida pelo Chefe (vai para a pasta
+salvo (logins continuam). Só abre http/https; download só durante uma tarefa pedida pelo o usuário (vai para a pasta
 Downloads); janela nova (pop-up) vira a página ativa.
 """
 
@@ -29,7 +29,7 @@ SHARPNESS = 1.5
 NAV_TIMEOUT_MS = 30000
 ACTION_TIMEOUT_MS = 8000
 CALL_TIMEOUT_S = 45.0
-MAX_FPS = 8
+MAX_FPS = 12  # 2026-11-22: a aba Internet da WPF decodifica fora da janela; 12 quadros/s fica fluido
 SEARCH_URL = "https://www.google.com/search?hl=pt-BR&q="
 SAFE_KEYS = frozenset({
     "Enter", "Tab", "Escape", "Backspace", "Delete", "Space", "Home", "End", "PageUp", "PageDown",
@@ -268,7 +268,7 @@ class LiveBrowser:
         await self._sync_screencast()
 
     async def _on_download(self, download: Any) -> None:
-        """Download só durante uma tarefa (o Chefe pediu); fora disso é cancelado. Vai para a pasta Downloads, sem sobrescrever."""
+        """Download só durante uma tarefa (o usuário pediu); fora disso é cancelado. Vai para a pasta Downloads, sem sobrescrever."""
         if self.busy <= 0:
             await download.cancel()
             logger.info("LIVE_BROWSER_DOWNLOAD_BLOCKED reason=no_task")
@@ -421,6 +421,29 @@ class LiveBrowser:
                 raise
 
         return await self._call(job, timeout)
+
+    async def with_hidden_page(self, work: Callable[[Any], Awaitable[Any]], timeout: float = 240.0) -> Any:
+        """Roda work(page) numa aba à parte (não mexe na aba que o usuário vê) e fecha a aba no fim."""
+        async def job() -> Any:
+            await self._ensure()
+            page = await self._context.new_page()
+            self._background[id(page)] = page
+            try:
+                return await work(page)
+            finally:
+                self._background.pop(id(page), None)
+                try:
+                    await page.close()
+                except Exception:  # noqa: BLE001
+                    pass
+        return await self._call(job, timeout)
+
+    async def cookies(self, url: str) -> list[dict[str, Any]]:
+        """Cookies do perfil do navegador (login do usuário) para um site; usado pelo vigia do Instagram (2026-11-14)."""
+        async def read() -> list[dict[str, Any]]:
+            await self._ensure()
+            return await self._context.cookies(url)
+        return await self._call(read)
 
     async def state(self) -> dict[str, Any]:
         if self._context is None or self._loop is None:

@@ -1,4 +1,6 @@
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import json
 import logging
@@ -20,7 +22,7 @@ WAKE_ACK_PHRASES: dict[str, list[str]] = {
         "Oi chefe, to aqui. Pode falar.",
         "Aqui chefe, manda.",
         "To de volta. Pode falar.",
-        "Oi Chefe, to aqui.",
+        f"Oi {kira_user_name()}, to aqui.",
     ],
     "wake_command": [
         "To aqui. Ja vou fazer isso.",
@@ -42,7 +44,7 @@ WAKE_ACK_PHRASES: dict[str, list[str]] = {
     ],
     "wake_long": [
         "Oi chefe, to aqui. Tava em modo economia, mas ja to voltando. Pode falar.",
-        "Oi Chefe, to aqui. Dei uma olhada no sistema e ta tudo certo. Pode falar.",
+        f"Oi {kira_user_name()}, to aqui. Dei uma olhada no sistema e ta tudo certo. Pode falar.",
     ],
 }
 

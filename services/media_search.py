@@ -223,6 +223,7 @@ class MediaSearchService:
                     "title": _text(str(page.get("title") or "").removeprefix("File:"), 160) or "Imagem do Commons",
                     "caption": caption,
                     "imageUrl": proxied_url(image_url),
+                    "_raw": image_url,  # para a cancela (image_gate) olhar a miniatura
                     "source": "Wikimedia Commons",
                     "sourceUrl": source_url,
                     "license": license_name,
@@ -283,12 +284,17 @@ class MediaSearchService:
                     merged.append(image)
         return merged[:MAX_IMAGES]
 
-    async def specific_images(self, query: str) -> list[dict[str, object]]:
+    async def specific_images(self, query: str, topic: str | None = None, gate: bool = True) -> list[dict[str, object]]:
         """Busca direta no Commons pela consulta exata (ex.: 'Pripyat before 1986'), sem resolver artigo."""
         verify = await ensure_tls()
         headers = {"User-Agent": self.user_agent, "Accept": "application/json"}
         async with httpx.AsyncClient(timeout=httpx.Timeout(HTTP_TIMEOUT_SECONDS), headers=headers, transport=self._transport, verify=verify) as client:
-            return await self._commons_pages(client, {"generator": "search", "gsrsearch": query, "gsrnamespace": 6, "gsrlimit": MAX_IMAGES})
+            found = await self._commons_pages(client, {"generator": "search", "gsrsearch": query, "gsrnamespace": 6, "gsrlimit": MAX_IMAGES})
+        from services.image_gate import filter_images
+
+        if not gate:  # quem chama confere depois, uma vez só (a história tem prazo curto)
+            return found
+        return await filter_images(topic or query, found, transport=self._transport)
 
     async def _openverse_images(self, client: httpx.AsyncClient, query: str) -> list[dict[str, object]]:
         payload = await self._json_get(
@@ -314,6 +320,7 @@ class MediaSearchService:
                 {
                     "title": _text(item.get("title"), 160) or "Imagem Openverse",
                     "imageUrl": proxied_url(image_url),
+                    "_raw": image_url,  # para a cancela (image_gate) olhar a miniatura
                     "source": "Openverse",
                     "sourceUrl": source_url,
                     "license": license_name,
@@ -368,7 +375,7 @@ class MediaSearchService:
             for v in videos
         ]
 
-    async def _search_kind(self, query: str, kind: str, language: str) -> tuple[list[dict[str, object]], list[str]]:
+    async def _search_kind(self, query: str, kind: str, language: str, gate: bool = True) -> tuple[list[dict[str, object]], list[str]]:
         failures: list[str] = []
         headers = {"User-Agent": self.user_agent, "Accept": "application/json"}
         timeout = httpx.Timeout(HTTP_TIMEOUT_SECONDS)
@@ -391,8 +398,22 @@ class MediaSearchService:
                 failures.append(kind)
                 continue
             normalized.extend(response)
-        if kind == "images":
+        if kind == "images" and not gate:  # quem chama confere depois (história: uma cancela só no fim)
             return normalized[:MAX_IMAGES], failures
+        if kind == "images":
+            from services.image_gate import english_query, filter_images
+
+            kept = await filter_images(query, normalized[:MAX_IMAGES], transport=self._transport)
+            en = english_query(query)
+            if len(kept) < 3 and en and en.lower() != query.lower():
+                # sobrou pouca foto boa: tenta de novo com a busca em inglês que a cancela sugeriu (o Commons é em inglês)
+                try:
+                    extra = await self.specific_images(en, topic=query)
+                except Exception:  # noqa: BLE001
+                    extra = []
+                seen = {img.get("imageUrl") for img in kept}
+                kept += [img for img in extra if img.get("imageUrl") not in seen]
+            return kept[:MAX_IMAGES], failures
         if kind == "videos":
             return normalized[:MAX_VIDEOS], failures
         return normalized[:1], failures
@@ -405,6 +426,7 @@ class MediaSearchService:
         image_query: str | None = None,
         language: str = "pt",
         reserve_slot: bool = True,
+        gate: bool = True,
     ) -> dict[str, object]:
         query = _safe_query(image_query or topic)
         normalized_kinds = tuple(kind for kind in (kinds or ["images", "articles", "videos"]) if kind in VALID_KINDS)
@@ -419,7 +441,7 @@ class MediaSearchService:
             result["rate_limited"] = True
             return result
         for kind in normalized_kinds:
-            values, failures = await self._search_kind(query, kind, _safe_language(language))
+            values, failures = await self._search_kind(query, kind, _safe_language(language), gate=gate)
             result[kind] = values
             if failures:
                 result["failures"] = [*result["failures"], *failures]

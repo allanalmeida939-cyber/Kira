@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 KeyType = Literal["text", "tts"]
 
-DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent / "api_keys_config.json"
+DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent / "data" / "api_keys_config.json"
 _PLACEHOLDER_FRAGMENTS = (
     "CHAVE_API_AQUI",
     "REPLACE_WITH",

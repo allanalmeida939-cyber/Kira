@@ -80,7 +80,7 @@ export function createGodsEye3d({ container, documentRef = globalThis.document, 
           container, style: STYLE_3D, center: [lon, lat], zoom: 17.2, pitch: 62, bearing: -30, maxPitch: 75,
           antialias: false, attributionControl: { compact: true },
         });
-        // o Chefe mexeu: a câmera para de girar e fica onde ele deixou
+        // o Alan mexeu: a câmera para de girar e fica onde ele deixou
         for (const event of ['mousedown', 'wheel', 'touchstart']) map.on(event, stopOrbit);
       } else {
         map.jumpTo({ center: [lon, lat], zoom: 17.2, pitch: 62, bearing: -30 });

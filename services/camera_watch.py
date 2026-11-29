@@ -7,6 +7,8 @@ primeira vez. Fotos de "olhar" ficam em cache/vision/imagens (no máximo 30); as
 """
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import asyncio
 import logging
@@ -233,7 +235,7 @@ class Models:
             if self._detector is None:
                 self._detector = vision.ObjectDetector.create_from_options(vision.ObjectDetectorOptions(
                     base_options=mp_tasks.BaseOptions(model_asset_path=str(self._folder / "efficientdet_lite0.tflite")),
-                    score_threshold=0.35, max_results=15))
+                    score_threshold=0.55, max_results=15))  # 0.35 marcava cabeceira de cama como "toilet" (2026-11-23)
             image = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
             result = self._detector.detect(image)
         out = []
@@ -306,7 +308,7 @@ class CameraWatch:
         self.last_gesture = ""
         from services.face_book import FaceBook
 
-        self.faces = FaceBook()  # quem é quem: rostos cadastrados pelo Chefe
+        self.faces = FaceBook()  # quem é quem: rostos cadastrados pelo o usuário
 
     def image_path(self, name: str) -> Path | None:
         if not IMAGE_RE.fullmatch(str(name or "")):
@@ -526,7 +528,7 @@ def narration(facts: dict[str, Any]) -> str:
     """O que a Kira fala: só os fatos que voltaram."""
     action = facts.get("acao")
     if not facts.get("ok"):
-        return f"Não deu: {facts.get('erro') or 'a câmera não respondeu'}. Diga isso ao Chefe."
+        return f"Não deu: {facts.get('erro') or 'a câmera não respondeu'}. Diga isso ao {kira_user_name()}."
     if action == "olhar":
         objects = ", ".join(f"{count} {name}" for name, count in list(facts["objetos"].items())[:8]) or "nada que eu reconheça"
         dark = " A imagem está bem escura." if facts.get("brilho", 100) < 35 else ""
@@ -535,7 +537,7 @@ def narration(facts: dict[str, Any]) -> str:
             f" {facts['rostos_desconhecidos']} rosto(s) que eu não conheço." if facts.get("rostos_desconhecidos") else "")
         return (f"Câmera às {facts['hora']}: {facts['pessoas']} pessoa(s);{who} objetos: {objects}.{dark} A foto está na tela. "
                 "A detecção é automática e pode errar: diga isso se não tiver certeza. Daqui a pouco a própria imagem "
-                "chega na conversa: se o Chefe perguntar detalhes, olhe a imagem.")
+                f"chega na conversa: se o {kira_user_name()} perguntar detalhes, olhe a imagem.")
     if action == "vigiar":
         return (f"Vigia ligado por até {facts['minutos']} minutos: olho a câmera 1 vez por segundo; se aparecer alguém, "
                 "aviso falando, no sininho e nos destinos de aviso cadastrados, e guardo a foto em Vídeos, Kira Segurança.")

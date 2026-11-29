@@ -8,7 +8,7 @@ const TITLE_VISIBLE_HEIGHT = 36;
 const Z_BASE = 340;
 const Z_PINNED = 7900;
 const Z_MAX = 8000;
-const CLOSE_ANIMATION_MS = 240;
+const CLOSE_ANIMATION_MS = 180;
 /** O ponteiro saiu da área desta janela (arrastando um painel para outra janela da Kira). */
 function isOutside(win, event) {
   const x = Number(event?.clientX);
@@ -41,7 +41,7 @@ function animSpeed(win) {
   }
 }
 // Troca de destaque: o painel anterior encolhe e desliza para o lado neste tempo (só left/top/transform).
-const STAGE_MOVE_MS = 520;
+const STAGE_MOVE_MS = 320;
 const SNAP_THRESHOLD = 18;
 const LAYOUT_STORAGE_KEY = 'kira.ui.layout.v1';
 const DRAG_THRESHOLD = 4;
@@ -222,6 +222,8 @@ export class WindowManager {
     }
     this._render(record);
     if (!existing && record.createdBy === 'kira') this._spawnFromOrb(record, bounds);
+    // painel novo (ou reaberto com foco) vira a aba ativa: antes nascia escondido atrás da aba antiga (2026-11-15)
+    if (this._isMediaKind(panelKind) && options.focus !== false) this._mediaTabId = id;
     if (this._isMediaKind(panelKind)) this.placeMediaPanels();
     if (!existing && !persisted && options.x == null && options.y == null) this._settleAfterLayout(record);
     this._armAutoClose(record);
@@ -570,7 +572,7 @@ export class WindowManager {
     element.style.setProperty('--kui-spawn-x', `${Math.round(bounds.width / 2 - (record.x + record.width / 2))}px`);
     element.style.setProperty('--kui-spawn-y', `${Math.round(bounds.height / 2 - (record.y + record.height / 2))}px`);
     element.dataset.kuiSpawn = 'orb';
-    // Sorteio (pedido do Chefe, 2026-11-05): feixe que se divide, onda de choque ou portal. Só transform/opacity/clip.
+    // Sorteio (pedido do Alan, 2026-11-05): feixe que se divide, onda de choque ou portal. Só transform/opacity/clip.
     const fx = ['feixe', 'onda', 'portal'][Math.floor(Math.random() * 3)];
     element.dataset.kuiFx = fx;
     if (fx === 'portal' || reducedMotion(this.window) || typeof this.document?.createElement !== 'function') return;

@@ -1,10 +1,11 @@
-"""AppFlowy (Notion grátis e local) pela Kira (2026-11-06): instalar (só com o Chefe confirmando), abrir, ensinar e criar.
+"""AppFlowy (Notion grátis e local) pela Kira (2026-11-06): instalar (só com o usuário confirmando), abrir, ensinar e criar.
 
 O app desktop não tem API local (a API REST é só do AppFlowy Cloud): 'criar' põe o conteúdo em Markdown no
-copiar/colar e abre o AppFlowy para o Chefe colar com Ctrl+V (o AppFlowy converte o Markdown em blocos).
+copiar/colar e abre o AppFlowy para o usuário colar com Ctrl+V (o AppFlowy converte o Markdown em blocos).
 """
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import asyncio
 import os
@@ -51,9 +52,9 @@ class AppFlowyToolsMixin:
     @function_tool(
         name="appflowy",
         description=(
-            "AppFlowy = Notion grátis que roda no PC do Chefe (páginas, Kanban, tabelas, calendário). acao: "
+            f"AppFlowy = Notion grátis que roda no PC do {kira_user_name()} (páginas, Kanban, tabelas, calendário). acao: "
             "ensinar (guia passo a passo; explique por partes, perguntando se ele quer ver o próximo) | abrir | "
-            "instalar (NUNCA sem o Chefe pedir; a 1ª chamada só pede confirmação: pergunte e chame de novo com confirmar=true) | "
+            f"instalar (NUNCA sem o {kira_user_name()} pedir; a 1ª chamada só pede confirmação: pergunte e chame de novo com confirmar=true) | "
             "criar (conteudo = a página em Markdown, com # títulos, listas, - [ ] tarefas, tabelas: vai para o copiar/colar e o "
             "AppFlowy abre; diga a ele para criar uma página e colar com Ctrl+V)."
         ),
@@ -66,7 +67,7 @@ class AppFlowyToolsMixin:
             if find_exe():
                 return "O AppFlowy já está instalado. Posso abrir."
             if not confirmar:
-                return "Confirme com o Chefe antes: 'Posso instalar o AppFlowy (grátis, ~100 MB, pelo winget)?' Só então chame com confirmar=true."
+                return f"Confirme com o {kira_user_name()} antes: 'Posso instalar o AppFlowy (grátis, ~100 MB, pelo winget)?' Só então chame com confirmar=true."
             result = await asyncio.to_thread(install)
             return "Instalei o AppFlowy. Quer que eu abra?" if result == "ok" else f"A instalação falhou: {result}"
         if acao in {"abrir", "criar"}:

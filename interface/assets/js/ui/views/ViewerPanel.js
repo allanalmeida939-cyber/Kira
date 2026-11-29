@@ -5,6 +5,8 @@ const SPOKEN_WINDOW_WORDS = 40;
 // Falando há este tempo sem a imagem trocar (as palavras do momento não apareceram): avança uma. Antes a imagem empacava
 // ou pulava direto para o fim da história (teste de Chernobyl: 1ª imagem aos 17 s, a 2ª já era a última).
 export const BEAT_FALLBACK_MS = 10000;
+// cada imagem fica pelo menos isso na tela (antes a fala acumulada pulava 3-4 imagens seguidas ao abrir)
+export const MIN_BEAT_MS = 4500;
 const CAPTION_MAX = 90;
 
 function setVisible(node, visible) {
@@ -65,17 +67,19 @@ function applyViewerVariation(container, props, view) {
   const pick = (v) => { host.dataset.viewerV = v; };
   const asked = safeText(props?.estilo).toLowerCase();
   if (VIEWER_VARIACOES.includes(asked)) { pick(asked); return; }
-  pick(VIEWER_VARIACOES[Math.floor(Math.random() * VIEWER_VARIACOES.length)]);
+  // sorteio só entre as escuras (com a cara da Kira); polaroid (branca) só se pedirem
+  const pool = VIEWER_VARIACOES.filter((v) => v !== 'polaroid');
+  pick(pool[Math.floor(Math.random() * pool.length)]);
   if (typeof view?.fetch !== 'function') return;
   view.fetch('/api/quadro/estilos').then((r) => r.json()).catch(() => ({})).then((saved) => {
     const fixed = safeText(saved?.imagens).toLowerCase();
-    if (VIEWER_VARIACOES.includes(fixed)) { pick(fixed); return; }
+    if (VIEWER_VARIACOES.includes(fixed) && fixed !== 'polaroid') { pick(fixed); return; }
     // sem fixo: avisa qual saiu, para o "gostei, mantém esse" saber o que salvar
     view.fetch('/api/quadro/visto', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tipo: 'imagens', estilo: host.dataset.viewerV }) }).catch(() => {});
   });
 }
 
-export function createViewerPanel({ documentRef = globalThis.document, imageFactory, now = () => Date.now() } = {}) {
+export function createViewerPanel({ documentRef = globalThis.document, imageFactory, now = () => Date.now(), minBeatMs = MIN_BEAT_MS } = {}) {
   return {
     mount(container, context) {
       const documentForPanel = container.ownerDocument || documentRef;
@@ -190,15 +194,18 @@ export function createViewerPanel({ documentRef = globalThis.document, imageFact
         if (segments.size > 8) segments.delete(segments.keys().next().value);
         spoken = words([...segments.values()].join(' ')).slice(-SPOKEN_WINDOW_WORDS);
         if (paused || !beats.length || current < 0) return;
+        if (now() - changedAt < minBeatMs) return; // a fala anda, mas a imagem segura um pouco
         const target = nextSpokenBeat(beats, current, spoken);
         if (target >= 0) { segments.clear(); select(target); return; }
         if (now() - changedAt >= BEAT_FALLBACK_MS && current + 1 < beats.length) select(current + 1);
       };
       view.addEventListener?.('kira:spoken', onSpoken);
       // sem aviso de fala (celular, janela extra): a história anda sozinha a cada BEAT_FALLBACK_MS
+      // história por texto: cada imagem fica o tempo de ler a frase dela (beat.ms); sem isso, 10 s
       const ticker = view.setInterval?.(() => {
-        if (!paused && current >= 0 && current + 1 < beats.length && now() - changedAt >= BEAT_FALLBACK_MS) select(current + 1);
-      }, 2000);
+        const wait = beats[current]?.ms || BEAT_FALLBACK_MS;
+        if (!paused && current >= 0 && current + 1 < beats.length && now() - changedAt >= wait) select(current + 1);
+      }, 1000);
       ticker?.unref?.(); // no Node (testes) o relógio não segura o processo; no navegador não muda nada
 
       const render = (props = {}) => {
@@ -214,6 +221,7 @@ export function createViewerPanel({ documentRef = globalThis.document, imageFact
           id: safeText(beat?.id), src: safeImage(beat?.imageUrl), caption: shortCaption(beat?.caption),
           source: safeText(beat?.source), license: safeText(beat?.license),
           keywords: (Array.isArray(beat?.keywords) ? beat.keywords : []).map((key) => fold(key)).filter(Boolean),
+          ms: Math.max(0, Math.min(30000, Number(beat?.ms) || 0)), // texto: tempo de leitura da frase
         });
         if (!Array.isArray(props.beats)) {
           const single = parse({ imageUrl: props.imageUrl || props.image, caption: props.caption || props.title, source: props.source, license: props.license });

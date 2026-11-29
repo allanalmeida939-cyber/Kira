@@ -31,7 +31,7 @@ CAPTION_MAX = 90
 SEARCH_CONCURRENCY = 6
 # O plano chega com a Kira já falando: a imagem do 1º momento vai para a tela assim que sai (não espera as outras), e
 # o plano inteiro tem um limite; momento mais lento que isso fica com uma imagem do assunto.
-PLAN_FIRST_SECONDS = 4.0
+PLAN_FIRST_SECONDS = 2.5  # 2026-11-22: primeira imagem mais cedo
 PLAN_TOTAL_SECONDS = 8.0
 GATE = Callable[[], Awaitable[object]]
 NO_TOPIC = "Não identifiquei um assunto para pesquisar; nada foi aberto."
@@ -133,7 +133,8 @@ class MediaStory:
             "query": self._topic, "title": self._topic, "activeBeat": beat["id"],
             "beats": [
                 {"id": b["id"], "imageUrl": b["item"]["imageUrl"], "caption": b["caption"], "keywords": b["keywords"],  # type: ignore[index]
-                 "source": b["item"].get("source", ""), "license": b["item"].get("license", "")}  # type: ignore[union-attr]
+                 "source": b["item"].get("source", ""), "license": b["item"].get("license", ""),  # type: ignore[union-attr]
+                 "ms": int(b.get("ms") or 0)}  # texto: quanto tempo a frase leva para ser lida (sem fala para sincronizar)
                 for b in self._beats
             ],
             "imageUrl": item["imageUrl"], "caption": beat["caption"],  # type: ignore[index]
@@ -170,7 +171,8 @@ class MediaStory:
 
     async def _open(self, plan_id: int) -> None:
         asked_at = time.monotonic()
-        if self._gate is not None:
+        # por texto não há fala para esperar: abre na hora (a espera da fala levava ~17 s até desistir)
+        if self._gate is not None and not getattr(self, "_no_gate", False):
             await self._gate()
         if time.monotonic() - asked_at > 40.0:
             # esperou a narração tempo demais: abrir agora seria imagem "do nada" fora do assunto (2026-11-05 12:02)
@@ -214,7 +216,7 @@ class MediaStory:
         await self._open(self._plan_id)
         return {"ok": True, "summary": f"Mostrando imagens de {cleaned}. Para narrar, use plan_visuals com os momentos."}
 
-    async def plan(self, topic: str, beats: list[dict[str, object]]) -> dict[str, object]:
+    async def plan(self, topic: str, beats: list[dict[str, object]], *, wait_speech: bool = True) -> dict[str, object]:
         """Uma imagem boa por momento declarado, na ordem da narração; abre depois da primeira frase."""
         cleaned = clean_topic(topic)
         wanted = [b for b in beats if isinstance(b, dict) and clean_topic(str(b.get("query") or b.get("beat") or ""))][:MAX_BEATS]
@@ -223,12 +225,18 @@ class MediaStory:
             return {"ok": False, "summary": NO_TOPIC}
         self._plan_id += 1
         plan_id = self._plan_id
+        self._no_gate = not wait_speech
         limit = asyncio.Semaphore(SEARCH_CONCURRENCY)
 
         async def search(query: str) -> list[dict[str, object]]:
             async with limit:
                 try:
-                    return await self._media.specific_images(query[:160])
+                    # 2026-11-22: sem a cancela em cada busca (estourava o prazo e a história ficava sem imagem);
+                    # ela roda uma vez só nas imagens escolhidas, logo abaixo
+                    try:
+                        return await self._media.specific_images(query[:160], gate=False)
+                    except TypeError:  # busca sem a opção (testes)
+                        return await self._media.specific_images(query[:160])
                 except Exception:
                     return []
 
@@ -244,7 +252,10 @@ class MediaStory:
             # O Commons busca quase só em inglês: o artigo da Wikipédia em português do momento acha as fotos.
             async with limit:
                 try:
-                    article = await self._media.search_topic(query[:160], kinds=["images"], language="pt", reserve_slot=False)
+                    try:
+                        article = await self._media.search_topic(query[:160], kinds=["images"], language="pt", reserve_slot=False, gate=False)
+                    except TypeError:  # busca sem a opção (testes)
+                        article = await self._media.search_topic(query[:160], kinds=["images"], language="pt", reserve_slot=False)
                 except Exception:
                     article = {}
             images = [i for i in (article.get("images") or []) if isinstance(i, dict)]
@@ -260,10 +271,14 @@ class MediaStory:
             planned: list[dict[str, object]] = []
             for beat, found in zip(wanted, results):
                 label = str(beat.get("beat") or "")
+                beat_words = [w for w in keywords(label, beat.get("caption")) if w not in topic_words]
                 item = next((c for c in _rank_for_beat(found, label, topic_words) if _image_key(c) and _image_key(c) not in used), None)
+                # 2026-11-22: marca se a foto escolhida cita o momento/assunto; a Kira recebe o título REAL (não inventa)
+                exact = item is not None and (_mentions(item, beat_words, 1) or _mentions(item, sorted(topic_words), 1))
                 # Sem imagem do momento: uma imagem do assunto, com legenda do assunto (nunca afirmar que mostra o momento).
                 caption = _short(beat.get("caption") or label or cleaned) if item is not None else _short(topic)
                 if item is None:
+                    exact = False
                     item = next((c for c in topic_pool if _image_key(c) and _image_key(c) not in used and not _off_topic(c)
                                  and _mentions(c, sorted(topic_words), min(2, len(topic_words)))), None)
                 if item is None:
@@ -271,11 +286,13 @@ class MediaStory:
                 used.add(_image_key(item))
                 # Palavras do assunto ("brasil") aparecem em todos os momentos e adiantariam a troca de imagem.
                 own = [w for w in keywords(label, beat.get("caption")) if w not in topic_words] or keywords(label, beat.get("caption"))
-                planned.append({"id": f"b{len(planned) + 1}", "item": item, "caption": caption, "keywords": own})
+                planned.append({"id": f"b{len(planned) + 1}", "item": item, "caption": caption, "keywords": own,
+                                "ms": int(beat.get("ms") or 0), "exact": exact})
             return planned
 
         # 1º momento na tela assim que sair.
         await asyncio.wait({tasks[0]}, timeout=PLAN_FIRST_SECONDS)
+        logger.info("MEDIA_STORY_FIRST_WAIT seconds=%.1f done=%s", asyncio.get_running_loop().time() - started, tasks[0].done())
         if plan_id != self._plan_id:
             logger.info("MEDIA_STORY_PLAN_SUPERSEDED topic=%r", cleaned[:80])
             return {"ok": False, "summary": "Plano substituído por um mais novo."}
@@ -283,7 +300,9 @@ class MediaStory:
             self._topic = cleaned
             self._beats = first
             self._warm()
+            t_open = asyncio.get_running_loop().time()
             await self._open(plan_id)
+            logger.info("MEDIA_STORY_OPEN_SECONDS %.1f", asyncio.get_running_loop().time() - t_open)
             logger.info("MEDIA_STORY_FIRST_BEAT_SHOWN seconds=%.1f", asyncio.get_running_loop().time() - started)
         remaining = max(0.5, PLAN_TOTAL_SECONDS - (asyncio.get_running_loop().time() - started))
         await asyncio.wait(set(tasks) | {pool_task}, timeout=remaining)
@@ -300,6 +319,19 @@ class MediaStory:
             "MEDIA_STORY_PLAN topic=%r beats=%s planned=%s own_images=%s",
             cleaned[:80], len(wanted), len(planned), sum(1 for found in results if found),
         )
+        if planned:
+            # cancela: uma olhada só em todas as escolhidas; tira as que não têm nada a ver com o assunto
+            try:
+                from services.image_gate import filter_images
+
+                good = await filter_images(str(topic), [b["item"] for b in planned])  # type: ignore[misc]
+                keep = {id(i) for i in good}
+                kept = [b for b in planned if id(b["item"]) in keep]
+                if kept and len(kept) < len(planned):
+                    logger.info("MEDIA_STORY_GATE removed=%d", len(planned) - len(kept))
+                    planned = [{**b, "id": f"b{n + 1}"} for n, b in enumerate(kept)]
+            except Exception as exc:  # noqa: BLE001
+                logger.info("MEDIA_STORY_GATE_SKIPPED reason=%s", type(exc).__name__)
         if not planned:
             return {"ok": False, "summary": f"Não encontrei imagens boas para {cleaned}."}
         self._topic = cleaned
@@ -308,8 +340,40 @@ class MediaStory:
         await self._open(plan_id)
         return {"ok": True, "summary": "ok", "beats": len(planned)}
 
+    def describe(self) -> dict[str, object]:
+        """O que está no visualizador agora, numerado, com o título REAL de cada imagem (para a Kira nunca inventar)."""
+        items = []
+        for n, b in enumerate(self._beats, 1):
+            item = b["item"]  # type: ignore[assignment]
+            items.append({
+                "numero": n,
+                "momento": b.get("caption"),
+                "o_que_a_imagem_e": _short(f"{item.get('title', '')} {item.get('description', '')}".strip(), 160) or "sem descrição",  # type: ignore[union-attr]
+                "fonte": item.get("source", ""),  # type: ignore[union-attr]
+                "combina_com_o_momento": bool(b.get("exact", True)),
+            })
+        return {"ok": True, "assunto": self._topic, "imagens": items,
+                "regra": "Se perguntarem o que está na tela, responda pelo 'o_que_a_imagem_e' (o título real), nunca pelo momento planejado. "
+                         "Se uma imagem não combina com o momento, admita."}
+
+    async def show_number(self, number: int) -> dict[str, object]:
+        """'Mostra a imagem 2 de novo': abre a imagem N da história atual."""
+        if not 1 <= number <= len(self._beats):
+            return {"ok": False, "summary": f"Só tenho {len(self._beats)} imagem(ns) nesta história."}
+        beat = self._beats[number - 1]
+        self._plan_id += 1
+        self._beats = [beat, *[b for b in self._beats if b is not beat]]
+        await self._publish()
+        return {"ok": True, "summary": f"Mostrando a imagem {number}: {beat.get('caption')}."}
+
     async def recall(self, description: str) -> dict[str, object]:
         """Reabre uma imagem ja mostrada, sem nova busca."""
+        import re as _re
+        ordinals = {"primeira": 1, "segunda": 2, "terceira": 3, "quarta": 4, "quinta": 5, "sexta": 6, "ultima": len(self._beats)}
+        m = _re.search(r"\b(\d{1,2})\b", description or "")
+        num = int(m.group(1)) if m else next((v for k, v in ordinals.items() if k in fold(description or "")), 0)
+        if num and self._beats:
+            return await self.show_number(num)
         self._prune()
         wanted = {w for w in keywords(description) if w not in RECALL_IGNORE}
         topic_words = set(keywords(self._topic))

@@ -1,7 +1,7 @@
 """Rotas do perfil comum do celular (services/guest_chat.py). Só chegam pelo portão, que marca o pedido com o perfil da
 sessão (X-Kira-Profile, X-Kira-Role); o dono tem a Kira inteira e não usa estas rotas.
 
-Cada função (voz, clima, notícias, cozinha, música, lembretes) só responde se o Chefe liberou para o perfil
+Cada função (voz, clima, notícias, cozinha, música, lembretes) só responde se o usuário liberou para o perfil
 (services/remote_access.py profile_features)."""
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ def create_guest_router(chat: GuestChat, *, profile_of: Callable[[str], dict[str
 
     @router.get("/api/guest/me")
     async def me(request: Request) -> dict[str, Any]:
-        """Nome, o que o Chefe liberou e os ajustes da própria pessoa (para o menu da tela)."""
+        """Nome, o que o usuário liberou e os ajustes da própria pessoa (para o menu da tela)."""
         profile = guest(request)
         features = profile_features(profile)
         return {"ok": True, "name": profile["name"], "features": features, "labels": GUEST_FEATURES,

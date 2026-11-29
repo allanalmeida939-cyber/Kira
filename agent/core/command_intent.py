@@ -94,6 +94,13 @@ _WAKEWORDS = (
     "okay",
 )
 
+# muletas de fala antes do pedido ("Tá, abre ele", "Então me abre isso")
+_FILLER_PREFIXES = (
+    "ta bom", "ta", "tah", "beleza", "blz", "entao", "agora", "e ai", "ai", "ah", "ahn", "hum", "olha", "certo",
+    "ok", "okay", "e", "so", "tipo", "isso", "pronto", "show",
+)
+_PRONOUN_PREFIXES = ("me", "pra mim", "para mim")
+
 _CASUAL_PREFIXES = (
     "vou ",
     "vou so ",
@@ -185,7 +192,16 @@ def classify_explicit_command(text: str) -> CommandIntentResult:
                 reason="wakeword_plus_casual_prefix",
             )
 
+    for _ in range(3):
+        before = stripped
+        stripped, _ = _strip_prefix(stripped, _FILLER_PREFIXES)
+        stripped, extra_wake = _strip_prefix(stripped, _WAKEWORDS)
+        wakeword = wakeword or extra_wake
+        stripped, _ = _strip_prefix(stripped, _POLITE_PREFIXES)
+        if stripped == before:
+            break
     stripped, request = _strip_prefix(stripped, _REQUEST_PREFIXES)
+    stripped, _ = _strip_prefix(stripped, _PRONOUN_PREFIXES)
     tokens = stripped.split()
     first_word = tokens[0] if tokens else ""
     if first_word in COMMAND_VERBS or (request and first_word in INFINITIVE_VERBS) or first_word.startswith(_IMPERATIVE_STEMS):

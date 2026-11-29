@@ -1,4 +1,6 @@
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import re
 
@@ -25,7 +27,7 @@ def _choose_address(text: str, *, context: str) -> str:
     folded = text.lower()
     if context == "light" and any(token in folded for token in ("hahaha", "kk", "de boa", "tranquilo")):
         return "homi"
-    # Varia sem estado global usando hash do texto: alterna entre Chefe e Chefe.
+    # Varia sem estado global usando hash do texto: alterna entre Chefe e o usuário.
     return "alan" if (sum(ord(ch) for ch in text) % 5 == 0) else "chefe"
 
 
@@ -54,7 +56,7 @@ def apply_kira_personality_style(text: str, context: str = "default") -> str:
 
     address = _choose_address(styled, context=context)
     if address == "alan":
-        return f"Chefe, {styled[0].lower() + styled[1:] if len(styled) > 1 else styled.lower()}"
+        return f"{kira_user_name()}, {styled[0].lower() + styled[1:] if len(styled) > 1 else styled.lower()}"
     if address == "homi":
         return f"Homi, {styled[0].lower() + styled[1:] if len(styled) > 1 else styled.lower()}"
     return f"Chefe, {styled[0].lower() + styled[1:] if len(styled) > 1 else styled.lower()}"

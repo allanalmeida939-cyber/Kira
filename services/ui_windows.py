@@ -1,6 +1,8 @@
 """Janelas satélite da Kira: perfis salvos (janelas fixas), janelas temporárias e abertura real no Windows."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import asyncio
 import copy
@@ -11,6 +13,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import time
 import unicodedata
 import uuid
@@ -27,7 +30,7 @@ logger = logging.getLogger("kira.app.ui_windows")  # filho de kira.app: vai para
 MAIN_WINDOW_ID = "w1"
 MAIN_TITLE = "Kira"  # título da janela principal (kira_app.py, create_window)
 MAX_EXTRA_WINDOWS = 3
-MAX_PROFILES = 5
+MAX_PROFILES = 20  # 2026-11-22: toda janela nova já é salva
 MAX_WIDGETS = 40
 WINDOW_ID_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
 ITEM_ID_RE = re.compile(r"^[a-z0-9_-]{1,40}$", re.IGNORECASE)
@@ -54,7 +57,7 @@ WIDGET_NAMES = {
     "image": "imagem", "text": "texto",
 }
 WINDOW_STATES = ("aberta", "minimizada", "maximizada")
-# Como o Chefe fala das janelas: "principal", "janela 2", "a segunda", "a janela nova", "a outra", o nome da fixa.
+# Como o usuário fala das janelas: "principal", "janela 2", "a segunda", "a janela nova", "a outra", o nome da fixa.
 MAIN_WORDS = frozenset({"", "1", "w1", "um", "principal", "janela principal", "janela 1", "janela um", "primeira", "primeira janela",
                         "tela principal", "kira", "janela da kira"})
 OTHER_WORDS = frozenset({"outra", "outra janela"})
@@ -91,8 +94,8 @@ def window_on_screen(title: str) -> bool | None:
         return None
 
 def floating_area(number: int | None = None) -> tuple[int, int, int, int]:
-    """Área útil (x, y, largura, altura) do monitor pedido (1 = principal) ou, sem pedido, do que tem a área de trabalho
-    à mostra (menos coberto por programas abertos). Os dois cobertos: o monitor 2 (onde o Chefe mais olha)."""
+    f"""Área útil (x, y, largura, altura) do monitor pedido (1 = principal) ou, sem pedido, do que tem a área de trabalho
+    à mostra (menos coberto por programas abertos). Os dois cobertos: o monitor 2 (onde o {kira_user_name()} mais olha)."""
     try:
         import ctypes
         from ctypes import wintypes
@@ -256,6 +259,7 @@ class WindowRecord:
     height: int = DEFAULT_SIZE[1]
     state: str = "aberta"
     handle: Any = field(default=None, repr=False)
+    opened_at: float = field(default_factory=time.monotonic, repr=False)
 
     @property
     def title(self) -> str:
@@ -361,6 +365,17 @@ class WindowRegistry:
         self._save()
         return profile
 
+    def rename_window(self, window_id: str, name: object) -> None:
+        """2026-11-22: renomeia a janela aberta (temporária também); se ela for fixa, o nome novo fica salvo."""
+        record = self._windows.get(window_id)
+        if record is None:
+            raise KeyError(window_id)
+        if record.profile_id:
+            self.update_profile(record.profile_id, name=name)
+            return
+        record.name = clean_name(name, record.name)
+        self._retitle(record)
+
     def duplicate_profile(self, pid: str) -> dict[str, Any]:
         source = self._profiles.get(pid)
         if source is None:
@@ -383,7 +398,25 @@ class WindowRegistry:
         return True
 
     # ---------- consulta ----------
+    def prune_missing(self) -> None:
+        """2026-11-22: janela desenhada pela WPF que não existe mais no Windows (a WPF fechou junto, caiu ou reiniciou sem
+        avisar) sai do registro; antes o painel Janelas e a Kira diziam "aberta" para uma janela que ninguém via."""
+        if sys.platform != "win32":
+            return
+        try:
+            import ctypes
+
+            find = ctypes.windll.user32.FindWindowW
+        except Exception:
+            return
+        for record in list(self._windows.values()):
+            if type(record.handle).__name__ != "_WpfSatelliteHandle" or time.monotonic() - record.opened_at < 12:
+                continue
+            if not find(None, record.title):
+                self._windows.pop(record.id, None)
+
     def list(self) -> list[dict[str, object]]:
+        self.prune_missing()
         return [r.as_dict() for r in sorted(self._windows.values(), key=lambda r: r.number)]
 
     def get(self, window_id: str) -> WindowRecord | None:
@@ -464,6 +497,7 @@ class WindowRegistry:
         return [r.id for r in sorted(self._windows.values(), key=lambda r: r.number) if self.is_shown(r.id)]
 
     def describe(self) -> str:
+        self.prune_missing()
         if not self._windows:
             return "Nenhuma janela extra aberta (só a principal)."
         parts = []
@@ -535,10 +569,11 @@ class WindowRegistry:
             await asyncio.sleep(0.25)
         return record.as_dict()
 
-    async def create_temporary(self) -> dict[str, object]:
-        taken = {r.name for r in self._windows.values()}
-        number = next(n for n in range(2, 20) if f"Janela {n}" not in taken and fold(f"Janela {n}") not in {fold(p["name"]) for p in self._profiles.values()})
-        return (await self._open(None, f"Janela {number}")).as_dict()
+    async def create_temporary(self, name: object = None) -> dict[str, object]:
+        f"""2026-11-22 ({kira_user_name()}): toda janela nova já nasce SALVA (fechar não apaga; só "Excluir", à mão ou por voz).
+        Com nome ("cria uma janela chamada Painel TV") ela já nasce com esse nome."""
+        profile = self.create_profile(name if str(name or "").strip() else None)
+        return (await self._open(profile, profile["name"])).as_dict()
 
     async def open_profile(self, pid: str) -> dict[str, object]:
         profile = self._profiles.get(pid)
@@ -590,6 +625,7 @@ class WindowRegistry:
 
     @staticmethod
     def _retitle(record: WindowRecord) -> None:
+        record.opened_at = time.monotonic()  # o título novo leva um instante para chegar à janela: não é "sumiu"
         try:
             if record.handle is not None:
                 record.handle.set_title(record.title)
@@ -756,7 +792,7 @@ def create_ui_windows_router(registry: WindowRegistry, *, token_provider: Callab
         body = body_of(payload)
         if body.get("profileId") is not None:
             return {"ok": True, "window": await guarded(registry.open_profile(valid_profile(str(body["profileId"]))))}
-        return {"ok": True, "window": await guarded(registry.create_temporary())}
+        return {"ok": True, "window": await guarded(registry.create_temporary(body.get("name")))}
 
     @router.patch("/api/ui/windows/{window_id}")
     async def patch_window(window_id: str, request: Request, payload: Any = Body(default=None), x_kira_internal: str | None = Hdr) -> dict[str, object]:
@@ -766,6 +802,8 @@ def create_ui_windows_router(registry: WindowRegistry, *, token_provider: Callab
         geometry = {k: body[k] for k in ("x", "y", "width", "height") if k in body}
         if registry.get(window_id) is None:
             raise HTTPException(status_code=404, detail="janela nao encontrada")
+        if body.get("name"):
+            registry.rename_window(window_id, body.get("name"))
         if geometry:
             return {"ok": True, "window": await guarded(registry.move(window_id, geometry))}
         return {"ok": True, "window": registry.get(window_id).as_dict()}  # type: ignore[union-attr]
@@ -789,6 +827,16 @@ def create_ui_windows_router(registry: WindowRegistry, *, token_provider: Callab
         authorize(request, x_kira_internal)
         valid_window(window_id)
         return {"ok": True, "window": await guarded(registry.remove_widget(window_id, kind))}
+
+    @router.post("/api/ui/windows/{window_id}/focus")
+    async def window_focus(window_id: str, request: Request, x_kira_internal: str | None = Hdr) -> dict[str, object]:
+        """2026-11-22: lista de janelas do menu da WPF: clicar numa janela aberta traz ela para a frente."""
+        authorize(request, x_kira_internal)
+        record = registry.get(valid_window(window_id))
+        if record is None:
+            raise HTTPException(status_code=404, detail="janela nao encontrada")
+        registry._focus(record)
+        return {"ok": True}
 
     @router.post("/api/ui/windows/{window_id}/hit")
     async def window_hit(window_id: str, request: Request, payload: Any = Body(default=None)) -> dict[str, object]:
@@ -829,7 +877,7 @@ def create_ui_windows_router(registry: WindowRegistry, *, token_provider: Callab
             dest = MAIN_WINDOW_ID if outside else (visible[0] if visible else (opened[0] if opened else None))
         if dest is None:
             text = f"A {to_ref or 'janela'} não está aberta." if opened else "Não há janela extra aberta: só a principal."
-            return {"ok": True, "moved": [], "summary": text + " Se o Chefe quiser, abra uma com open_window e mova de novo."}
+            return {"ok": True, "moved": [], "summary": text + f" Se o {kira_user_name()} quiser, abra uma com open_window e mova de novo."}
         result = await panels.move_target(target, dest, source=source)
         name = registry.spoken_name(dest)
         if result.get("moved"):

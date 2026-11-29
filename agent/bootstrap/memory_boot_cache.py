@@ -1,4 +1,6 @@
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import json
 import logging
@@ -94,7 +96,7 @@ def write_memory_boot_context(
     payload = {
         "ok": True,
         "source": source,
-        "user_id": str(user_id or "").strip() or "Chefe",
+        "user_id": str(user_id or "").strip() or f"{kira_user_name()}",
         "memory_str": str(memory_str or ""),
         "messages": messages,
         "items": len(messages),
@@ -126,6 +128,6 @@ def read_memory_boot_context(*, max_age_seconds: int = 900) -> tuple[ChatContext
     if not isinstance(messages, list):
         raise ValueError("memory boot cache messages missing")
     chat_ctx = messages_to_chat_context(messages)
-    user_id = str(payload.get("user_id") or "").strip() or "Chefe"
+    user_id = str(payload.get("user_id") or "").strip() or f"{kira_user_name()}"
     memory_str = str(payload.get("memory_str") or "")
     return chat_ctx, user_id, memory_str, payload

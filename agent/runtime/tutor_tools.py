@@ -1,6 +1,7 @@
 """Tool da professora (Fase 3): fala só com services/tutor.py pelo backend local."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import asyncio
 import logging
@@ -19,7 +20,7 @@ class TutorToolsMixin:
         name="estudo",
         description=(
             "Professora da Kira: ensina idiomas (inglês: gramática, vocabulário, diálogo, pronúncia), matérias, faculdade e "
-            "concursos. acao: 'pesquisar' (PRIMEIRO passo quando o Chefe escolhe um objetivo: 'quero estudar PMCE' -> curso 'PMCE'; "
+            f"concursos. acao: 'pesquisar' (PRIMEIRO passo quando o {kira_user_name()} escolhe um objetivo: 'quero estudar PMCE' -> curso 'PMCE'; "
             "acha na web o edital e as últimas provas/gabaritos em PDF e baixa até 5 para a biblioteca, com progresso no painel; devolve os links), 'baixar' (põe na biblioteca do curso um edital, prova, gabarito, apostila ou página: fonte = URL "
             "achada com a busca na web, de site oficial/banca, ou nome/caminho de arquivo do PC; um por chamada; o painel mostra "
             "o progresso real), 'aula' (devolve trechos da biblioteca sobre o tema: ensine com base neles, aos poucos, "
@@ -32,7 +33,7 @@ class TutorToolsMixin:
             "'concurso PF', 'Cálculo 1'). 'mostrar' (cria um painel na tela durante a aula quando ajudar: tema = título, fonte = texto com linhas, "
             "'- [ ] item' vira checklist; imagem = termo da Wikipédia para foto com crédito, ex. 'Revolução Francesa'; use para "
             "explicação, trecho de edital/prova, flashcard (pergunta / resposta), plano de estudo, motivação; um por ideia, sem "
-            "encher a tela). 'flashcards' (gera cards do tema, salva e mostra; o Chefe clica, vê a resposta e marca Acertei/Errei: revisão espaçada 1-3-7-15-30 dias), 'revisar_cards' (abre os cards vencidos de hoje; ofereça no começo de cada sessão). "
+            f"encher a tela). 'flashcards' (gera cards do tema, salva e mostra; o {kira_user_name()} clica, vê a resposta e marca Acertei/Errei: revisão espaçada 1-3-7-15-30 dias), 'revisar_cards' (abre os cards vencidos de hoje; ofereça no começo de cada sessão). "
             "AULA COMPLETA (siga quando ele quiser aprender algo): 1) 'painel' para ver pontos fracos; 2) 'aula' para os trechos; "
             "3) explique em partes curtas, uma ideia por vez, com exemplo, e pergunte para checar; 4) mostre na tela com a ferramenta criar_painel "
             "painel: resumo/conceito = tipo info, passos/tópicos = lista, comparação = tabela, números = grafico, datas = lista numerada "
@@ -64,7 +65,7 @@ class TutorToolsMixin:
         if normalized_action == "baixar":
             return "Baixando para a biblioteca; o progresso está no painel Estudos."
         if normalized_action == "simulado":
-            return "Gerando o simulado; aparece no painel Estudos em alguns segundos. Diga isso curto e espere o Chefe responder e apertar Finalizar."
+            return f"Gerando o simulado; aparece no painel Estudos em alguns segundos. Diga isso curto e espere o {kira_user_name()} responder e apertar Finalizar."
         if normalized_action in {"flashcards", "revisar_cards"}:
             if not r.get("cards"):
                 return "Nenhum card para revisar hoje." if normalized_action == "revisar_cards" else "Não consegui gerar os cards."
@@ -109,7 +110,7 @@ class TutorToolsMixin:
     @function_tool(
         name="conhecimento",
         description=(
-            "Procura no conhecimento da Kira: arquivos que o Chefe soltou na tela (PDF, imagem, ZIP, provas, artigos, "
+            f"Procura no conhecimento da Kira: arquivos que o {kira_user_name()} soltou na tela (PDF, imagem, ZIP, provas, artigos, "
             "documentos) e a biblioteca de estudos. Use quando ele perguntar algo que pode estar num arquivo que mandou "
             "('o que dizia aquela prova da PM', 'procura no artigo que te mandei'). pergunta: o assunto em poucas palavras. "
             "Responda com base nos trechos e diga de qual arquivo veio."
@@ -135,24 +136,22 @@ class LockToolsMixin:
     @function_tool(
         name="bloqueio",
         description=(
-            "'Kira, bloquear' / 'bloqueia a Kira' / 'bloqueia você' -> alvo 'kira': tela cheia em todos os monitores (e na TV), "
-            "teclado e mouse presos e comandos travados; "
-            "só sai com a senha digitada (voz nunca desbloqueia). 'Kira, bloquear o PC' / 'trava o computador' -> alvo 'pc': "
-            "bloqueio real do Windows (Win+L), volta com a senha do Windows. Pedido de desbloqueio por voz: diga que precisa "
-            "digitar a senha na tela."
+            "Bloqueia o COMPUTADOR com a tela da Kira: 'Kira, bloquear', 'bloqueia o PC', 'bloqueia o computador', "
+            "'trava o computador', 'bloqueia você'. Tela cheia nos monitores do PC, teclado e mouse presos; só sai com a "
+            "senha digitada ou com o rosto no PC (voz nunca desbloqueia). Nunca é o Win+L do Windows. O celular e a TV "
+            "continuam funcionando normalmente. Pedido de desbloqueio por voz: diga que precisa da senha ou do rosto na "
+            "tela do PC. TODO pedido de bloquear = chame esta ferramenta de novo, mesmo que tenha bloqueado há pouco: "
+            f"o {kira_user_name()} destrava sem você ver. NUNCA responda 'já está bloqueado' sem chamar."
         ),
     )
-    async def bloqueio(self, alvo: str = "kira") -> str:
+    async def bloqueio(self, alvo: str = "pc") -> str:
         try:
-            if "pc" in str(alvo).lower() or "computador" in str(alvo).lower():
-                r = await _post_local("/api/security/lock", {"delay": 1}, read_timeout=5.0)
-                return "Bloqueando o Windows agora." if r.get("ok") else "Não consegui bloquear o Windows."
             r = await _post_local("/api/lock/lock", {}, read_timeout=5.0)
         except (httpx.HTTPError, TimeoutError):
             return "O bloqueio não respondeu."
         if r.get("error") == "sem_senha":
-            return "Ainda não há senha da Kira. Abri na tela o campo para criar; peça para o Chefe digitar (nunca falar em voz)."
-        return "Kira bloqueada. Para voltar, a senha na tela." if r.get("ok") else "Não consegui bloquear."
+            return f"Ainda não há senha da Kira. Abri na tela o campo para criar; peça para o {kira_user_name()} digitar (nunca falar em voz)."
+        return "PC bloqueado pela Kira agora. Para voltar, a senha ou o rosto na tela do PC." if r.get("ok") else "Não consegui bloquear."
 
 
 
@@ -200,7 +199,7 @@ class DesignToolsMixin:
         payload = {"titulo": titulo, "conteudo": conteudo, "tipo": tipo, "subtitulo": subtitulo, "destino": destino}
         if acao == "pdf":
             # Segundo plano + aviso falado no fim: segurar a ferramenta ~1 min deixava o Gemini cancelar a chamada
-            # quando o Chefe falava, e o PDF ficava pronto sem ela avisar (2026-11-05).
+            # quando o usuário falava, e o PDF ficava pronto sem ela avisar (2026-11-05).
             self._design_task = asyncio.create_task(self._design_pdf_in_background(payload))
             return "Comecei o PDF. Diga só que está fazendo, numa frase curta; eu aviso falando quando ficar pronto."
         try:

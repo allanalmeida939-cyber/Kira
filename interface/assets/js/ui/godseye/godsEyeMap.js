@@ -296,7 +296,7 @@ export function createGodsEyeMap({ container, documentRef = globalThis.document,
       refresh(lifecycle);
       refreshSlow(lifecycle);
     },
-    /** Pino no lugar pedido ("mostra a Rua Pomar Carioca"): o Chefe vê onde é, e a Kira pode dizer "no pino". */
+    /** Pino no lugar pedido ("mostra a Rua Pomar Carioca"): o Alan vê onde é, e a Kira pode dizer "no pino". */
     mark(lat, lon, label) {
       if (!map) return;
       pin?.remove();

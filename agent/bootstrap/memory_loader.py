@@ -1,4 +1,6 @@
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import json
 import logging
@@ -32,10 +34,10 @@ def preferred_user_id() -> str:
     try:
         profile = load_profile()
     except ProfileStoreError:
-        return "Chefe"
+        return f"{kira_user_name()}"
 
     preferred_name = str(profile.get("nome_preferido") or "").strip()
-    return preferred_name or "Chefe"
+    return preferred_name or f"{kira_user_name()}"
 
 
 async def aprender_preferencias_usuario(
@@ -171,7 +173,7 @@ async def build_initial_chat_context(
     *,
     user_id: str | None = None,
 ) -> tuple[ChatContext, str, str]:
-    resolved_user_id = (user_id or preferred_user_id()).strip() or "Chefe"
+    resolved_user_id = (user_id or preferred_user_id()).strip() or f"{kira_user_name()}"
     initial_ctx = ChatContext()
     memory_str = ""
     results: list[dict] = []

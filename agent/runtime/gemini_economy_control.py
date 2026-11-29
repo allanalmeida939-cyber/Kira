@@ -81,6 +81,26 @@ class GeminiEconomyControlServer:
                         failure = parent._standby_failure_payload(str(exc or "standby_handler_failed"))
                         self._send_json(failure, status=503)
                     return
+                if path == "/chat/text":
+                    # 2026-11-21: texto digitado vai para a MESMA Kira da voz (com todas as ferramentas)
+                    try:
+                        size = int(self.headers.get("Content-Length") or 0)
+                        body = json.loads(self.rfile.read(size).decode("utf-8") or "{}") if size else {}
+                    except Exception:
+                        body = {}
+                    result = parent._run_agent_coroutine(parent._chat_text(str(body.get("text") or "")))
+                    self._send_json(result, status=200 if result.get("ok") else 503)
+                    return
+                if path == "/chat/instruct":
+                    # 2026-11-22: aviso do sistema para a Kira falar (ex.: perguntar se mostra o painel na tela)
+                    try:
+                        size = int(self.headers.get("Content-Length") or 0)
+                        body = json.loads(self.rfile.read(size).decode("utf-8") or "{}") if size else {}
+                    except Exception:
+                        body = {}
+                    result = parent._run_agent_coroutine(parent._chat_instruct(str(body.get("text") or "")))
+                    self._send_json(result, status=200 if result.get("ok") else 503)
+                    return
                 if path == "/economy/gemini-wake":
                     result = parent._run_agent_coroutine(parent._wake())
                     self._send_json(result, status=200 if result.get("ok") else 503)
@@ -342,6 +362,50 @@ class GeminiEconomyControlServer:
             return self._standby_failure_payload(str(exc or exc.__class__.__name__))
         logger.info("GEMINI_ECONOMY_CONTROL_STANDBY_CALL_REALTIME_OK")
         return self._coerce_standby_result(result if isinstance(result, dict) else {"detail": result})
+
+    async def _chat_text(self, text: str) -> dict:
+        text = text.strip()
+        if not text:
+            return {"ok": False, "reason": "empty"}
+        # 2026-11-22: logo depois de iniciar (ou de uma reconexão) a sessão ainda está subindo: espera até 20 s em vez de
+        # devolver erro (o primeiro texto dava 503 com a tela já "pronta")
+        import asyncio as _asyncio
+
+        generate_reply = None
+        for _ in range(40):
+            session = self.session_ref()
+            generate_reply = getattr(session, "generate_reply", None)
+            realtime_session = self._realtime_session()
+            live = realtime_session is None or bool(getattr(realtime_session, "is_live_connected", True))
+            if callable(generate_reply) and live:
+                break
+            await _asyncio.sleep(0.5)
+        else:
+            return {"ok": False, "reason": "session_unavailable"}
+        try:  # 2026-11-22: texto digitado também conta como conversa (humor e iniciativa)
+            from runtime import kira_presence as _kp
+            _kp.touch(from_user=True, text=text)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            generate_reply(user_input=text)
+        except Exception as exc:
+            logger.warning("CHAT_TEXT_TO_LIVE_FAILED reason=%s", exc)
+            return {"ok": False, "reason": str(exc)}
+        logger.info("CHAT_TEXT_TO_LIVE_OK chars=%s", len(text))
+        return {"ok": True}
+
+    async def _chat_instruct(self, text: str) -> dict:
+        session = self.session_ref()
+        generate_reply = getattr(session, "generate_reply", None)
+        if not text.strip() or not callable(generate_reply):
+            return {"ok": False, "reason": "session_unavailable"}
+        try:
+            generate_reply(instructions=text.strip())
+        except Exception as exc:
+            logger.warning("CHAT_INSTRUCT_FAILED reason=%s", exc)
+            return {"ok": False, "reason": str(exc)}
+        return {"ok": True}
 
     async def _wake(self) -> dict:
         realtime_session = self._realtime_session()

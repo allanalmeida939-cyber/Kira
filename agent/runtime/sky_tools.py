@@ -2,6 +2,7 @@
 avião passando perto e foto de satélite. Fala só com o backend local (services/sky_api.py)."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import httpx
 from livekit.agents import function_tool
@@ -19,14 +20,14 @@ class SkyToolsMixin:
     @function_tool(
         name="observar_ceu",
         description=(
-            "Céu, chuva e aviões perto do Chefe, com dados reais de agora (abre um cartão na tela). acao: "
+            f"Céu, chuva e aviões perto do {kira_user_name()}, com dados reais de agora (abre um cartão na tela). acao: "
             "'iss' (quando a Estação Espacial passa aqui, se dá para ver a olho nu, para onde olhar); "
             "'satelites' (satélites brilhantes sobre o lugar agora); 'starlink' (quantos Starlink estão em cima agora); "
             "'lixo' (lixo espacial / detritos rastreados passando por cima); "
             "'chuva' (vai chover agora, nos próximos 15, 30, 60 minutos, radar de chuva perto; para outros dias use get_weather); "
             "'aviao' (que avião é esse passando, de onde vem e para onde vai, altitude, quantos aviões perto); "
             "'foto' (foto de satélite do lugar: a de hoje com as nuvens e uma sem nuvens bem detalhada). "
-            "lugar: cidade ou bairro; vazio = a cidade salva do Chefe. Fale os números que voltarem, curto, com seu jeito."
+            f"lugar: cidade ou bairro; vazio = a cidade salva do {kira_user_name()}. Fale os números que voltarem, curto, com seu jeito."
         ),
     )
     async def observar_ceu(self, acao: str, lugar: str = "") -> str:

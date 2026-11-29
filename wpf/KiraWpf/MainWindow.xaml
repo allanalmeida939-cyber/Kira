@@ -1,0 +1,238 @@
+﻿<Window x:Class="KiraWpf.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="Kira" Width="1366" Height="768" MinWidth="980" MinHeight="620"
+        Icon="pack://application:,,,/kira.ico" WindowStartupLocation="CenterScreen" WindowState="Maximized" Background="#04020A"
+        FontFamily="{StaticResource UiFont}" Foreground="{StaticResource TextBrush}"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <Grid x:Name="Root" ClipToBounds="True">
+        <!-- Céu: o mesmo da interface web (pintado pelo plasmaUi.js e entregue como imagem) -->
+        <!-- 2026-11-21: o ceu ja vem do tamanho da janela; sem reescalar (e em qualidade simples) a cada quadro do orb -->
+        <Image x:Name="Sky" Stretch="UniformToFill" Opacity="0" RenderOptions.BitmapScalingMode="LowQuality"/>
+
+        <!-- ===== Tela principal ===== -->
+        <Grid x:Name="HomeLayer">
+            <!-- Orb de plasma: o desenho de hoje, num WebView2 de composição (a interface WPF desenha por cima) -->
+            <Grid x:Name="OrbHost" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-70,0,0" Width="380" Height="380" IsHitTestVisible="False">
+                <wv2:WebView2CompositionControl x:Name="Orb" Width="380" Height="380"/>
+                <!-- 2026-11-21: o esfumado da borda agora e feito dentro da pagina do orb (wpf-orb.html), mais leve -->
+            </Grid>
+
+            <!-- Relógio: fonte Orbitron, moldura neon rosa, hora/data/dia em azul, fundo translúcido -->
+            <Border x:Name="Clock" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,40,0,0" Padding="13,5,13,5"
+                    CornerRadius="11" BorderThickness="1.6" BorderBrush="#FF4FD8">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#661A0626" Offset="0"/>
+                        <GradientStop Color="#800A0014" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+                <Border.Effect>
+                    <DropShadowEffect x:Name="ClockGlow" Color="#FF4FD8" BlurRadius="18" ShadowDepth="0" Opacity="0.85"/>
+                </Border.Effect>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="ClockTime" Text="00:00:00" Width="108" TextAlignment="Center" FontFamily="pack://application:,,,/Assets/Fonts/#Orbitron" FontWeight="Black"
+                               FontSize="20" Foreground="#E0F7FF" VerticalAlignment="Center" TextOptions.TextFormattingMode="Ideal">
+                        <TextBlock.Effect><DropShadowEffect Color="#38BDF8" BlurRadius="12" ShadowDepth="0" Opacity="1"/></TextBlock.Effect>
+                    </TextBlock>
+                    <Rectangle Width="1.2" Height="20" Margin="10,0,9,0">
+                        <Rectangle.Fill>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#00FF4FD8" Offset="0"/><GradientStop Color="#FFFF4FD8" Offset="0.5"/><GradientStop Color="#00FF4FD8" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Rectangle.Fill>
+                    </Rectangle>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="ClockDate" Text="19/11/26" FontFamily="pack://application:,,,/Assets/Fonts/#Orbitron" FontSize="8.5" FontWeight="Bold" Foreground="#A5F3FC" TextOptions.TextFormattingMode="Ideal"/>
+                        <TextBlock x:Name="ClockDay" Text="QUINTA-FEIRA" FontFamily="pack://application:,,,/Assets/Fonts/#Orbitron" FontSize="7" FontWeight="SemiBold" Foreground="#7DD3FC" Margin="0,1,0,0" TextOptions.TextFormattingMode="Ideal"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Estado da sessão (modo Kira) -->
+            <Border x:Name="SessionPill" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,86,0,0" Padding="12,4,12,4" CornerRadius="12"
+                    Background="#80080512" BorderBrush="#4067E8F9" BorderThickness="1" Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal">
+                    <Ellipse x:Name="SessionDot" Width="7" Height="7" Fill="#F59E0B" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="SessionText" Text="ligando a Kira…" FontSize="11" Foreground="#C7D2FE" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Sininho (canto de cima) -->
+            <Button x:Name="BellButton" Style="{StaticResource IconButton}" Width="42" Height="42" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,22,22,0"
+                    Background="#800A0714" BorderBrush="#4DA78BFA" BorderThickness="1" ToolTip="Avisos" Tag="21" Click="Bell_Click">
+                <Path Style="{StaticResource Icon}" Width="19" Height="19" Data="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>
+            </Button>
+
+            <!-- Cartões laterais (só o símbolo aparece; com o mouse, saem inteiros) -->
+            <StackPanel x:Name="SideCards" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,40,0,0"/>
+
+            <!-- Configurações (engrenagem redonda, embaixo) -->
+            <Button x:Name="GearButton" Style="{StaticResource IconButton}" Width="40" Height="40" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,24,24"
+                    Background="#800A0714" BorderBrush="#4DA78BFA" BorderThickness="1" Foreground="#C4B5FD" ToolTip="Configurações" Tag="20" Click="Gear_Click">
+                <Path x:Name="GearIcon" Style="{StaticResource Icon}" Width="18" Height="18" RenderTransformOrigin="0.5,0.5"
+                      Data="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z">
+                    <Path.RenderTransform><RotateTransform x:Name="GearSpin"/></Path.RenderTransform>
+                </Path>
+            </Button>
+
+            <!-- Barra de baixo: vidro com brilho em cima e borda de luz -->
+            <Grid x:Name="Dock" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,128" Height="82">
+                <Border CornerRadius="41" BorderThickness="1.2">
+                    <Border.BorderBrush>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Color="#9967E8F9" Offset="0"/>
+                            <GradientStop Color="#33A78BFA" Offset="0.5"/>
+                            <GradientStop Color="#8067E8F9" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.BorderBrush>
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#8C24384D" Offset="0"/>
+                            <GradientStop Color="#A6101826" Offset="0.55"/>
+                            <GradientStop Color="#B30A0F1A" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                    <Border.Effect><DropShadowEffect Color="#22D3EE" BlurRadius="26" ShadowDepth="0" Opacity="0.22"/></Border.Effect>
+                </Border>
+                <!-- reflexo de vidro na metade de cima -->
+                <Border CornerRadius="40,40,22,22" Margin="2,2,2,40" IsHitTestVisible="False">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#26FFFFFF" Offset="0"/>
+                            <GradientStop Color="#00FFFFFF" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+                <StackPanel x:Name="DockRow" Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0"/>
+            </Grid>
+
+            <!-- Raposinha com o enfeite -->
+            <Image Source="Assets/enfeite.png" Width="276" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,26" IsHitTestVisible="False">
+                <Image.Effect><DropShadowEffect Color="#C084FC" BlurRadius="10" ShadowDepth="0" Opacity="0.7"/></Image.Effect>
+            </Image>
+
+            <!-- Camada solta: transcrição (arrastável) -->
+            <Canvas x:Name="FreeLayer">
+                <Border x:Name="Transcript" Canvas.Left="80" Canvas.Top="60" Width="280" Height="350" CornerRadius="18"
+                        BorderThickness="1" BorderBrush="#59A78BFA" RenderTransformOrigin="0.1,0.1" MouseRightButtonUp="Transcript_RightClick">
+                    <Border.RenderTransform><ScaleTransform x:Name="TranscriptScale" ScaleX="1" ScaleY="1"/></Border.RenderTransform>
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#7A261A48" Offset="0"/>
+                            <GradientStop Color="#8C0E0A22" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                    <Border.Effect><DropShadowEffect Color="#000000" BlurRadius="40" ShadowDepth="10" Opacity="0.35"/></Border.Effect>
+                    <DockPanel>
+                        <Border x:Name="TranscriptHeader" DockPanel.Dock="Top" Height="46" Padding="16,0" Background="Transparent" Cursor="SizeAll"
+                                BorderBrush="#40A78BFA" BorderThickness="0,0,0,1"
+                                MouseLeftButtonDown="Header_Down" MouseMove="Header_Move" MouseLeftButtonUp="Header_Up">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="M4 5h16v11H9l-5 4z" Stroke="#C084FC" StrokeThickness="1.8" Width="18" Height="18" Stretch="Uniform" StrokeLineJoin="Round"/>
+                                <TextBlock Text="TRANSCRIÇÃO" Margin="10,0,0,0" FontFamily="pack://application:,,,/Assets/Fonts/#Orbitron" FontWeight="Bold" FontSize="12" Foreground="#E9D5FF" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                        <Grid DockPanel.Dock="Bottom" Margin="12">
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBox x:Name="TranscriptInput" Style="{StaticResource FieldBox}" Height="40" Tag="Escreva para a Kira..." KeyDown="TranscriptInput_KeyDown"/>
+                            <Button Grid.Column="1" Style="{StaticResource IconButton}" Width="40" Height="40" Margin="8,0,0,0" Background="#40A855F7"
+                                    BorderBrush="#66A78BFA" BorderThickness="1" Foreground="#E9D5FF" ToolTip="Enviar" Click="SendTranscript_Click">
+                                <Path Style="{StaticResource Icon}" Width="16" Height="16" Data="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>
+                            </Button>
+                        </Grid>
+                        <ScrollViewer x:Name="TranscriptScroll" VerticalScrollBarVisibility="Auto" Margin="0,6,4,0">
+                            <StackPanel x:Name="TranscriptLines" Margin="14,8,10,8"/>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+            </Canvas>
+
+            <Button x:Name="ShowTranscript" Content="Mostrar transcrição" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="84,62,0,0"
+                    Height="34" Padding="14,0" Visibility="Collapsed" Click="ShowTranscript_Click" Style="{StaticResource RowButton}" FontSize="12"
+                    Background="#CC140E24"/>
+
+            <TextBlock x:Name="OrbError" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-70,0,0"
+                       Foreground="#FDA4AF" TextWrapping="Wrap" MaxWidth="320" TextAlignment="Center"/>
+        </Grid>
+
+        <!-- ===== Painéis que a Kira cria (galeria, vídeo, artigo, quadro...): janelas de vidro arrastáveis ===== -->
+        <Grid x:Name="KiraPanelLayer" Margin="64,0,0,0"/>
+
+        <!-- ===== Abas de tela inteira (Chat, Instagram, Estudos) ===== -->
+        <ContentControl x:Name="FullLayer" Margin="64,0,0,0" Visibility="Collapsed"/>
+
+        <!-- ===== Painéis e janelas por cima (Lembretes, Casa, WhatsApp, Internet, Música, Avisos, Configurações) ===== -->
+        <Grid x:Name="PanelLayer" Visibility="Collapsed">
+            <Border x:Name="PanelBackdrop" Background="#66000000" MouseLeftButtonDown="PanelBackdrop_Click"/>
+            <Grid x:Name="PanelHost" Margin="64,0,0,0"/>
+        </Grid>
+
+        <!-- ===== Telinha do que a Kira vê (webcam / tela) ===== -->
+        <Border x:Name="PreviewBox" Visibility="Collapsed" Width="300" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,84,24"
+                CornerRadius="16" BorderThickness="1" BorderBrush="#8067E8F9" Background="#B30A0714" Padding="8">
+            <Border.Effect><DropShadowEffect Color="#22D3EE" BlurRadius="22" ShadowDepth="0" Opacity="0.35"/></Border.Effect>
+            <DockPanel>
+                <StackPanel x:Name="PreviewHead" DockPanel.Dock="Top" Orientation="Horizontal" Margin="4,0,0,6" Background="Transparent">
+                    <Ellipse Width="8" Height="8" Fill="#F43F5E" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="PreviewTitle" Text="WEBCAM" FontFamily="pack://application:,,,/Assets/Fonts/#Orbitron" FontSize="9.5" FontWeight="Bold" Foreground="#A5F3FC"/>
+                </StackPanel>
+                <Grid MinHeight="100">
+                    <Border CornerRadius="10" Background="#05030C" ClipToBounds="True">
+                        <Image x:Name="PreviewImage" Stretch="Uniform"/>
+                    </Border>
+                    <TextBlock x:Name="PreviewWait" Text="abrindo a imagem…" Foreground="#8F86B8" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+            </DockPanel>
+        </Border>
+
+
+        <!-- ===== Trilho da esquerda: o hambúrguer faz ELE MESMO crescer (os ícones ficam no lugar e os nomes aparecem) ===== -->
+        <Border x:Name="RailCatcher" Background="#01000000" Visibility="Collapsed" MouseLeftButtonDown="Backdrop_Click"/>
+        <Border x:Name="Rail" Width="64" HorizontalAlignment="Left" ClipToBounds="True" BorderBrush="#24A78BFA" BorderThickness="0,0,1,0">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                    <GradientStop x:Name="RailBg1" Color="#A60A0714" Offset="0"/>
+                    <GradientStop x:Name="RailBg2" Color="#A60A0714" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
+            <StackPanel Width="236" HorizontalAlignment="Left" Margin="0,20,0,0">
+                <Button x:Name="Hamburger" Style="{StaticResource IconButton}" Width="44" Height="44" Margin="10,0,0,18" HorizontalAlignment="Left" Click="Hamburger_Click" ToolTip="Menu"
+                        MouseEnter="Hamburger_Enter" MouseLeave="Hamburger_Leave">
+                    <Grid Width="22" Height="16">
+                        <Rectangle x:Name="HamTop" Height="2.2" RadiusX="1.1" RadiusY="1.1" Fill="#E9E3FF" VerticalAlignment="Top" HorizontalAlignment="Left" Width="22"/>
+                        <Rectangle x:Name="HamMid" Height="2.2" RadiusX="1.1" RadiusY="1.1" Fill="#E9E3FF" VerticalAlignment="Center" HorizontalAlignment="Left" Width="14"/>
+                        <Rectangle x:Name="HamBot" Height="2.2" RadiusX="1.1" RadiusY="1.1" Fill="#E9E3FF" VerticalAlignment="Bottom" HorizontalAlignment="Left" Width="22"/>
+                    </Grid>
+                </Button>
+                <Grid>
+                    <Canvas>
+                        <Border x:Name="RailBlob" Canvas.Left="10" Canvas.Top="0" Width="44" Height="44" CornerRadius="14">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#A855F7" Offset="0"/>
+                                    <GradientStop Color="#EC4899" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <Border.Effect><DropShadowEffect Color="#C026D3" BlurRadius="18" ShadowDepth="0" Opacity="0.7"/></Border.Effect>
+                        </Border>
+                    </Canvas>
+                    <StackPanel x:Name="RailItems"/>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <!-- Menu do botão direito na transcrição -->
+        <Popup x:Name="TranscriptMenu" Placement="MousePoint" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+            <Border Width="210" Padding="6" CornerRadius="12" Background="#E6160E28" BorderBrush="#59A78BFA" BorderThickness="1">
+                <Border.Effect><DropShadowEffect Color="Black" BlurRadius="30" ShadowDepth="6" Opacity="0.6"/></Border.Effect>
+                <StackPanel>
+                    <Button Style="{StaticResource RowButton}" Content="Esconder transcrição" Height="34" Padding="10,0" FontSize="13" FontWeight="Normal" HorizontalContentAlignment="Left" Click="HideTranscript_Click"/>
+                    <Button Style="{StaticResource RowButton}" Content="Limpar a tela" Height="34" Padding="10,0" FontSize="13" FontWeight="Normal" HorizontalContentAlignment="Left" Click="ClearTranscript_Click"/>
+                    <Button Style="{StaticResource RowButton}" Content="Encaixar no lugar" Height="34" Padding="10,0" FontSize="13" FontWeight="Normal" HorizontalContentAlignment="Left" Click="SnapTranscript_Click"/>
+                </StackPanel>
+            </Border>
+        </Popup>
+    </Grid>
+</Window>

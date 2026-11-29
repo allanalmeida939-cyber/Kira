@@ -1,6 +1,7 @@
 """Tool de rotas (services/routes_api.py): tempo de viagem de A até B de carro, de bicicleta e a pé, com o mapa no painel."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import json
 
@@ -25,7 +26,7 @@ class RouteToolsMixin:
             "Rota e tempo de viagem de um lugar até outro: a tela mostra o mapa com zoom, a rota de A até B, caminhos "
             "alternativos e o tempo de carro, moto, bike, a pé e ônibus. Use para 'quanto tempo daqui até o centro', 'qual a "
             "rota até o Iguatemi', 'quanto tempo a pé até a praia', 'qual ônibus eu pego para o centro'. destino: lugar ou "
-            "endereço (com bairro e cidade quando ele disser). origem: vazio ou 'casa' = casa do Chefe; senão o lugar de "
+            f"endereço (com bairro e cidade quando ele disser). origem: vazio ou 'casa' = casa do {kira_user_name()}; senão o lugar de "
             "partida. modo: 'carro' (padrão), 'moto', 'bike', 'a_pe' ou 'onibus' (pergunta de ônibus/qual linha: use "
             "'onibus' e diga as linhas, onde embarca e o horário). nome_oficial: o nome do lugar como "
             "aparece no Google Maps, pelo que você sabe dele ('décima região militar' -> 'Comando da 10ª Região Militar'); "

@@ -23,7 +23,9 @@ export const MENU_STYLES = [['trilho', 'Líquido (antigo)'], ['padrao', 'Atual']
 export const CHAT_STYLES = [['padrao', 'Padrão'], ['orbe', 'Sobre o orbe']];
 export const HOME_STYLES = [['cartao', 'Cartão de vidro'], ['lista', 'Lista compacta']]; // o controle remoto fica sempre ao lado
 export const CLOCK_STYLES = [['padrao', 'Padrão'], ['minimo', 'Mínimo'], ['neon', 'Neon'], ['vidro', 'Vidro'], ['terminal', 'Terminal'], ['analogico', 'Analógico'], ['oculto', 'Sem relógio']];
-export const DEFAULTS = { orb: 'nuvem', bg: 'galaxy', accent: 'roxo', player: 'neon', menu: 'trilho', chat: 'padrao', clock: 'padrao', home: 'cartao' };
+// Interface inteira (2026-11-11): Padrão = a de sempre; Plasma = modelo 1 aprovado na prévia (plasmaUi.js + CSS)
+export const UI_STYLES = [['padrao', 'Padrão (atual)'], ['plasma', 'Orbe de Plasma']];
+export const DEFAULTS = { ui: 'padrao', orb: 'nuvem', bg: 'galaxy', accent: 'roxo', player: 'neon', menu: 'trilho', chat: 'padrao', clock: 'padrao', home: 'cartao' };
 const STATES = new Set(['idle', 'listening', 'thinking', 'speaking', 'error']);
 // Falando/ouvindo pede quadro fluido; parado, o orbe se mexe devagar e 20 quadros bastam.
 // 2026-11-01: nesta máquina (4 núcleos, placa na lista de bloqueio do Chromium) cada quadro custa CPU no processo da
@@ -44,6 +46,7 @@ export function parsePrefs(raw) {
   let data = {};
   try { data = JSON.parse(raw || '{}') || {}; } catch (_) { data = {}; }
   return {
+    ui: pick(data.ui, UI_STYLES, DEFAULTS.ui),
     orb: pick(data.orb, ORB_STYLES, DEFAULTS.orb),
     bg: pick(data.bg, BACKGROUNDS, DEFAULTS.bg),
     accent: pick(data.accent, ACCENT_NAMES, DEFAULTS.accent),
@@ -75,6 +78,7 @@ export function createAppearance({ documentRef = globalThis.document, windowRef 
   let level = 0;
   let paused = read('KIRA_ORB_PAUSED') === 'true';
   let resizeObserver = null;
+  let plasma = null; // módulo da interface Plasma (carregado só quando ela é escolhida)
 
   function read(key = STORAGE_KEY) {
     try { return storage?.getItem(key) ?? null; } catch (_) { return null; }
@@ -121,7 +125,7 @@ export function createAppearance({ documentRef = globalThis.document, windowRef 
   function tick(now) {
     frameId = 0;
     // 'globo' é WebGL 3D (orb3d.js), 'galaxy' é WebGL (kira-3d.js): o canvas 2D não desenha nesses modos
-    if (prefs.orb === 'galaxy' || prefs.orb === 'globo' || paused || documentRef.hidden) return;
+    if (prefs.ui === 'plasma' || prefs.orb === 'galaxy' || prefs.orb === 'globo' || paused || documentRef.hidden) return;
     holdGalaxy(); // a galáxia pode ter nascido depois (só inicia na tela principal)
     const working = Boolean(windowRef.kiraActivity && windowRef.kiraActivity.until > Date.now());
     let state = orbState(documentRef, windowRef);
@@ -162,12 +166,14 @@ export function createAppearance({ documentRef = globalThis.document, windowRef 
   }
 
   function apply() {
-    // Trocou de orbe: só um esmaecer curto (o giro/implosão 3D foi tirado a pedido do Chefe, 2026-11-05).
+    // Trocou de orbe: só um esmaecer curto (o giro/implosão 3D foi tirado a pedido do Alan, 2026-11-05).
     if (root.dataset.kiraOrb && root.dataset.kiraOrb !== prefs.orb) {
       documentRef.querySelector('.orb-wrapper')?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 350, easing: 'ease-out' });
     }
     root.dataset.kiraBg = prefs.bg;
-    root.dataset.kiraOrb = prefs.orb;
+    root.dataset.kiraUi = prefs.ui;
+    // Interface Plasma: o orbe é o dela; o globo/2D/galáxia de antes param de verdade (não ficam rodando escondidos)
+    root.dataset.kiraOrb = prefs.ui === 'plasma' ? 'ui-plasma' : prefs.orb;
     root.dataset.kiraAccent = prefs.accent;
     windowRef.kiraAppearancePrefs = prefs; // orb3d.js lê a cor de acento daqui
     root.dataset.kiraPlayer = prefs.player;
@@ -178,6 +184,21 @@ export function createAppearance({ documentRef = globalThis.document, windowRef 
     if (prefs.clock === 'analogico') ensureDial(documentRef, windowRef);
     decorateSidebar(documentRef);
     root.style.setProperty('--kira-accent-rgb', ACCENTS[prefs.accent].main.join(', '));
+    if (prefs.ui === 'plasma') {
+      cancel();
+      holdGalaxy();
+      const getState = () => {
+        const working = Boolean(windowRef.kiraActivity && windowRef.kiraActivity.until > Date.now());
+        let state = orbState(documentRef, windowRef);
+        if (working && (state === 'idle' || state === 'listening')) state = 'thinking';
+        windowRef.kiraVoiceState = state;
+        return { state, voice: Math.max(0, (Number(windowRef.kiraVoiceLevel) || 0) / VOICE_FULL_SCALE) };
+      };
+      import('./plasmaUi.js').then((mod) => { plasma = mod; if (prefs.ui === 'plasma') mod.startPlasmaUi({ getState }); })
+        .catch((error) => console.warn('PLASMA_UI_LOAD_FAILED', error?.message || error));
+      return;
+    }
+    plasma?.stopPlasmaUi();
     if (prefs.orb === 'galaxy') {
       cancel();
       releaseGalaxy();
@@ -283,8 +304,14 @@ export function decorateSidebar(documentRef = globalThis.document) {
   // Posição pelo layout (offsetTop somado até o trilho), não pelo retângulo na tela: durante a animação de abrir/fechar
   // o menu os títulos encolhem e o retângulo mentia (o bloco ficava ~20 px abaixo do ícone).
   const layoutTop = (el) => { let y = 0; for (let n = el; n && n !== rail; n = n.offsetParent) y += n.offsetTop; return y; };
-  const place = () => {
+  // só remede quando algo mudou (item marcado, tamanho do menu); antes media a cada 2 s e forçava o layout da página
+  let lastOn = null;
+  let measured = false;
+  const place = (force = false) => {
     const on = rail.querySelector('.kui-sidebar-action.kui-on');
+    if (!force && measured && on === lastOn) return;
+    lastOn = on;
+    measured = true;
     const height = on?.offsetHeight || 0;
     blob.style.opacity = height ? '1' : '0';
     if (!height) return;
@@ -300,12 +327,12 @@ export function decorateSidebar(documentRef = globalThis.document) {
       place();
     });
     // qualquer transição do menu (largura, títulos encolhendo) muda onde o ícone fica; só o próprio bloco não conta
-    rail.addEventListener('transitionend', (event) => { if (event.target !== blob) place(); });
-    if (typeof ResizeObserver === 'function') new ResizeObserver(place).observe(rail);
+    rail.addEventListener('transitionend', (event) => { if (event.target !== blob) place(true); });
+    if (typeof ResizeObserver === 'function') new ResizeObserver(() => place(true)).observe(rail);
     // medido no meio de uma troca de tela (Estudos abrindo, menu expandindo) o bloco ficava fora do ícone: remede
     // depois que o layout assenta
     const view = documentRef.defaultView || globalThis;
-    const remeasure = () => view.requestAnimationFrame(() => view.requestAnimationFrame(place));
+    const remeasure = () => view.requestAnimationFrame(() => view.requestAnimationFrame(() => place(true)));
     view.addEventListener('resize', remeasure);
     if (typeof MutationObserver === 'function') new MutationObserver(remeasure).observe(documentRef.body, { attributes: true, attributeFilter: ['class'] });
     // Painel do menu (casa, lembretes...) fechado: a marca volta para a tela em que você está (Principal ou Chat).
@@ -382,6 +409,7 @@ function preview(documentRef, name, accent) {
 export function mountAppearanceSection(panel, appearance, documentRef = globalThis.document) {
   if (!panel || panel.querySelector('.appearance-options')) return null;
   const groups = [
+    ['ui', 'Interface', UI_STYLES, mini('ui', ['o', 'b', 'b'])],
     ['orb', 'Orbe', ORB_STYLES, (button, value) => {
       if (value === 'galaxy' || value === 'globo') { // globo é WebGL: arte própria em CSS (antes ficava um círculo preto)
         const art = documentRef.createElement('span');

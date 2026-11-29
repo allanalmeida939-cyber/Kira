@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Interface da Kira em WPF (2026-11-19). Por enquanto só o visual: abre sem ligar a Kira nem ferramenta nenhuma.
+       O orb de plasma é o mesmo da interface web (interface/wpf-orb.html), mostrado por um WebView2 de composição. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>KiraWpf</AssemblyName>
+    <RootNamespace>KiraWpf</RootNamespace>
+    <ApplicationIcon>kira.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+    <PackageReference Include="NAudio.WinMM" Version="3.3.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\enfeite.png" />
+    <Resource Include="Assets\raposa.png" />
+    <Resource Include="Assets\card_*.png" />
+    <Resource Include="Assets\Fonts\Orbitron.ttf" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="kira.ico" />
+    <None Include="surgir.wav" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

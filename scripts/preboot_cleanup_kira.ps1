@@ -166,6 +166,9 @@ foreach ($candidatePid in $candidatePids) {
     }
     $cmdLower = ([string]$info.CommandLine).ToLowerInvariant()
     $exeLower = ([string]$info.ExecutablePath).ToLowerInvariant()
+    if ($cmdLower.Contains("kira_update_guard") -or $cmdLower.Contains("kira_doctor")) {
+        continue  # vigia da atualização: precisa sobreviver ao reinício para voltar a versão se a nova não abrir
+    }
     if (
         $cmdLower.Contains($ProjectRootLower) -or
         # python do venv da Kira só morre se for filho do agente (multiprocessing); antes qualquer script que usasse o
@@ -186,7 +189,7 @@ foreach ($candidatePid in $candidatePids) {
 # netstat uma vez por volta (antes era uma vez por porta: 16 chamadas, ~0,4 s cada)
 $netstatNow = @(netstat -ano)
 foreach ($port in $PortsToCheck) {
-    $lines = @($netstatNow | Select-String -Pattern (":$port\s"))
+    $lines = @($netstatNow | Select-String -Pattern ("^\s*\S+\s+\S*:$port\s"))
     foreach ($line in $lines) {
         $parts = ($line.ToString() -replace "\s+", " ").Trim().Split(" ")
         if ($parts.Length -lt 5) {
@@ -204,6 +207,12 @@ foreach ($port in $PortsToCheck) {
             continue
         }
         Write-CleanupLog ("PREBOOT_PORT_OWNER port={0} pid={1} name={2}" -f $port, $info.Pid, $info.Name)
+        if (([string]$info.Name).ToLowerInvariant() -like "kirawpf*") {
+            # 2026-11-20: a interface WPF (Kira WPF.bat) abre antes do servidor e pergunta na porta 3000; ela é só
+            # cliente (não é dona da porta), então nunca morre aqui.
+            Write-CleanupLog ("PREBOOT_PORT_SKIP_WPF port={0} pid={1}" -f $port, $info.Pid)
+            continue
+        }
         if (Test-IsKiraProcess -Info $info) {
             Write-CleanupLog ("PREBOOT_PORT_KILL port={0} pid={1} reason=owned_by_kira" -f $port, $info.Pid)
             Stop-KiraProcess -ProcessId $info.Pid -Reason ("port_{0}" -f $port)
@@ -230,7 +239,7 @@ Start-Sleep -Milliseconds 500
 $criticalKiraPortsStillOwned = @()
 $netstatNow = @(netstat -ano)
 foreach ($port in $CriticalPorts) {
-    $lines = @($netstatNow | Select-String -Pattern (":$port\s"))
+    $lines = @($netstatNow | Select-String -Pattern ("^\s*\S+\s+\S*:$port\s"))
     foreach ($line in $lines) {
         $parts = ($line.ToString() -replace "\s+", " ").Trim().Split(" ")
         if ($parts.Length -lt 5) {
@@ -253,7 +262,7 @@ foreach ($port in $CriticalPorts) {
 $netstatFinal = @(netstat -ano)
 foreach ($port in $CriticalPorts) {
     $owners = @()
-    $lines = @($netstatFinal | Select-String -Pattern (":$port\s"))
+    $lines = @($netstatFinal | Select-String -Pattern ("^\s*\S+\s+\S*:$port\s"))
     foreach ($line in $lines) {
         $parts = ($line.ToString() -replace "\s+", " ").Trim().Split(" ")
         if ($parts.Length -lt 5) { continue }

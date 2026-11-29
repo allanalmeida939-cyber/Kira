@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"/>
+<title>Kira — Novas Opções WPP</title>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet"/>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#000;color:#e0d8ff;font-family:'Rajdhani',sans-serif;padding:40px 24px 100px;min-height:100vh}
+h1{text-align:center;font-size:.75rem;letter-spacing:.3em;color:rgba(139,92,246,.5);text-transform:uppercase;margin-bottom:6px}
+.page-title{text-align:center;font-size:1.8rem;letter-spacing:.2em;color:#ede6ff;margin-bottom:4px;text-shadow:0 0 30px rgba(139,92,246,.5)}
+.page-sub{text-align:center;font-size:.65rem;letter-spacing:.14em;color:rgba(160,130,220,.4);margin-bottom:48px;text-transform:uppercase}
+
+.options-row{display:flex;gap:24px;flex-wrap:wrap;justify-content:center}
+.option-card{width:280px;border-radius:18px;border:1px solid rgba(139,92,246,.15);overflow:hidden;cursor:pointer;transition:.25s;position:relative}
+.option-card:hover{border-color:rgba(139,92,246,.45);box-shadow:0 0 30px rgba(139,92,246,.1)}
+.option-card.selected{border-color:#8b5cf6;box-shadow:0 0 0 2px rgba(139,92,246,.35),0 0 40px rgba(139,92,246,.18)}
+.opt-label{position:absolute;top:12px;left:12px;background:rgba(0,0,0,.8);border:1px solid rgba(139,92,246,.3);border-radius:8px;padding:3px 10px;font-size:.6rem;letter-spacing:.15em;color:#a78bfa;text-transform:uppercase;z-index:10}
+.preview-box{height:200px;background:#000;display:flex;align-items:center;justify-content:center;gap:50px;position:relative}
+.opt-desc{padding:14px 16px;background:rgba(6,4,18,.9);font-size:.72rem;color:rgba(180,160,220,.65);line-height:1.55;border-top:1px solid rgba(139,92,246,.08)}
+
+.wpp-col{display:flex;flex-direction:column;align-items:center;gap:10px}
+.state-lbl{font-size:.5rem;letter-spacing:.12em;color:rgba(139,92,246,.4);text-transform:uppercase}
+.wpp-lbl{font-size:.5rem;letter-spacing:.1em;color:rgba(139,92,246,.35);text-transform:uppercase}
+
+/* BASE BOTÃO */
+.wbtn{width:56px;height:56px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;position:relative;overflow:visible;transition:.22s;border:none;padding:0}
+.rr{position:absolute;border-radius:50%;pointer-events:none;opacity:0;width:56px;height:56px;top:0;left:0}
+
+/* ═══ D — PING / LOCATION ═══ */
+.d-btn{background:radial-gradient(circle,rgba(20,12,45,.95),rgba(6,4,16,.95));border:1px solid rgba(139,92,246,.25)}
+.d-pin{width:8px;height:8px;border-radius:50%;background:#8b5cf6;box-shadow:0 0 10px rgba(139,92,246,.9),0 0 20px rgba(139,92,246,.4);position:absolute}
+.d-ripple{position:absolute;border-radius:50%;border:1.5px solid rgba(139,92,246,.4);width:20px;height:20px;top:18px;left:18px}
+
+/* repouso: sem animação */
+/* ativo: ping expandindo */
+.d-btn.active{border-color:rgba(139,92,246,.5);box-shadow:0 0 20px rgba(139,92,246,.2)}
+.d-btn.active .rr{border:1.5px solid rgba(139,92,246,.5)}
+.d-btn.active .rr:nth-child(1){animation:pingOut 2s ease-out 0s infinite}
+.d-btn.active .rr:nth-child(2){animation:pingOut 2s ease-out .65s infinite}
+.d-btn.active .rr:nth-child(3){animation:pingOut 2s ease-out 1.3s infinite}
+@keyframes pingOut{
+  0%  {width:56px;height:56px;top:0;left:0;opacity:.8}
+  100%{width:140px;height:140px;top:-42px;left:-42px;opacity:0}
+}
+
+/* ═══ E — ALVO / CROSSHAIR ═══ */
+.e-btn{background:radial-gradient(circle,rgba(15,8,38,.95),rgba(6,4,16,.95));border:1px solid rgba(139,92,246,.2)}
+.e-ring-outer{position:absolute;width:44px;height:44px;border-radius:50%;border:1px solid rgba(139,92,246,.2);top:6px;left:6px}
+.e-ring-inner{position:absolute;width:26px;height:26px;border-radius:50%;border:1px solid rgba(139,92,246,.3);top:15px;left:15px}
+.e-dot{width:5px;height:5px;border-radius:50%;background:#8b5cf6;box-shadow:0 0 8px rgba(139,92,246,.9)}
+.e-tick{position:absolute;background:rgba(139,92,246,.5)}
+.e-tick.t{width:1px;height:5px;top:3px;left:27px}
+.e-tick.b{width:1px;height:5px;bottom:3px;left:27px}
+.e-tick.l{height:1px;width:5px;left:3px;top:27px}
+.e-tick.r{height:1px;width:5px;right:3px;top:27px}
+
+.e-btn.active{border-color:rgba(139,92,246,.5);box-shadow:0 0 24px rgba(139,92,246,.25)}
+.e-btn.active .e-tick{animation:tickBlink 1s ease-in-out infinite alternate}
+.e-btn.active .e-ring-outer{animation:targetSpin 8s linear infinite}
+@keyframes tickBlink{from{opacity:.3;background:rgba(139,92,246,.4)}to{opacity:1;background:rgba(200,170,255,.9)}}
+@keyframes targetSpin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+.e-btn.active .rr{border:1px solid rgba(139,92,246,.4)}
+.e-btn.active .rr:nth-child(1){animation:pingOut 2.4s ease-out 0s infinite}
+.e-btn.active .rr:nth-child(2){animation:pingOut 2.4s ease-out .8s infinite}
+
+/* ═══ F — ONDAS DE RÁDIO ═══ */
+.f-btn{background:radial-gradient(circle,rgba(15,8,38,.95),rgba(6,4,16,.95));border:1px solid rgba(139,92,246,.22)}
+.f-waves{position:absolute;display:flex;flex-direction:column;align-items:center;gap:4px;bottom:11px;left:50%;transform:translateX(-50%)}
+.f-arc{border:1.5px solid rgba(139,92,246,.35);border-bottom:none;border-radius:50% 50% 0 0 / 100% 100% 0 0}
+.f-arc1{width:12px;height:6px}
+.f-arc2{width:22px;height:11px}
+.f-arc3{width:32px;height:16px}
+.f-dot{width:5px;height:5px;border-radius:50%;background:#8b5cf6;box-shadow:0 0 8px rgba(139,92,246,.9);margin-top:2px}
+
+.f-btn.active{border-color:rgba(139,92,246,.5);box-shadow:0 0 22px rgba(139,92,246,.25)}
+.f-btn.active .f-arc1{animation:arcPulse 1.5s ease-in-out 0s infinite}
+.f-btn.active .f-arc2{animation:arcPulse 1.5s ease-in-out .2s infinite}
+.f-btn.active .f-arc3{animation:arcPulse 1.5s ease-in-out .4s infinite}
+@keyframes arcPulse{
+  0%,100%{border-color:rgba(139,92,246,.25)}
+  50%{border-color:rgba(200,170,255,.85);box-shadow:0 0 8px rgba(139,92,246,.5)}
+}
+.f-btn.active .rr{border:1.5px solid rgba(139,92,246,.45)}
+.f-btn.active .rr:nth-child(1){animation:pingOut 2.2s ease-out 0s infinite}
+.f-btn.active .rr:nth-child(2){animation:pingOut 2.2s ease-out .7s infinite}
+.f-btn.active .rr:nth-child(3){animation:pingOut 2.2s ease-out 1.4s infinite}
+
+/* ═══ G — SATÉLITE / ÓRBITA ═══ */
+.g-btn{background:radial-gradient(circle,rgba(15,8,38,.95),rgba(6,4,16,.95));border:1px solid rgba(139,92,246,.22)}
+.g-orbit{position:absolute;width:40px;height:40px;border-radius:50%;border:1px dashed rgba(139,92,246,.25);top:8px;left:8px;animation:orbitSpin 6s linear infinite}
+.g-sat{position:absolute;width:5px;height:5px;border-radius:50%;background:#c4b5fd;box-shadow:0 0 6px rgba(196,181,253,.8);top:-2.5px;left:50%;transform:translateX(-50%)}
+.g-dot{width:6px;height:6px;border-radius:50%;background:#8b5cf6;box-shadow:0 0 10px rgba(139,92,246,.9)}
+.g-ring{position:absolute;width:28px;height:28px;border-radius:50%;border:1px solid rgba(139,92,246,.2);top:14px;left:14px}
+@keyframes orbitSpin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+
+.g-btn.active{border-color:rgba(139,92,246,.55);box-shadow:0 0 26px rgba(139,92,246,.3)}
+.g-btn.active .g-orbit{border-color:rgba(139,92,246,.5);animation-duration:3s}
+.g-btn.active .g-sat{background:#fff;box-shadow:0 0 10px rgba(255,255,255,.8)}
+.g-btn.active .rr{border:1.5px solid rgba(139,92,246,.45)}
+.g-btn.active .rr:nth-child(1){animation:pingOut 2s ease-out 0s infinite}
+.g-btn.active .rr:nth-child(2){animation:pingOut 2s ease-out .67s infinite}
+.g-btn.active .rr:nth-child(3){animation:pingOut 2s ease-out 1.34s infinite}
+
+/* SELECT */
+.sel-btn{display:block;margin:12px auto 0;padding:7px 22px;border-radius:20px;border:1px solid rgba(139,92,246,.35);background:transparent;color:#a78bfa;font-family:'Rajdhani',sans-serif;font-size:.7rem;letter-spacing:.14em;text-transform:uppercase;cursor:pointer;transition:.2s}
+.sel-btn:hover,.option-card.selected .sel-btn{background:rgba(139,92,246,.15);border-color:rgba(139,92,246,.6);color:#c4b5fd}
+
+/* FOOTER */
+.footer{position:fixed;bottom:0;left:0;right:0;background:rgba(5,3,15,.95);border-top:1px solid rgba(139,92,246,.18);padding:14px 32px;display:flex;align-items:center;gap:16px;z-index:100;backdrop-filter:blur(12px)}
+.footer-label{font-size:.6rem;letter-spacing:.15em;color:rgba(160,130,220,.45);text-transform:uppercase;white-space:nowrap}
+.footer-sel{flex:1;font-size:.75rem;color:#a78bfa;letter-spacing:.1em}
+.confirm-btn{padding:8px 24px;border-radius:20px;border:none;background:rgba(139,92,246,.8);color:#fff;font-family:'Rajdhani',sans-serif;font-size:.75rem;letter-spacing:.14em;text-transform:uppercase;cursor:pointer;transition:.2s}
+.confirm-btn:hover{background:rgba(139,92,246,1)}
+</style>
+</head>
+<body>
+<h1>Kira — Botão WPP</h1>
+<p class="page-title">NOVAS OPÇÕES</p>
+<p class="page-sub">Cada card mostra repouso (esq.) e ativo com aba aberta (dir.) · Clique para selecionar</p>
+
+<div class="options-row">
+
+  <!-- D: PING -->
+  <div class="option-card" id="card-D" onclick="sel('D')">
+    <span class="opt-label">D</span>
+    <div class="preview-box">
+      <div class="wpp-col">
+        <span class="state-lbl">Repouso</span>
+        <button class="wbtn d-btn">
+          <div class="d-ripple"></div>
+          <div class="d-pin"></div>
+        </button>
+        <span class="wpp-lbl">WPP</span>
+      </div>
+      <div class="wpp-col">
+        <span class="state-lbl">Ativo</span>
+        <button class="wbtn d-btn active" style="overflow:visible">
+          <span class="rr"></span><span class="rr"></span><span class="rr"></span>
+          <div class="d-ripple"></div>
+          <div class="d-pin"></div>
+        </button>
+        <span class="wpp-lbl">WPP</span>
+      </div>
+    </div>
+    <p class="opt-desc"><strong style="color:#c4b5fd">Ping / Location</strong> — Ponto central com anel de proximidade fixo em repouso. Ao ativar, 3 ondas circulares se expandem como um ping de localização em mapa.</p>
+    <button class="sel-btn">Selecionar D</button>
+  </div>
+
+  <!-- E: CROSSHAIR -->
+  <div class="option-card" id="card-E" onclick="sel('E')">
+    <span class="opt-label">E</span>
+    <div class="preview-box">
+      <div class="wpp-col">
+        <span class="state-lbl">Repouso</span>
+        <button class="wbtn e-btn">
+          <div class="e-ring-outer"></div>
+          <div class="e-ring-inner"></div>
+          <div class="e-tick t"></div><div class="e-tick b"></div>
+          <div class="e-tick l"></div><div class="e-tick r"></div>
+          <div class="e-dot"></div>
+        </button>
+        <span class="wpp-lbl">WPP</span>
+      </div>
+      <div class="wpp-col">
+        <span class="state-lbl">Ativo</span>
+        <button class="wbtn e-btn active" style="overflow:visible">
+          <span class="rr"></span><span class="rr"></span>
+          <div class="e-ring-outer"></div>
+          <div class="e-ring-inner"></div>
+          <div class="e-tick t"></div><div class="e-tick b"></div>
+          <div class="e-tick l"></div><div class="e-tick r"></div>
+          <div class="e-dot"></div>
+        </button>
+        <span class="wpp-lbl">WPP</span>
+      </div>
+    </div>
+    <p class="opt-desc"><strong style="color:#c4b5fd">Alvo / Crosshair</strong> — Mira dupla concêntrica com marcadores nos 4 pontos cardeais. Ao ativar, o anel externo gira lentamente e os marcadores piscam.</p>
+    <button class="sel-btn">Selecionar E</button>
+  </div>
+
+  <!-- F: ONDAS DE RÁDIO -->
+  <div class="option-card" id="card-F" onclick="sel('F')">
+    <span class="opt-label">F</span>
+    <div class="preview-box">
+      <div class="wpp-col">
+        <span class="state-lbl">Repouso</span>
+        <button class="wbtn f-btn">
+          <div class="f-waves">
+            <div class="f-arc f-arc3"></div>
+            <div class="f-arc f-arc2"></div>
+            <div class="f-arc f-arc1"></div>
+            <div class="f-dot"></div>
+          </div>
+        </button>
+        <span class="wpp-lbl">WPP</span>
+      </div>
+      <div class="wpp-col">
+        <span class="state-lbl">Ativo</span>
+        <button class="wbtn f-btn active" style="overflow:visible">
+          <span class="rr"></span><span class="rr"></span><span class="rr"></span>
+          <div class="f-waves">
+            <div class="f-arc f-arc3"></div>
+            <div class="f-arc f-arc2"></div>
+            <div class="f-arc f-arc1"></div>
+            <div class="f-dot"></div>
+          </div>
+        </button>
+        <span class="wpp-lbl">WPP</span>
+      </div>
+    </div>
+    <p class="opt-desc"><strong style="color:#c4b5fd">Ondas de Rádio</strong> — 3 arcos empilhados como sinal de transmissão. Em repouso fixos e discretos. Ao ativar, cada arco pulsa em sequência como sinal sendo emitido.</p>
+    <button class="sel-btn">Selecionar F</button>
+  </div>
+
+  <!-- G: SATÉLITE ÓRBITA -->
+  <div class="option-card" id="card-G" onclick="sel('G')">
+    <span class="opt-label">G</span>
+    <div class="preview-box">
+      <div class="wpp-col">
+        <span class="state-lbl">Repouso</span>
+        <button class="wbtn g-btn">
+          <div class="g-ring"></div>
+          <div class="g-orbit"><div class="g-sat"></div></div>
+          <div class="g-dot"></div>
+        </button>
+        <span class="wpp-lbl">WPP</span>
+      </div>
+      <div class="wpp-col">
+        <span class="state-lbl">Ativo</span>
+        <button class="wbtn g-btn active" style="overflow:visible">
+          <span class="rr"></span><span class="rr"></span><span class="rr"></span>
+          <div class="g-ring"></div>
+          <div class="g-orbit"><div class="g-sat"></div></div>
+          <div class="g-dot"></div>
+        </button>
+        <span class="wpp-lbl">WPP</span>
+      </div>
+    </div>
+    <p class="opt-desc"><strong style="color:#c4b5fd">Satélite / Órbita</strong> — Um ponto orbital circula lentamente em repouso. Ao ativar, a órbita acelera e anéis se expandem — como satélite em rastreamento ativo.</p>
+    <button class="sel-btn">Selecionar G</button>
+  </div>
+
+</div>
+
+<div class="footer">
+  <span class="footer-label">Seleção:</span>
+  <span class="footer-sel" id="footer-txt">Nenhuma</span>
+  <button class="confirm-btn" onclick="confirm()">Confirmar e dizer ao Claude</button>
+</div>
+
+<script>
+let current = null;
+function sel(opt) {
+  if (current) document.getElementById('card-'+current)?.classList.remove('selected');
+  current = opt;
+  document.getElementById('card-'+opt)?.classList.add('selected');
+  const names = {D:'Ping / Location',E:'Alvo / Crosshair',F:'Ondas de Rádio',G:'Satélite / Órbita'};
+  document.getElementById('footer-txt').textContent = opt + ' — ' + names[opt];
+}
+function confirm() {
+  if (!current) { alert('Selecione uma opção primeiro!'); return; }
+  const msg = 'Minha escolha para o botão WPP: ' + current;
+  navigator.clipboard?.writeText(msg).then(() => {
+    const btn = document.querySelector('.confirm-btn');
+    btn.textContent = 'Copiado! Cole no Claude ✓';
+    setTimeout(() => btn.textContent = 'Confirmar e dizer ao Claude', 2000);
+  });
+}
+</script>
+</body>
+</html>

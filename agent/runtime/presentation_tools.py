@@ -132,7 +132,9 @@ class PresentationToolsMixin:
         description=(
             "Briefing do dia ('me dá o briefing', 'me fala tudo', 'novidades de hoje', 'bom dia, Kira' de manhã): clima, agenda, "
             "notícias e lembretes, com painel. Fale todas as seções devolvidas de uma vez, na ordem, sem parar entre elas, "
-            "dizendo o nome de cada uma ao começar (a tela acompanha a fala). E-mail só entra se o usuário autorizou."
+            "dizendo o nome de cada uma ao começar (a tela acompanha a fala). E-mail só entra se o usuário autorizou. "
+            "SEMPRE chame de novo quando pedirem outra vez ('fala o briefing de novo', 'repete'): nunca repita de memória, "
+            "senão os cartões não aparecem na tela."
         ),
     )
     async def get_briefing(self) -> str:

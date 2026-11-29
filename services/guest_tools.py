@@ -1,8 +1,8 @@
-"""Ações dos perfis comuns do celular (as que o Chefe liberou para cada perfil, services/remote_access.py GUEST_FEATURES):
+"""Ações dos perfis comuns do celular (as que o usuário liberou para cada perfil, services/remote_access.py GUEST_FEATURES):
 clima, notícias, receita, música e lembretes da própria pessoa. Cada ação vira um cartão na tela dela
 (interface/guest.html) e, quando faz sentido, uma frase a mais para a Kira falar.
 
-Lembretes do convidado ficam separados dos do Chefe (memory/local/perfis/<id>/lembretes.json) e avisam no celular dele
+Lembretes do convidado ficam separados dos do usuário (memory/local/perfis/<id>/lembretes.json) e avisam no celular dele
 (notificação do app, só para os aparelhos desse perfil) e na própria tela, em voz alta, se ela estiver aberta.
 """
 

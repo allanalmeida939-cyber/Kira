@@ -171,6 +171,7 @@ export function createWhatsappTab({ documentRef = globalThis.document, windowRef
     const people = (Array.isArray(data.contacts?.items) ? data.contacts.items : [])
       .filter((person) => person && person.name)
       .map((person) => ({ id: String(person.id || ''), name: String(person.name), number: String(person.number || ''), saved: String(person.whatsapp_name || '') }));
+    known = new Set(people.map((person) => contactDigits(person.number).slice(-8)).filter(Boolean));
     renderContacts(people);
     say('wa-contact-count', String(Number(data.contacts?.count) || people.length));
     const line = secretaryLine(data);
@@ -233,7 +234,7 @@ export function createWhatsappTab({ documentRef = globalThis.document, windowRef
     }
     status('Preparando…');
     try {
-      // verbatim: sai do jeito que foi digitado, no nome do Chefe (sem a pergunta de estilo dos pedidos por voz)
+      // verbatim: sai do jeito que foi digitado, no nome do Alan (sem a pergunta de estilo dos pedidos por voz)
       const result = await call('/api/whatsapp/prepare-message', { contact, message, raw_text: message, verbatim: true });
       if (result?.confirm_token) {
         token = result.confirm_token;
@@ -287,6 +288,100 @@ export function createWhatsappTab({ documentRef = globalThis.document, windowRef
   $('wa-quick-confirm-btn')?.addEventListener('click', confirm);
   $('wa-quick-cancel-btn')?.addEventListener('click', cancel);
   $('wa-contact-add')?.addEventListener('submit', addContact);
+
+  // ⋮ = agenda do celular (2026-11-10, modelo A: lista com busca e + verde). No app lê direto do Android; no PC pede
+  // ao app aberto no celular. Sem app: cai no formulário de antes ("Adicionar à mão").
+  let known = new Set();
+  let phoneBook = [];
+  function closePicker() { $('wa-picker')?.remove(); }
+  function manualForm() {
+    closePicker();
+    const form = $('wa-contact-add');
+    if (form) { form.hidden = false; $('wa-contact-name')?.focus?.(); }
+  }
+  async function loadPhoneBook() {
+    if (windowRef.KiraNative?.contacts) return windowRef.KiraNative.contacts();
+    const r = await call('/api/phone/native', { metodo: 'contacts', timeout: 20 });
+    return r?.ok ? r.result : { ok: false, error: r?.error || 'sem_app' };
+  }
+  function pickRow(person) {
+    const digits = contactDigits(person.numero);
+    const added = known.has(digits.slice(-8));
+    const row = el(doc, 'div', 'wa-pick');
+    const text = el(doc, 'span', '');
+    text.style.minWidth = '0';
+    const small = el(doc, 'small', '', person.numero);
+    small.append(el(doc, 'span', 'wa-origin', person.origem || 'celular'));
+    text.append(el(doc, 'b', '', person.nome), small);
+    const add = el(doc, 'button', `wa-pick-add${added ? ' is-added' : ''}`, added ? '✓' : '+');
+    add.type = 'button';
+    add.setAttribute('aria-label', added ? `${person.nome} já é contato da Kira` : `Adicionar ${person.nome}`);
+    add.disabled = added;
+    add.addEventListener('click', async () => {
+      add.disabled = true;
+      add.textContent = '…';
+      try {
+        const result = await post('/api/whatsapp/contacts', { name: person.nome, number: digits, whatsapp_name: person.nome });
+        if (!result?.success) throw new Error(result?.error || 'falhou');
+        known.add(digits.slice(-8));
+        add.textContent = '✓';
+        add.classList.add('is-added');
+        contactStatus(`${person.nome} entrou na lista.`);
+        refresh();
+      } catch (error) {
+        add.disabled = false;
+        add.textContent = '+';
+        contactStatus(error?.message || 'Não consegui salvar agora.');
+      }
+    });
+    row.append(el(doc, 'span', 'wa-contact-avatar', initial(person.nome)), text, add);
+    return row;
+  }
+  function fillPicker(filter = '') {
+    const list = $('wa-picker-list');
+    if (!list) return;
+    const q = String(filter).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const qd = q.replace(/\D/g, '');
+    const items = phoneBook.filter((p) => !q || String(p.nome).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q)
+      || (qd && String(p.numero).replace(/\D/g, '').includes(qd)));
+    list.replaceChildren(...(items.length ? items.slice(0, 400).map(pickRow) : [el(doc, 'div', 'kira-settings-help', q ? 'Ninguém com esse nome.' : 'Nenhum contato.')]));
+  }
+  async function openPicker() {
+    closePicker();
+    const card = doc.querySelector('#whatsapp-drawer .wa-contacts-card');
+    if (!card) return manualForm();
+    const box = el(doc, 'div', 'wa-picker');
+    box.id = 'wa-picker';
+    const top = el(doc, 'div', 'wa-picker-top');
+    const close = el(doc, 'button', 'wa-picker-close', '×');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Fechar');
+    close.addEventListener('click', closePicker);
+    top.append(el(doc, 'b', '', 'CONTATOS DO CELULAR'), close);
+    const search = el(doc, 'input', 'wa-picker-search');
+    search.placeholder = 'Buscar nome ou número';
+    search.setAttribute('aria-label', 'Buscar contato');
+    search.addEventListener('input', () => fillPicker(search.value));
+    const list = el(doc, 'div', 'wa-picker-list', 'Lendo a agenda do celular…');
+    list.id = 'wa-picker-list';
+    const manual = el(doc, 'button', 'wa-picker-manual', 'Adicionar à mão');
+    manual.type = 'button';
+    manual.addEventListener('click', manualForm);
+    box.append(top, search, list, manual);
+    card.append(box);
+    const r = await loadPhoneBook().catch(() => ({ ok: false }));
+    if (!$('wa-picker')) return;
+    if (!r?.ok) {
+      const why = r?.error === 'sem_permissao' ? 'Libere o acesso aos contatos no aviso do celular e toque no ⋮ de novo.'
+        : r?.error === 'app_antigo' ? 'Atualize o app da Kira para ler a agenda.'
+          : 'Abra o app da Kira no celular para ler a agenda.';
+      list.replaceChildren(el(doc, 'div', 'kira-settings-help', why));
+      return;
+    }
+    phoneBook = Array.isArray(r.contatos) ? r.contatos : [];
+    fillPicker(search.value);
+  }
+  windowRef.kiraWaPicker = openPicker;
 
   // Só consulta com a aba aberta (e a janela à mostra), a cada 15 s.
   const drawer = $('whatsapp-drawer');

@@ -1,11 +1,11 @@
-// Barra do cadastro de voz: enche enquanto a pessoa fala ("Gravando a voz do Chefe… continue falando"); cheia, avisa
+// Barra do cadastro de voz: enche enquanto a pessoa fala ("Gravando a voz do Alan… continue falando"); cheia, avisa
 // para parar e mostra se a voz foi salva. O agente manda o progresso (runtime/voice_enrollment.py); só textContent.
 
 const HIDE_AFTER_MS = { salva: 4000, falhou: 9000, cancelado: 2500 };
 // Jeitos diferentes de falar ao longo da barra (como o Google e a Alexa pedem várias frases): a voz do dia a dia muda.
 export const GUIDE = [
   [0.2, 'Fale normalmente: conte como foi seu dia.'],
-  [0.4, 'Agora comandos: "Kira, abre o YouTube", "Kira, manda mensagem pro Breno".'],
+  [0.4, 'Agora comandos: "Kira, abre o YouTube", "Kira, manda mensagem pro Pedro".'],
   [0.6, 'Agora um pouco mais alto, como se estivesse longe do microfone.'],
   [0.8, 'Agora mais baixo, quase cochichando.'],
   [1.01, 'Para fechar: fale rápido, do jeito do dia a dia.'],

@@ -8,6 +8,9 @@ const PANELS = Object.freeze([
   { key: 'apis', ids: ['kira-session-status-panel'], handle: '.runtime-status-title', resizable: true },
   { key: 'clock', ids: ['header-clock'], handle: null, resizable: false },
   { key: 'side', ids: ['drawer-whatsapp-btn-float', 'drawer-nav-btn-float', 'drawer-music-btn-float'], handle: null, resizable: false, peek: 90 },
+  // celular: menu e sininho também vão para qualquer canto (2026-11-08)
+  { key: 'menu', ids: ['phone-menu-button'], handle: null, resizable: false },
+  { key: 'bell', ids: ['drawer-reminders-btn-float'], handle: null, resizable: false },
 ]);
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), Math.max(min, max));
@@ -161,9 +164,13 @@ export function installPanelDrag({ documentRef = globalThis.document, windowRef 
     });
   };
 
-  PANELS.forEach((spec) => {
+  const install = (spec, tries = 0) => {
     const elements = spec.ids.map((id) => documentRef.getElementById(id)).filter(Boolean);
-    if (!elements.length) return;
+    if (!elements.length) {
+      // peça que nasce depois (menu do celular): tenta de novo por ~15 s
+      if (tries < 15) windowRef.setTimeout?.(() => install(spec, tries + 1), 1000);
+      return;
+    }
     const group = { key: spec.key, elements, resizable: spec.resizable, handleOnly: Boolean(spec.handle), peek: spec.peek, dx: 0, dy: 0, sized: false };
     const handles = spec.handle ? [elements[0].querySelector(spec.handle)].filter(Boolean) : elements;
     handles.forEach((handle) => {
@@ -183,7 +190,8 @@ export function installPanelDrag({ documentRef = globalThis.document, windowRef 
     }
     groups.push(group);
     restore(group);
-  });
+  };
+  PANELS.forEach((spec) => install(spec));
 
   const onResize = () => groups.forEach((group) => restore(group));
   windowRef.addEventListener('resize', onResize);
@@ -226,8 +234,20 @@ export function installPanelDrag({ documentRef = globalThis.document, windowRef 
     return true;
   };
 
+  const resetGroup = (group) => {
+    group.elements.forEach((element) => {
+      ['translate', 'width', 'height', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight', 'flex'].forEach((property) => { element.style[property] = ''; });
+    });
+    group.dx = 0;
+    group.dy = 0;
+    group.sized = false;
+    writeStore(group.key, null);
+  };
+
   return {
     place,
+    /** Encaixa de volta um painel (botão direito > "Encaixar no lugar"). */
+    resetOne(key) { groups.filter((group) => group.key === key).forEach(resetGroup); },
     reset() {
       groups.forEach((group) => {
         group.elements.forEach((element) => {

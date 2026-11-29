@@ -219,7 +219,8 @@ class MediaToolsMixin:
             "que vai falar. topic: o assunto. beats: um texto por momento que sirva sozinho como busca de imagem e use as "
             "palavras que você vai dizer (ex.: ['Desembarque de Cabral em Porto Seguro', 'Povos indígenas tupiniquins', "
             "'Primeira missa no Brasil', 'Carta de Pero Vaz de Caminha']). Fale de cada momento nessa ordem: a imagem dele "
-            "aparece quando você disser essas palavras. Não fale sobre esta ferramenta."
+            "aparece quando você disser essas palavras. Não fale sobre esta ferramenta. CONTE A HISTÓRIA INTEIRA de uma vez, todos os "
+            "momentos, sem parar depois do primeiro e sem esperar resposta: as imagens aparecem sozinhas enquanto você fala."
         ),
     )
     @ui_tool
@@ -232,8 +233,24 @@ class MediaToolsMixin:
         return await _media_summary("/api/ui/media/plan", {"topic": cleaned, "beats": moments})
 
     @function_tool(
+        name="images_on_screen",
+        description=(
+            "Lista numerada das imagens que estão no visualizador agora (história/galeria), com o que cada imagem É de "
+            "verdade (título real da foto) e se combina com o momento. Chame SEMPRE antes de responder 'que imagem é essa', "
+            "'quem é esse', 'o que está mostrando' — nunca responda de memória nem pelo momento que você planejou."
+        ),
+    )
+    async def images_on_screen(self) -> str:
+        try:
+            import json as _json
+            data = await _post_local("/api/ui/media/shown", {}, read_timeout=3.0)
+            return _json.dumps(data, ensure_ascii=False)[:3000]
+        except Exception as exc:  # noqa: BLE001
+            return f"Não consegui ver as imagens agora ({type(exc).__name__})."
+
+    @function_tool(
         name="recall_image",
-        description="Reabre no visualizador uma imagem que já foi mostrada nesta sessão (por descrição), sem nova busca.",
+        description="Reabre no visualizador uma imagem já mostrada, sem nova busca: por número ('imagem 1', 'a segunda') ou por descrição ('a dos tupiniquins').",
     )
     @ui_tool
     async def recall_image(self, description: str) -> str:

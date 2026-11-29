@@ -23,7 +23,7 @@ logger = logging.getLogger("kira.app.push")
 KEY_NAME = "webpush_vapid"
 SUBS_NAME = "webpush_subscriptions"
 MAX_SUBSCRIPTIONS = 12
-SUBJECT = "https://kira.local"  # identifica quem manda; nada pessoal (o e-mail do Chefe não vai a lugar nenhum)
+SUBJECT = "https://kira.local"  # identifica quem manda; nada pessoal (o e-mail do usuário não vai a lugar nenhum)
 TTL_S = 6 * 3600
 SEND_TIMEOUT_S = 15.0
 
@@ -100,7 +100,17 @@ class WebPush:
             self._store.save(SUBS_NAME, {"items": kept})
         return len(kept) != len(items)
 
-    async def send(self, title: str, body: str, *, url: str = "/", profile: str | None = "dono", tag: str = "") -> dict[str, int]:
+    def inbox_since(self, since: int) -> list[dict[str, Any]]:
+        """Avisos para o app Android (que não recebe web push): ele pergunta a cada 30 s o que chegou depois de `since`."""
+        return [item for item in list(getattr(self, "_inbox", [])) if item["id"] > since]
+
+    async def send(self, title: str, body: str, *, url: str = "/", profile: str | None = "dono", tag: str = "",
+                   extra: dict[str, Any] | None = None) -> dict[str, int]:
+        import collections
+        import time as _time
+        box = self.__dict__.setdefault("_inbox", collections.deque(maxlen=50))
+        box.append({"id": int(_time.time() * 1000), "title": str(title)[:80], "body": str(body)[:300], "tag": str(tag)[:40],
+                    "profile": profile or "", **(extra or {})})  # extra: arquivo, botões (acoes/ref) — só o app usa
         targets = [item for item in self._subscriptions() if profile is None or item.get("profile") == profile]
         if not targets:
             return {"sent": 0, "failed": 0}

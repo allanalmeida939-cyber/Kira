@@ -1,6 +1,7 @@
 """Ferramenta 'criar_painel' (2026-11-05; variações em 2026-11-07): a Kira cria painéis na hora (services/quadro_panels.py)."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import json
 
@@ -17,7 +18,7 @@ class QuadroToolsMixin:
     @function_tool(
         name="criar_painel",
         description=(
-            "Cria um painel na tela sobre QUALQUER assunto, na hora (sai do orbe). Use quando o Chefe pedir painel, gráfico, "
+            f"Cria um painel na tela sobre QUALQUER assunto, na hora (sai do orbe). Use quando o {kira_user_name()} pedir painel, gráfico, "
             "lista, questões, notícia, tabela, flashcards ou 'me mostra'. Se ele disser 'na TV', o roteamento leva o painel para lá. "
             "acao='mostrar': tipo + titulo curto + conteudo (JSON). Escolha o tipo pelo que ele quer VER:\n"
             "info = um assunto com números/fatos (clima, perfil, resumo de algo): {subtitulo, resumo, itens:[{rotulo, valor}], destaque, fonte}\n"
@@ -28,7 +29,7 @@ class QuadroToolsMixin:
             "tabela = vários itens com as mesmas colunas: {subtitulo, colunas:[...], linhas:[[...]]}\n"
             "flashcards = revisar/decorar: {cards:[{frente, verso}]}\n"
             "Pouco texto: o painel não rola, a letra encolhe para caber. O visual é sorteado sozinho entre 6 variações; só passe "
-            "variacao se o Chefe pedir um jeito: solto (sem caixa, letras grandes sobre o fundo), janela (clássica com barra), cards "
+            f"variacao se o {kira_user_name()} pedir um jeito: solto (sem caixa, letras grandes sobre o fundo), janela (clássica com barra), cards "
             "(itens em cartões), faixa (faixa lateral, números alinhados), destaque (um número/item gigante), editorial (papel claro, jornal). "
             "'Gostei, mantém esse' = acao='fixar' com o tipo (para o painel de imagens/fotos, tipo='imagens'); 'volta a variar' = acao='variar'."
         ),

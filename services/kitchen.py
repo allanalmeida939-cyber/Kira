@@ -2,7 +2,7 @@
 
 A receita vem do modelo de texto em JSON (ingredientes e passos com os minutos de espera) e aparece num painel: a lista
 de ingredientes para ticar, o passo atual em destaque e os timers correndo. A Kira guia pela voz ("próximo passo",
-"volta um", "marca 40 minutos"). Timer = alarme dos lembretes: avisa por voz, no PC e, com o Chefe no celular, lá também.
+"volta um", "marca 40 minutos"). Timer = alarme dos lembretes: avisa por voz, no PC e, com o usuário no celular, lá também.
 """
 
 from __future__ import annotations

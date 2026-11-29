@@ -11,7 +11,8 @@ import makeWASocket, { Browsers, DisconnectReason, downloadMediaMessage, fetchLa
 import pino from 'pino';
 import QRCode from 'qrcode';
 
-import { Inbox, isOwnChat, kiraContactFor, mediaKind, messageText, normalizePhone, phoneFromJid, phoneJid, resolveContact } from './lib.mjs';
+import { MediaStore } from './media_store.mjs';
+import { Inbox, isOwnChat, isStatusKey, revokedId, kiraContactFor, mediaKind, messageText, normalizePhone, phoneFromJid, phoneJid, resolveContact } from './lib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(HERE, 'data');
@@ -30,13 +31,59 @@ const state = { status: 'starting', qr: null, me: null, lastError: null };
 const logLines = [];
 const uiInbox = new Inbox();
 const agentInbox = new Inbox();
-const recent = new Inbox(300);
-// Secretária: só mensagens de quem está na lista da Kira (as outras nem chegam a ela) e o aviso de que o Chefe
+// instalador (passo 5): nome do dono vem do perfil (agent/data/user_profile.json, "nome_preferido"); antes era fixo
+let userNameCache = { t: 0, v: '' };
+function userName() {
+  if (userNameCache.v && Date.now() - userNameCache.t < 5000) return userNameCache.v;
+  let v = '';
+  try { const p = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'agent', 'data', 'user_profile.json'), 'utf8')); v = String(p.nome_preferido || p.nome_completo || '').trim(); } catch { v = ''; }
+  userNameCache = { t: Date.now(), v: v || 'Usuário' };
+  return userNameCache.v;
+}
+const RECENT_FILE = path.join(DATA_DIR, 'recent.json');
+// conversas recentes ficam em disco: reiniciar a ponte (ou o contato apagar) não some com o que já chegou
+// 2026-11-26: histórico igual ao do celular: tudo que chega fica guardado; só some o que tem mais de 7 dias
+const KEEP_MS = 7 * 24 * 3600 * 1000;
+const recent = new Inbox(30000);
+const fresh = (item) => Date.now() - Date.parse(item?.timestamp || 0) <= KEEP_MS;
+recent.items = loadJsonEarly(RECENT_FILE, []).filter(fresh);
+const recentIds = new Set(recent.items.map((item) => item.id));
+let recentTimer = null;
+function saveRecentSoon() {
+  clearTimeout(recentTimer);
+  recentTimer = setTimeout(() => {
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(RECENT_FILE, JSON.stringify(recent.items));
+    } catch {
+      // disco cheio/ocupado: tenta na próxima
+    }
+  }, 1500);
+}
+const pushRecent = recent.push.bind(recent);
+recent.push = (item) => {
+  if (item?.id && recentIds.has(item.id)) return; // histórico sincronizado de novo não duplica
+  if (!fresh(item)) return;
+  if (item?.id) recentIds.add(item.id);
+  pushRecent(item);
+  saveRecentSoon();
+};
+setInterval(() => {
+  const kept = recent.items.filter(fresh);
+  if (kept.length === recent.items.length) return;
+  recent.items = kept;
+  recentIds.clear();
+  for (const it of kept) recentIds.add(it.id);
+  saveRecentSoon();
+}, 3600 * 1000).unref();
+// Secretária: só mensagens de quem está na lista da Kira (as outras nem chegam a ela) e o aviso de que o usuário
 // respondeu pelo celular (aí ela sai da conversa).
 const secretaryInbox = new Inbox();
-const ownSent = new Set(); // ids do que esta ponte mandou; o resto "fromMe" foi o Chefe, pelo celular
+const ownSent = new Set(); // ids do que esta ponte mandou; o resto "fromMe" foi o usuário, pelo celular
 const ownSentText = new Set(); // textos que a ponte acabou de mandar (o eco no chat próprio pode chegar antes do id)
 const synced = new Map(loadJson(CONTACTS_FILE, []));
+const mediaStore = new MediaStore(path.join(DATA_DIR, 'media_index.json'));
+const historyWaiters = new Set(); // pedidos de histórico antigo esperando a resposta do celular
 let sock = null;
 let stopping = false;
 let attempts = 0;
@@ -47,6 +94,14 @@ function log(line) {
   logLines.push(stamped);
   if (logLines.length > 200) logLines.shift();
   console.log(`[bridge] ${line}`);
+}
+
+function loadJsonEarly(file, fallback) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return fallback;
+  }
 }
 
 function loadJson(file, fallback) {
@@ -81,8 +136,11 @@ function noteActivity(jid, seconds) {
   scheduleSave();
 }
 
-function onHistory({ chats, contacts }) {
+function onHistory({ chats, contacts, messages, syncType }) {
+  if ((messages || []).length) log(`histórico recebido: ${messages.length} mensagens (tipo ${syncType})`);
   rememberContacts(contacts);
+  onMessages({ messages: messages || [], type: 'history' }); // histórico dos últimos 7 dias entra na conversa (e no índice de arquivos)
+  if ((messages || []).length) for (const done of historyWaiters) done();
   for (const chat of chats || []) {
     const jid = chat.pnJid || chat.id;
     const ts = chat.conversationTimestamp;
@@ -106,38 +164,67 @@ function nameFor(jid, pushName) {
   return known?.name || pushName || info?.notify || (phone ? `+${phone}` : jid);
 }
 
+function chatJid(msg) {
+  return msg.key?.remoteJidAlt?.endsWith('@s.whatsapp.net') ? msg.key.remoteJidAlt : msg.key?.remoteJid;
+}
+
+/** Arquivo recebido (ou mandado) entra no índice em disco; a Kira baixa só quando o usuário pede. */
+function noteMedia(msg) {
+  const jid = chatJid(msg);
+  if (!jid || isStatusKey(msg.key) || isJidGroup(jid)) return;
+  try {
+    mediaStore.note(msg, jid, nameFor(jid, msg.key?.fromMe ? '' : msg.pushName));
+  } catch (error) {
+    log(`índice de arquivos: ${error.message}`);
+  }
+}
+
 function onMessages({ messages, type }) {
   for (const msg of messages || []) {
-    const jid = msg.key?.remoteJidAlt?.endsWith('@s.whatsapp.net') ? msg.key.remoteJidAlt : msg.key?.remoteJid;
-    if (!jid || jid === 'status@broadcast' || isJidGroup(jid)) continue; // grupos e status não viram aviso
+    const jid = chatJid(msg);
+    if (!jid || isStatusKey(msg.key) || isJidGroup(jid)) continue; // grupos e status não viram aviso
+    const gone = revokedId(msg.message);
+    if (gone) { markDeleted(gone); continue; } // apagou "para todos": a Kira guarda a cópia
+    noteMedia(msg);
     const text = messageText(msg.message);
     if (!text) continue;
     if (msg.pushName && !msg.key.fromMe) rememberContacts([{ id: jid, notify: msg.pushName }]);
-    const seconds = Number(msg.messageTimestamp || 0) || Date.now() / 1000;
+    // 2026-11-22: messageTimestamp pode vir como Long do protobuf; Number(Long) dava NaN e virava "agora" (mensagens
+    // antigas do histórico apareciam como de hoje na aba WhatsApp)
+    const ts = msg.messageTimestamp;
+    const seconds = Number(typeof ts === 'object' && ts !== null ? (ts.toNumber ? ts.toNumber() : ts.low) : ts) || Date.now() / 1000;
     noteActivity(jid, seconds);
     const item = { id: msg.key.id, contact: nameFor(jid, msg.key.fromMe ? '' : msg.pushName), jid, text, fromMe: Boolean(msg.key.fromMe), timestamp: new Date(seconds * 1000).toISOString() };
-    // conversa do Chefe com o próprio número (bloco de notas): vira conversa com a Kira
-    // (Baileys 7: o chat próprio pode chegar como '@lid'; a resposta vai sempre para numero@s.whatsapp.net)
-    if (isOwnChat(msg.key, sock?.user)) {
-      if (!msg.key.fromMe || ownSent.has(msg.key.id) || ownSentText.has(text) || type !== 'notify') continue; // resposta da Kira: sem loop
-      const own = phoneJid(phoneFromJid(sock.user.id));
-      const self = { ...item, jid: own, contact: 'Chefe', fromMe: false, self: true };
-      recent.push(self); // libera o replyTo (wroteRecently) no próprio número
-      secretaryInbox.push({ ...self, kira: 'Chefe' });
-      continue;
-    }
-    // foto, figurinha e vídeo (nunca visualização única) baixados para a Kira ver; até 16 MB
-    const media = msg.message?.imageMessage || msg.message?.stickerMessage || msg.message?.videoMessage;
-    if (media && !msg.key.fromMe && Number(media.fileLength || 0) < 16 * 1024 * 1024) {
+    // foto, figurinha, vídeo e ÁUDIO (nunca visualização única) baixados para a Kira ver/ouvir; até 16 MB
+    const body = msg.message?.ephemeralMessage?.message || msg.message; // visualização única fica de fora (outro invólucro)
+    const media = body?.imageMessage || body?.stickerMessage || body?.videoMessage || body?.audioMessage;
+    if (media && Date.now() / 1000 - seconds < 7 * 86400 && Number(media.fileLength || 0) < 16 * 1024 * 1024 && (!msg.key.fromMe || isOwnChat(msg.key, sock?.user) || body.imageMessage || body.audioMessage)) {
       item.mediaPending = downloadMediaMessage(msg, 'buffer', {}).then((buf) => {
-        const ext = msg.message.videoMessage ? 'mp4' : msg.message.stickerMessage ? 'webp' : 'jpg';
+        const ext = body.audioMessage ? 'ogg' : body.videoMessage ? 'mp4' : body.stickerMessage ? 'webp' : 'jpg';
         const file = path.join(MEDIA_IN_DIR, `${msg.key.id}.${ext}`);
         fs.mkdirSync(MEDIA_IN_DIR, { recursive: true });
         fs.writeFileSync(file, buf);
         return file;
       }).catch(() => '');
     }
-    recent.push({ ...item, mediaPending: undefined });
+    // conversa do usuário com o próprio número (bloco de notas): vira conversa com a Kira
+    // (Baileys 7: o chat próprio pode chegar como '@lid'; a resposta vai sempre para numero@s.whatsapp.net)
+    if (isOwnChat(msg.key, sock?.user)) {
+      if (!msg.key.fromMe || ownSent.has(msg.key.id) || ownSentText.has(text) || type !== 'notify') continue; // resposta da Kira: sem loop
+      const own = phoneJid(phoneFromJid(sock.user.id));
+      const self = { ...item, jid: own, contact: userName(), fromMe: false, self: true };
+      recent.push({ ...self, mediaPending: undefined }); // libera o replyTo (wroteRecently) no próprio número
+      if (item.mediaPending) item.mediaPending.then((file) => { const { mediaPending, ...rest } = self; secretaryInbox.push({ ...rest, kira: userName(), media: file }); });
+      else secretaryInbox.push({ ...self, kira: userName() });
+      continue;
+    }
+    // histórico sincronizado (type 'append') não entra nas "conversas recentes": só o que chega/sai de verdade agora
+    {
+      const kept = { ...item, mediaPending: undefined };
+      recent.push(kept);
+      // 2026-11-26: foto/áudio baixado fica ligado à mensagem (a conversa na Kira mostra a foto e toca o áudio)
+      if (item.mediaPending) item.mediaPending.then((file) => { if (file) { kept.media = path.basename(file); saveRecentSoon(); } });
+    }
     if (type !== 'notify' || ownSent.has(msg.key.id)) continue;
     const listed = kiraContactFor(jid, { kiraContacts: kiraContacts(), synced });
     if (listed) {
@@ -150,6 +237,16 @@ function onMessages({ messages, type }) {
       log(`mensagem de ${item.contact}`);
     }
   }
+}
+
+/** Mensagem apagada pelo contato: fica na Kira, só marcada como apagada. */
+function markDeleted(id) {
+  const item = recent.items.find((it) => it.id === id);
+  if (!item || item.deleted) return;
+  item.deleted = true;
+  item.deletedAt = new Date().toISOString();
+  saveRecentSoon();
+  log(`${item.contact} apagou uma mensagem (cópia guardada)`);
 }
 
 async function connect() {
@@ -175,6 +272,9 @@ async function connect() {
   sock.ev.on('messaging-history.set', onHistory);
   sock.ev.on('contacts.update', rememberContacts);
   sock.ev.on('messages.upsert', onMessages);
+  sock.ev.on('messages.update', (updates) => {
+    for (const { key, update } of updates || []) if (key?.id && update?.messageStubType === 1) markDeleted(key.id); // 1 = REVOKE
+  });
   // ligação recebida: avisa a secretária como ligação (antes podia virar '[figurinha]')
   sock.ev.on('call', (calls) => {
     for (const call of calls || []) {
@@ -221,10 +321,33 @@ async function connect() {
   });
 }
 
-const SELF_NAMES = /^(eu|mim|meu (proprio )?numero|meu número|meu próprio número|minha conversa|minhas notas|bloco de notas|voce|você)$/i;
+/** Contato -> chats (número e o @lid dele, quando a ponte já viu). */
+async function chatsFor(contact) {
+  if (SELF_NAMES.test(String(contact || '').trim()) && sock?.user?.id) {
+    const own = phoneJid(phoneFromJid(sock.user.id));
+    const lid = sock.user.lid ? `${sock.user.lid.split('@')[0].split(':')[0]}@lid` : '';
+    return { jids: [own, lid].filter(Boolean), name: userName() };
+  }
+  const to = resolveContact(contact, { kiraContacts: kiraContacts(), synced });
+  if (to.error) return { error: `${to.error}: ${contact}`, candidates: to.candidates };
+  const phone = to.phone || normalizePhone(String(to.jid || '').split('@')[0]);
+  const jids = new Set([to.jid, phone && phoneJid(phone)].filter(Boolean));
+  for (const item of mediaStore.items) if (item.contact === to.name) jids.add(item.jid); // @lid com o mesmo nome
+  for (const item of recent.items) if (item.contact === to.name) jids.add(item.jid);
+  try { // Baileys 7: o mesmo contato também tem um @lid
+    const pn = phone && phoneJid(phone);
+    const lid = pn && await sock?.signalRepository?.lidMapping?.getLIDForPN?.(pn);
+    if (lid) jids.add(`${String(lid).split('@')[0].split(':')[0]}@lid`);
+  } catch {
+    // sem o mapa de lid
+  }
+  return { jids: [...jids], name: to.name };
+}
+
+const SELF_NAMES = /^(eu|mim|comigo( mesmo)?|meu (pr[oó]prio )?(n[uú]mero|whatsapp|zap)|minha (pr[oó]pria )?conversa( comigo( mesmo)?)?|minhas notas|bloco de notas|voce|você)$/i;
 
 async function target(contact) {
-  // "manda pro meu número / salva na minha conversa": o chat do Chefe com ele mesmo
+  // "manda pro meu número / salva na minha conversa": o chat do usuário com ele mesmo
   if (SELF_NAMES.test(String(contact || '').trim()) && sock?.user?.id) return { jid: phoneJid(phoneFromJid(sock.user.id)), name: 'Você (meu número)' };
   const found = resolveContact(contact, { kiraContacts: kiraContacts(), synced });
   if (found.error) return found;
@@ -240,7 +363,7 @@ async function send(contact, content, label) {
   if (state.status !== 'connected' || !sock) return [503, { success: false, message: 'WhatsApp não está conectado.' }];
   const to = await target(contact);
   if (to.error) {
-    // contato ambíguo: a mensagem já traz as opções ("Breno final 1234, Breno final 5678")
+    // contato ambíguo: a mensagem já traz as opções ("Pedro final 1234, Pedro final 5678")
     return [404, { success: false, message: to.candidates.length ? to.error : `${to.error}: ${contact}`, candidates: to.candidates }];
   }
   noteSentText(content?.text || content?.caption);
@@ -257,7 +380,7 @@ function noteSentText(text) {
   setTimeout(() => ownSentText.delete(text), 120000).unref?.();
 }
 
-/** Guarda o id do que a ponte mandou (para não confundir com o Chefe respondendo pelo celular). */
+/** Guarda o id do que a ponte mandou (para não confundir com o usuário respondendo pelo celular). */
 function remember(sent) {
   if (!sent?.key?.id) return;
   ownSent.add(sent.key.id);
@@ -370,7 +493,7 @@ const routes = {
   'POST /reply': async (body) => replyTo(String(body.jid || ''), String(body.message || '').trim(), String(body.audio || '')),
   'POST /presence': async (body) => presence(String(body.jid || ''), String(body.kind || '')),
   'GET /messages/recent': async (_, query) => {
-    const limit = Math.min(Number(query.get('limit')) || 10, 50);
+    const limit = query.get('all') ? 30000 : Math.min(Number(query.get('limit')) || 10, 50); // all=1: a tela da conversa
     const wanted = query.get('contact');
     let items = recent.items;
     if (wanted) {
@@ -380,6 +503,73 @@ const routes = {
       items = items.filter((item) => item.jid === to.jid || (phone && item.jid.startsWith(phone)));
     }
     return [200, { messages: items.slice(-limit) }];
+  },
+  // arquivos recebidos de um contato (ou de todos): lista sem baixar
+  'GET /media/list': async (_, query) => {
+    const wanted = query.get('contact');
+    let jids = null;
+    let name = '';
+    if (wanted) {
+      const to = await chatsFor(wanted);
+      if (to.error) return [404, { items: [], message: to.error, candidates: to.candidates || [] }];
+      ({ jids, name } = to);
+    }
+    const days = Number(query.get('days')) || 0;
+    const sinceMs = days ? Date.now() - days * 86400000 : 0;
+    const items = mediaStore.list({ jids, sinceMs, kind: query.get('kind') || '', limit: Math.min(Number(query.get('limit')) || 30, 100) });
+    return [200, { items, contact: name }];
+  },
+  // baixa um arquivo da lista para uma pasta do PC (o WhatsApp reenvia o arquivo se o link antigo venceu)
+  'POST /media/download': async (body) => {
+    const item = mediaStore.get(String(body.id || ''));
+    if (!item) return [404, { success: false, message: 'arquivo não está na lista' }];
+    const dir = String(body.dir || '');
+    if (!dir || !path.isAbsolute(dir)) return [400, { success: false, message: 'pasta precisa ser caminho completo' }];
+    if (state.status !== 'connected' || !sock) return [503, { success: false, message: 'WhatsApp não está conectado.' }];
+    let buffer;
+    try {
+      buffer = await downloadMediaMessage(item.raw, 'buffer', {}, { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage });
+    } catch (error) {
+      try { // link vencido: pede ao celular para reenviar e tenta de novo
+        const fresh = await sock.updateMediaMessage(item.raw);
+        mediaStore.replaceRaw(item.id, { key: fresh.key, message: fresh.message, messageTimestamp: item.raw.messageTimestamp });
+        buffer = await downloadMediaMessage(fresh, 'buffer', {});
+      } catch (again) {
+        return [502, { success: false, message: `o WhatsApp não entregou o arquivo (${again.message || error.message})` }];
+      }
+    }
+    fs.mkdirSync(dir, { recursive: true });
+    const file = MediaStore.freePath(dir, String(body.name || '') || MediaStore.fileNameFor(item));
+    fs.writeFileSync(file, buffer);
+    log(`arquivo de ${item.contact} salvo`);
+    return [200, { success: true, path: file, size: buffer.length, item: { ...item, raw: undefined } }];
+  },
+  // pede ao celular mensagens mais antigas da conversa (arquivo de ontem que a ponte não viu chegar)
+  'POST /media/history': async (body) => {
+    if (state.status !== 'connected' || !sock) return [503, { success: false, message: 'WhatsApp não está conectado.' }];
+    const to = await chatsFor(String(body.contact || ''));
+    if (to.error) return [404, { success: false, message: to.error, candidates: to.candidates || [] }];
+    const anchorJid = to.jids.find((j) => mediaStore.anchors[j]);
+    // sem mensagem conhecida da conversa: começa "de agora" (o celular devolve as últimas mensagens do chat)
+    const anchor = anchorJid ? mediaStore.anchors[anchorJid]
+      : { key: { remoteJid: to.jids.find((j) => j.endsWith('@s.whatsapp.net')) || to.jids[0], id: '', fromMe: false }, ts: Math.floor(Date.now() / 1000) };
+    const before = mediaStore.items.length;
+    const wait = new Promise((resolve) => {
+      const done = () => { historyWaiters.delete(done); resolve(); };
+      historyWaiters.add(done);
+      setTimeout(done, 6000);
+    });
+    const { key, ts } = anchor;
+    log(`pedindo histórico de ${to.name} ao celular`);
+    // o celular guarda a conversa pelo número OU pelo @lid: pede pelos dois
+    const count = Math.min(Number(body.count) || 50, 50);
+    for (const jid of new Set([key.remoteJid, ...to.jids])) {
+      await sock.fetchMessageHistory(count, { ...key, remoteJid: jid }, ts * 1000).catch((error) => log(`histórico ${jid.split('@')[1]}: ${error.message}`));
+    }
+    await wait;
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    const got = mediaStore.items.length - before;
+    return [200, { success: true, new_files: got, anchored: Boolean(anchorJid) }];
   },
   'GET /log': async () => [200, { log: [...logLines] }],
   'POST /logout': async () => {

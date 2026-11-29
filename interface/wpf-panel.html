@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="pt-BR" data-kira-ui="plasma">
+<head>
+<meta charset="utf-8">
+<title>Painel da Kira (interface WPF)</title>
+<!-- 2026-11-21: um painel criado pela Kira (galeria, vídeo, artigo, placar, quadro...), desenhado pelo MESMO código da
+     interface web (panelRegistry). A janela de vidro em volta (cabeçalho, arrastar, fechar) é da interface WPF. -->
+<link rel="stylesheet" href="/assets/css/shell.css">
+<link rel="stylesheet" href="/assets/css/windowing.css">
+<link rel="stylesheet" href="/assets/css/kira-styles.css">
+<link rel="stylesheet" href="/assets/css/route-view.css">
+<link rel="stylesheet" href="/assets/css/kira-ui-plasma.css">
+<style>
+html,body{margin:0;width:100%;height:100%;background:transparent!important;color:#ece8ff;font-family:Inter,"Segoe UI",system-ui,sans-serif;overflow:hidden}
+#root{position:absolute;inset:0;overflow:auto;padding:4px 10px 10px;box-sizing:border-box}
+#root::-webkit-scrollbar{width:6px}#root::-webkit-scrollbar-thumb{background:#3a2d5c;border-radius:6px}
+#kira-plasma-sky{display:none!important}
+/* 2026-11-21: na web a altura vem da janela em volta; aqui a área do palco (briefing/história) ocupa o resto do painel
+   (antes ficava com altura 0: os cartões empilhavam num ponto e eram cortados = painel vazio) */
+#root{display:flex;flex-direction:column}
+#root>.kui-pres-body{flex:1 1 auto;min-height:0;position:relative}
+/* 2026-11-22: a página faz o papel da janela da web (.kui-window): o briefing em palco fica SEM moldura e cada seção vira
+   um cartão solto (clima sozinho; depois ele encolhe para o canto e entra o de notícias). */
+#win{position:absolute;inset:0;display:flex;flex-direction:column}
+#win.kui-window:not(.is-bare){background:transparent!important;border:0!important;box-shadow:none!important}
+#win.is-bare{background:transparent!important;border:0!important;box-shadow:none!important}
+#win.is-bare #root{padding:0}
+/* 2026-11-22: o "brilho de vidro" da janela web (.kui-window::before/::after) desenhava o retângulo fraco atrás dos cartões */
+#win::before,#win::after{display:none!important;content:none!important}
+#win.is-bare .kui-pres-body::before,#win.is-bare .kui-pres-body::after{display:none!important}
+#win.is-bare .kui-content,#win.is-bare #root,#win.is-bare .kui-pres-body{background:transparent!important;box-shadow:none!important;border:0!important;backdrop-filter:none!important}
+/* Design renovado a cada briefing: 4 variações sorteadas (cores, posição das informações, ícones grandes) */
+#win[data-v="1"] .kui-pres-section{background:linear-gradient(160deg,rgba(76,29,149,.95),rgba(15,8,38,.95))!important;border-color:#c084fc!important}
+#win[data-v="2"] .kui-pres-section{background:linear-gradient(200deg,rgba(8,47,73,.95),rgba(6,10,30,.96))!important;border-color:#22d3ee!important;box-shadow:0 0 30px rgba(34,211,238,.25)!important}
+#win[data-v="2"] .kui-wx-hero{flex-direction:row-reverse;text-align:right}
+#win[data-v="2"] .kui-news-card{grid-template-columns:1fr 110px!important}
+#win[data-v="2"] .kui-news-card .kui-news-img{order:2}
+#win[data-v="3"] .kui-pres-section{background:linear-gradient(135deg,rgba(131,24,67,.94),rgba(24,8,30,.96))!important;border-color:#f472b6!important;border-radius:28px!important}
+#win[data-v="3"] .kui-wx-icon{transform:scale(1.6);filter:drop-shadow(0 0 14px #fbbf24)}
+#win[data-v="3"] .kui-wx-temp{font-size:3.2em!important}
+#win[data-v="3"] .kui-news-card{border-left:3px solid #f472b6;padding-left:10px}
+#win[data-v="4"] .kui-pres-section{background:rgba(5,5,12,.92)!important;border:1px solid rgba(250,204,21,.6)!important;border-radius:10px!important}
+#win[data-v="4"] .kui-wx-hero{flex-direction:column;align-items:center;text-align:center}
+#win[data-v="4"] .kui-wx-periods{gap:10px}
+#win[data-v="4"] .kui-news-title{font-family:Orbitron,Inter,sans-serif;letter-spacing:.02em}
+.kui-pres-section[data-type="weather"] .kui-wx-place::before{content:attr(data-emoji);margin-right:6px}
+</style>
+</head>
+<body>
+<div class="kui-window" id="win" data-kui-kind=""><div class="kui-content" id="root"></div></div>
+<script type="module">
+import { createPanelRegistry } from '/assets/js/ui/windowing/panelRegistry.js';
+const registry = createPanelRegistry();
+const root = document.getElementById('root');
+let state = { id: '', kind: '', props: {} };
+let definition = null;
+let cleanup = null;
+
+function context() {
+  return {
+    id: state.id, kind: state.kind, props: state.props, bus: null, store: null,
+    get: () => ({ id: state.id, kind: state.kind, props: state.props }),
+    update: (props) => window.kiraPanel.update(props),
+    close: () => window.chrome?.webview?.postMessage(JSON.stringify({ op: 'close' })),
+    focus: () => {},
+  };
+}
+
+function mount() {
+  try { if (typeof cleanup === 'function') cleanup(); else cleanup?.destroy?.(); } catch (_) { /* best-effort */ }
+  root.textContent = '';
+  definition = registry.get(state.kind);
+  if (!definition) { root.textContent = 'Este tipo de painel ainda não tem desenho.'; return; }
+  try { cleanup = definition.mount(root, context()) || null; } catch (error) { root.textContent = 'Não foi possível carregar este painel.'; console.warn(error); }
+}
+
+const win = document.getElementById('win');
+let lastRequest = '';
+let bareSent = null;
+const EMOJI = { 0: '☀️', 1: '🌤️', 2: '⛅', 3: '☁️', 45: '🌫️', 48: '🌫️', 51: '🌦️', 53: '🌦️', 55: '🌦️', 61: '🌧️', 63: '🌧️', 65: '⛈️', 80: '🌦️', 81: '🌧️', 82: '⛈️', 95: '⛈️' };
+// Design renovado: cada briefing/apresentação nova sorteia uma variação diferente da anterior
+function renew(props) {
+  const p = props?.presentation;
+  if (!p || p.type !== 'present' || p.requestId === lastRequest) return;
+  lastRequest = p.requestId;
+  let before = 0;
+  try { before = Number(localStorage.getItem('kira.pres.v') || 0); } catch (_) { /* sem armazenamento */ }
+  let v = before;
+  while (v === before) v = 1 + Math.floor(Math.random() * 4);
+  win.dataset.v = String(v);
+  try { localStorage.setItem('kira.pres.v', String(v)); } catch (_) { /* sem armazenamento */ }
+}
+// avisa a WPF quando o painel vira "palco sem moldura" (briefing): ela tira a moldura de vidro e deixa só os cartões
+function reportBare() {
+  const bare = win.classList.contains('is-bare');
+  if (bare !== bareSent) { bareSent = bare; window.chrome?.webview?.postMessage(JSON.stringify({ op: 'bare', on: bare })); }
+  const code = Number(state.props?.presentation?.sections?.find?.((s) => s.type === 'weather')?.data?.current?.weather_code);
+  document.querySelectorAll('.kui-wx-place').forEach((n) => { if (EMOJI[code]) n.dataset.emoji = EMOJI[code]; });
+}
+new MutationObserver(reportBare).observe(win, { attributes: true, attributeFilter: ['class'] });
+
+window.kiraPanel = {
+  open(id, kind, props) { state = { id, kind, props: props || {} }; win.dataset.kuiKind = kind; if (state.props?.presentation?.mode === 'stage') win.classList.add('is-bare'); renew(state.props); mount(); reportBare(); },
+  update(props) {
+    renew(props);
+    state.props = { ...state.props, ...(props || {}) };
+    if (definition?.update) { try { definition.update(root, state.props, context()); reportBare(); return; } catch (_) { /* cai no remontar */ } }
+    mount();
+    reportBare();
+  },
+};
+// 2026-11-22: galeria/visualizador: avisa a WPF o formato da imagem à mostra (em pé, deitada) para o painel se ajustar a ela
+let lastAspect = 0;
+setInterval(() => {
+  if (!['gallery', 'viewer', 'images'].includes(state.kind)) return;
+  let best = null, area = 0;
+  root.querySelectorAll('img').forEach((im) => { const r = im.getBoundingClientRect(); if (im.naturalWidth && r.width * r.height > area) { area = r.width * r.height; best = im; } });
+  if (!best) return;
+  const a = Math.round(best.naturalWidth / best.naturalHeight * 100) / 100;
+  if (Math.abs(a - lastAspect) < 0.02) return;
+  lastAspect = a;
+  window.chrome?.webview?.postMessage(JSON.stringify({ op: 'aspect', r: a, w: best.naturalWidth, h: best.naturalHeight }));
+}, 400);
+window.chrome?.webview?.postMessage(JSON.stringify({ op: 'pronto' }));
+</script>
+</body>
+</html>

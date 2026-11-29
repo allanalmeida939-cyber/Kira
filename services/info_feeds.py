@@ -1,6 +1,6 @@
 """Informação sob pedido, além do get_news (que já cobre notícias por assunto e os feeds por tema):
 
-- manchetes de um veículo pelo nome ("o que tem no Tecnoblog?"), por RSS (feedparser), com os feeds do Chefe em
+- manchetes de um veículo pelo nome ("o que tem no Tecnoblog?"), por RSS (feedparser), com os feeds do usuário em
   configs/rss_feeds.json somados aos padrão;
 - ler uma matéria ("lê a segunda", "lê essa do Galaxy"): o texto limpo da página (trafilatura) vai para a Kira resumir;
 - cotação de ação, índice, moeda ou cripto (yfinance), com o gráfico do último mês;
@@ -127,7 +127,7 @@ class InfoFeeds:
         self._gdelt_lock = asyncio.Lock()
 
     def outlets(self) -> dict[str, tuple[str, str]]:
-        """Veículos padrão + os do Chefe (configs/rss_feeds.json: {"nome": "url https do feed"})."""
+        """Veículos padrão + os do usuário (configs/rss_feeds.json: {"nome": "url https do feed"})."""
         found = dict(OUTLETS)
         try:
             extra = json.loads(self._feeds_path.read_text(encoding="utf-8"))

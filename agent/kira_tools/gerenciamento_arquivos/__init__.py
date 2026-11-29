@@ -238,7 +238,7 @@ class GerenciamentoArquivosMixin:
         except PCControlError as exc:
             return str(exc)
 
-    @function_tool(description="Abre uma pasta, arquivo, desktop, downloads ou outro local conhecido no PC.")
+    @function_tool(description="Abre uma pasta, arquivo, desktop, downloads ou outro local conhecido no PC. Abrir o zip = abrir o .zip (mostra o conteudo no Explorer); NAO descompacte.")
     async def abrir_item(
         self,
         nome: str | None = None,
@@ -386,7 +386,7 @@ class GerenciamentoArquivosMixin:
         except PCControlError as exc:
             return str(exc)
 
-    @function_tool(description="Descompacta um .zip, .rar, .7z ou .tar numa pasta nova com o mesmo nome, ao lado do arquivo.")
+    @function_tool(description="Descompacta um .zip, .rar, .7z ou .tar numa pasta nova com o mesmo nome, ao lado do arquivo. So quando ele disser descompactar/extrair/deszipar; abrir o zip e abrir_item.")
     async def descompactar_item(self, nome: str, local: str | None = None) -> str:
         """Descompacta um arquivo.
 

@@ -30,6 +30,8 @@ def create_ui_web_router(
     downloads: DownloadManager,
 ) -> APIRouter:
     router = APIRouter()
+    import time as _time
+    recent_gallery: dict[str, object] = {"at": 0.0, "query": "", "count": 0}
 
     def require_internal(supplied: str | None) -> None:
         expected = str(token_provider() or "")
@@ -61,11 +63,23 @@ def create_ui_web_router(
     async def web_images(payload: Any = Body(default=None), x_kira_internal: str | None = Header(default=None, alias="X-Kira-Internal")) -> dict[str, object]:
         require_internal(x_kira_internal)
         query = text_field(payload, "query")
+        # um pedido = um painel: o gatilho automático já abriu a galeria ao ouvir o pedido; o show_images do Gemini que
+        # chega segundos depois só confirma (antes abria um 2º painel com as mesmas imagens) - 2026-11-15
+        same_topic = set(_slug(query).split("-")) & set(_slug(str(recent_gallery["query"])).split("-")) - {"", "de", "do", "da"}
+        if _time.monotonic() - float(recent_gallery["at"]) < 25.0 and same_topic:
+            return {"ok": True, "summary": f"A galeria de {recent_gallery['query']} já está na tela ({recent_gallery['count']} imagens). Não abra outra; só comente."}
+        recent_gallery.update({"at": _time.monotonic(), "query": query, "count": 0})
+        panel_id = f"gallery-web-{_slug(query)}"
+        # abre o painel JÁ (carregando) junto com a fala; a busca leva ~2 s e antes o painel só surgia depois (2026-11-15)
+        await hub.publish({"type": "open_panel", "kind": "gallery", "id": panel_id, "title": "Imagens",
+                           "props": {"query": query, "items": [], "loading": True}, "focus": True, "autoCloseMs": 600000})
         outcome = await web.images(query)
         if not outcome.get("ok"):
+            await hub.publish({"type": "close_panel", "id": panel_id})
+            recent_gallery["at"] = 0.0
             return {"ok": False, "summary": "Busca de imagens indisponível agora." if outcome.get("reason") == "indisponivel" else "Não encontrei imagens."}
-        panel_id = f"gallery-web-{_slug(query)}"
         await hub.publish({"type": "open_panel", "kind": "gallery", "id": panel_id, "title": "Imagens", "props": {"query": query, "items": outcome["items"]}, "focus": True, "autoCloseMs": 600000})
+        recent_gallery["count"] = len(outcome["items"])
         suffix = " Só Wikimedia Commons (busca geral indisponível)." if outcome.get("limited") else ""
         return {"ok": True, "summary": f"Mostrando {len(outcome['items'])} imagens de {query}.{suffix}"}  # type: ignore[arg-type]
 

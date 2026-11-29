@@ -270,7 +270,7 @@
   /* celular: o vidro fosco por cima do globo custa quadros; fica só o translúcido */
   html.kira-remote .gods-eye[data-ge-theme] :is(.gods-eye-head, .gods-eye-layers, .gods-eye-info, .gods-eye-place) { backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
-/* o Windows do Chefe está com "mostrar animações" desligado; ele quer as animações da Kira: não seguimos o reduced-motion aqui */
+/* o Windows do Alan está com "mostrar animações" desligado; ele quer as animações da Kira: não seguimos o reduced-motion aqui */
 
 /* ---------- desempenho (2026-10-29): o PC desenha o globo sem placa de vídeo ----------
    Vidro fosco (backdrop-filter) por cima de um globo/mapa que se move era refeito a cada quadro: o Olho de Deus caía
@@ -296,6 +296,7 @@
 .gods-eye[data-ge-theme] .gods-eye-info { right: auto; left: 22px; }
 .gods-eye[data-ge-theme] .gods-eye-place { right: 340px; }
 .gods-eye .ge-search {
+  box-sizing: border-box; /* 2026-11-22: sem isso a caixa passava da borda da tela (busca cortada) */
   width: 100%; padding: 9px 12px; border-radius: calc(var(--ge-radius) * 0.6); border: 1px solid var(--ge-edge); background: rgba(0, 0, 0, 0.35);
   color: var(--ge-ink); font: inherit; font-size: 0.78rem; outline: none; transition: border-color 0.2s, box-shadow 0.2s;
 }
@@ -386,7 +387,7 @@
 @keyframes ge-panel-in2 { from { opacity: 0; transform: translate3d(24px, 0, 0) scale(.97); } }
 .gods-eye[data-ge-theme].is-booting .gods-eye-chip { animation: none; }
 
-/* 2026-11-05 (Chefe): o menu de ícones herdava fundo+sombra do painel antigo = "painel invisível com sombra" atrás dele. */
+/* 2026-11-05 (Alan): o menu de ícones herdava fundo+sombra do painel antigo = "painel invisível com sombra" atrás dele. */
 .gods-eye[data-ge-theme] .gods-eye-side { box-shadow: none !important; background: none !important; }
 /* Entrada sem travar: só opacity/transform (compositor). Sai o blur+letter-spacing do título (refazia o layout a cada
    quadro) e o filter de brilho no palco do globo (repintava o WebGL inteiro). */

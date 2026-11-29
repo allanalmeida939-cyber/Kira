@@ -9,9 +9,9 @@ import time
 from services.media_topics import clean_topic, detect_user_media_request, fold
 
 try:
-    from agent.runtime.media_tools import request_media
+    from agent.runtime.media_tools import _post_local, request_media
 except ImportError:  # pragma: no cover - execucao com agent/ no sys.path
-    from runtime.media_tools import request_media
+    from runtime.media_tools import _post_local, request_media
 
 
 _PROMISE_RE = re.compile(
@@ -42,6 +42,7 @@ def derive_topic(user_text: str, reply_text: str, recent: str = "") -> str:
 
 
 RECENT_TOPIC_SECONDS = 600.0
+_IMAGES_RE = re.compile(r"(imagem|imagens|foto|fotos|fotografias?|figuras?)")
 
 
 class MediaAutoShow:
@@ -53,15 +54,18 @@ class MediaAutoShow:
         self._recent_at = 0.0
         self._tasks: set[asyncio.Task[object]] = set()
 
-    def _spawn(self, topic: str) -> None:
-        task = asyncio.ensure_future(self._run(topic))
+    def _spawn(self, topic: str, gallery: bool = False) -> None:
+        task = asyncio.ensure_future(self._run(topic, gallery))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
     @staticmethod
-    async def _run(topic: str) -> None:
+    async def _run(topic: str, gallery: bool = False) -> None:
         try:
-            await asyncio.wait_for(request_media(topic), timeout=2.5)
+            if gallery:  # pediu IMAGENS: abre já a galeria completa (o show_images do Gemini depois reaproveita) - 2026-11-15
+                await asyncio.wait_for(_post_local("/api/ui/web/images", {"query": topic}), timeout=8.0)
+            else:
+                await asyncio.wait_for(request_media(topic), timeout=2.5)
         except Exception:
             return
 
@@ -73,7 +77,7 @@ class MediaAutoShow:
         topic = detect_user_media_request(self._last_user_text)
         if topic:
             self._recent_topic, self._recent_at = topic, time.monotonic()
-            self._spawn(topic)
+            self._spawn(topic, bool(_IMAGES_RE.search(fold(self._last_user_text))))
 
     def on_kira_final(self, text: str) -> None:
         if not reply_promises_visuals(text):

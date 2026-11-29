@@ -452,14 +452,16 @@ def select_livekit_provider(
     elif provider_mode == "local":
         candidates = [local] if local is not None else []
     else:
-        candidates = [*ordered_clouds, *([local] if local is not None else [])]
+        # 2026-11-10 (o usuário): LOCAL é o padrão; a nuvem só entra se o servidor local não existir/não subir.
+        # O celular alcança o local pelo Tailscale (KIRA_PHONE_LIVEKIT_URL), sem gastar minutos da nuvem.
+        candidates = [*([local] if local is not None else []), *ordered_clouds]
     cloud_failures: list[str] = []
     selected_checker = checker or _default_checker
     has_configured_cloud = bool(ordered_clouds)
 
     log.info("LIVEKIT_PROVIDER_SELECT_BEGIN mode=%s", provider_mode)
     if provider_mode == "auto":
-        log.info("LIVEKIT_PROVIDER_DEFAULT_CLOUD_FIRST")
+        log.info("LIVEKIT_PROVIDER_DEFAULT_LOCAL_FIRST")
         log.info("LIVEKIT_CLOUD_PRIMARY_SLOT slot=%s", _getenv(source, "LIVEKIT_CLOUD_PRIMARY_SLOT", "1"))
         log.info("LIVEKIT_LOCAL_FALLBACK_AVAILABLE enabled=%s", str(local is not None).lower())
     log.info("LIVEKIT_CLOUD_PRIORITY_KEEP mode=%s cloud_count=%s local_enabled=%s", provider_mode, len(ordered_clouds), str(local is not None).lower())
@@ -489,7 +491,10 @@ def select_livekit_provider(
         log.info("LIVEKIT_PROVIDER_CONNECT_BEGIN provider=%s kind=%s url=%s", candidate.name, candidate.kind, candidate.url)
         unhealthy = _active_unhealthy_reason(state, candidate)
         # com teste disponível, testa de novo (é rápido): a marca de 15 min pulava conta boa e caía no local à toa
-        if candidate.kind == "cloud" and unhealthy is not None and not retry_first_cloud and not validate_cloud:
+        quota_out = unhealthy is not None and "limit exceeded" in str(
+            ((state.get("temporary_unhealthy") or {}).get(candidate.name) or {}).get("detail") or "")
+        # conta sem minutos (429) não volta no mesmo dia: pula sem testar (antes cada troca perdia ~2 s nela)
+        if candidate.kind == "cloud" and unhealthy is not None and not retry_first_cloud and (not validate_cloud or quota_out):
             reason, remaining = unhealthy
             safe_reason = f"temporary_unhealthy:{reason}"
             log.warning("LIVEKIT_PROVIDER_TEMP_UNHEALTHY provider=%s reason=%s remaining_s=%s", candidate.name, reason, int(remaining))
@@ -533,7 +538,7 @@ def select_livekit_provider(
                     candidate,
                     reason=reason_kind,
                     detail=safe_reason,
-                    ttl_seconds=unhealthy_ttl,
+                    ttl_seconds=12 * 3600 if "limit exceeded" in safe_reason else unhealthy_ttl,
                 )
                 _save_provider_state(state)
                 cloud_failures.append(f"{candidate.name}:{safe_reason}")

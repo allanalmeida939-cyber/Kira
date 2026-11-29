@@ -1,6 +1,7 @@
 """Ferramentas de reconhecimento de voz para o Gemini: cadastrar quem está falando e dizer quem a Kira conhece."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 from livekit.agents import function_tool
 
@@ -19,7 +20,7 @@ class SpeakerToolsMixin:
         description=(
             "Começa a gravar a voz de quem está falando, com o nome dito, para a Kira reconhecer depois: uma barra "
             "na tela enche enquanto a pessoa fala e, cheia, a voz é salva. Use na hora em que a pessoa pedir "
-            "('cadastra minha voz, sou o Chefe') ou disser quem é depois de você perguntar ('sou a Maria'), ANTES de "
+            f"('cadastra minha voz, sou o {kira_user_name()}') ou disser quem é depois de você perguntar ('sou a Maria'), ANTES de "
             "falar qualquer coisa: a gravação só começa com esta chamada. Chame uma vez só: o resultado chega depois "
             "numa nota do sistema dizendo se a voz FOI SALVA ou NÃO foi salva. nome: só o primeiro nome."
         ),

@@ -15,7 +15,7 @@ import time
 import cv2
 import numpy as np
 
-MIN_INTERVAL_SECONDS = max(float(os.getenv("KIRA_SCREEN_FEED_INTERVAL_SECONDS", "6") or 6), 2.0)
+MIN_INTERVAL_SECONDS = max(float(os.getenv("KIRA_SCREEN_FEED_INTERVAL_SECONDS", "4") or 4), 2.0)
 MAX_WIDTH = 1024
 CHANGE_THRESHOLD = 6.0  # diferença média (0-255) na miniatura cinza; abaixo disso é a mesma tela
 

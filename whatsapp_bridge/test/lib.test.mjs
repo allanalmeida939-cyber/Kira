@@ -113,3 +113,14 @@ test('isOwnChat reconhece o chat próprio por s.whatsapp.net e por @lid', () => 
   assert.equal(isOwnChat({ remoteJid: '5511888887777@s.whatsapp.net' }, user), false);
   assert.equal(isOwnChat({ remoteJid: '123456789012345@lid' }, { id: user.id }), false);
 });
+
+import { isStatusKey, revokedId } from '../lib.mjs';
+test('status de contato não vira conversa (mesmo com remoteJidAlt do número)', () => {
+  assert.equal(isStatusKey({ remoteJid: 'status@broadcast', remoteJidAlt: '5511999@s.whatsapp.net' }), true);
+  assert.equal(isStatusKey({ remoteJid: '5511999@s.whatsapp.net' }), false);
+});
+test('mensagem apagada para todos devolve o id', () => {
+  assert.equal(revokedId({ protocolMessage: { type: 0, key: { id: 'ABC' } } }), 'ABC');
+  assert.equal(revokedId({ protocolMessage: { type: 14, key: { id: 'ABC' } } }), '');
+  assert.equal(revokedId({ conversation: 'oi' }), '');
+});

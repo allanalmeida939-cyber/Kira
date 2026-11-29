@@ -1,6 +1,8 @@
 """Registro dos painéis que a Kira abriu: o que está na tela, tempo limite e fechamento por alvo."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
+from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
 
 import asyncio
 import random
@@ -15,10 +17,10 @@ PUBLISH = Callable[[dict[str, object]], Awaitable[object]]
 AUTO_KINDS = frozenset({"viewer", "gallery", "article", "video", "presentation", "election", "info"})
 MAX_AUTO_PANELS = 3
 MAIN_WINDOW = "w1"
-# o celular é uma "janela" a mais: com o Chefe usando o celular, os painéis abrem lá (services/remote_devices.py)
+# o celular é uma "janela" a mais: com o usuário usando o celular, os painéis abrem lá (services/remote_devices.py)
 PHONE_WINDOW = "celular"
 TV_WINDOW = "tv"  # navegador da TV LG (services/tv_screen.py): recebe pelo SSE, não pelo hub
-# O que pode ir para uma janela extra à mostra. Abre na principal; vai para a extra quando o Chefe pede, quando ele já passou
+# O que pode ir para uma janela extra à mostra. Abre na principal; vai para a extra quando o usuário pede, quando ele já passou
 # esse tipo de painel para lá ou quando continua um assunto que está lá. Dados pessoais ficam na principal.
 ROUTABLE_KINDS = frozenset({"viewer", "gallery", "article", "video", "presentation", "election", "info", "scoreboard", "creation", "quadro",
                             "tutor", "smart_home"})  # Estudos e Casa também vão para a TV (2026-11-06)
@@ -48,7 +50,7 @@ MOVE_FILLERS = frozenset({
 })
 # Depois que a Kira para de falar, o painel ainda fica este tempo antes de sair sozinho.
 QUIET_AFTER_SPEECH_SECONDS = 20.0
-# Briefing, notícias e clima: a Kira terminou de falar, os cartões saem logo (o Chefe reclamou que ficavam na tela). O
+# Briefing, notícias e clima: a Kira terminou de falar, os cartões saem logo (o usuário reclamou que ficavam na tela). O
 # tempo vem da aba Aparência ("8 s", "30 s" ou "até eu fechar" = 0).
 PRESENTATION_WAITS = (8, 30, 0)
 # "Tá bom, obrigado": o assunto acabou e os painéis dele saem. Vídeo, placar ao vivo, download e imagem criada ficam.
@@ -71,7 +73,7 @@ KIND_ALIASES = {
 }
 
 
-# "a imagem", "essa foto": vale para as fotos da internet e para a imagem criada pela Kira (o Chefe não separa as duas)
+# "a imagem", "essa foto": vale para as fotos da internet e para a imagem criada pela Kira (o usuário não separa as duas)
 IMAGE_KINDS = frozenset({"viewer", "gallery", "creation"})
 # "pode fechar isso / esse painel": o painel mais recente
 GENERIC_TARGETS = frozenset({"isso", "isto", "aquilo", "essa", "esse", "esta", "este", "ela", "ele", "painel", "paineis", "janela",
@@ -97,7 +99,7 @@ def fold(value: object) -> str:
 
 
 def presentation_wait() -> int:
-    """Segundos que os cartões do assunto ficam depois da fala (0 = até o Chefe fechar). Falha de leitura = 8 s."""
+    f"""Segundos que os cartões do assunto ficam depois da fala (0 = até o {kira_user_name()} fechar). Falha de leitura = 8 s."""
     try:
         from services.kira_settings import load
 
@@ -129,7 +131,7 @@ class PanelRecord:
     detail: str = ""
     window_id: str = MAIN_WINDOW
     timer: asyncio.Task[object] | None = field(default=None, repr=False)
-    # a ação de abrir (com as atualizações somadas): reabre o painel em outra janela quando o Chefe o arrasta para lá
+    # a ação de abrir (com as atualizações somadas): reabre o painel em outra janela quando o usuário o arrasta para lá
     action: dict[str, object] | None = field(default=None, repr=False)
     # apresentação: as atualizações vão em ordem depois do "present" (cada uma muda só uma parte)
     patches: list[dict[str, object]] = field(default_factory=list, repr=False)
@@ -169,7 +171,7 @@ class PanelRegistry:
         # Janelas extras que estão à mostra agora (abertas, não minimizadas nem cobertas).
         self._visible_windows = visible_windows
         self._panels: dict[str, PanelRecord] = {}
-        # tipo de painel -> janela extra para onde o Chefe o passou nesta sessão (arrastando ou por voz)
+        # tipo de painel -> janela extra para onde o usuário o passou nesta sessão (arrastando ou por voz)
         self._kind_window: dict[str, str] = {}
         # pedido para o próximo painel: (janela, tipo ou "" para qualquer um, prazo)
         self._next_window: tuple[str, str, float] | None = None
@@ -200,10 +202,13 @@ class PanelRegistry:
         return self._clock() < self._tv_sticky_until
 
     def _choose_window(self, panel_id: str, panel_kind: str, requested: object, topic: str = "") -> str:
-        """Principal por padrão. Uma janela extra à mostra só quando: o pedido veio com ela; o Chefe pediu "mostra na
+        f"""Principal por padrão. Uma janela extra à mostra só quando: o pedido veio com ela; o {kira_user_name()} pediu "mostra na
         janela 2" (próximo painel); ele já passou esse tipo de painel para lá; ou o assunto continua o de um painel que
-        está lá. Antes revezava entre as janelas e quase tudo caía na extra (o Chefe reclamou em 2026-10-25).
+        está lá. Antes revezava entre as janelas e quase tudo caía na extra (o {kira_user_name()} reclamou em 2026-10-25).
         Minimizada, coberta ou fechada não entra; dado pessoal fica na principal."""
+        # 2026-11-24: Kira na TV = a TV é a tela principal, mesmo com o pedido vindo pelo celular (só "no celular" muda)
+        if requested in (None, "") and self.tv_sticky() and self.tv_on() and panel_kind not in TV_BLOCKED_KINDS and panel_id not in TV_BLOCKED_IDS:
+            return TV_WINDOW
         if self._phone_active is not None and requested in (None, "", PHONE_WINDOW) and self._phone_active():
             return PHONE_WINDOW
         visible = self._visible()
@@ -211,7 +216,7 @@ class PanelRegistry:
             return str(requested)
         if requested == TV_WINDOW and self.tv_on():
             return TV_WINDOW
-        # pedido explícito do Chefe ("mostra os painéis na TV"): vale até para o briefing (que normalmente fica na principal)
+        # pedido explícito do usuário ("mostra os painéis na TV"): vale até para o briefing (que normalmente fica na principal)
         if self.tv_sticky() and self.tv_on() and panel_kind not in TV_BLOCKED_KINDS and panel_id not in TV_BLOCKED_IDS:
             return TV_WINDOW
         if self.tv_on():
@@ -234,7 +239,7 @@ class PanelRegistry:
             same = [r.window_id for r in self._panels.values() if r.window_id in visible and fold(r.topic) == folded]
             if same:
                 return same[-1]
-        # Pedido do Chefe (2026-11-06): com mais de uma tela à mostra (principal, janela extra, TV), sorteia entre elas.
+        # Pedido do usuário (2026-11-06): com mais de uma tela à mostra (principal, janela extra, TV), sorteia entre elas.
         return random.choice([MAIN_WINDOW, *visible])
 
     @staticmethod
@@ -381,7 +386,7 @@ class PanelRegistry:
         await self.close_ids([panel_id])
 
     async def end_topic(self) -> int:
-        """O Chefe encerrou o assunto: saem os painéis dele que ninguém tocou nem fixou (com "até eu fechar", ficam)."""
+        f"""O {kira_user_name()} encerrou o assunto: saem os painéis dele que ninguém tocou nem fixou (com "até eu fechar", ficam)."""
         if self._wait() == 0:
             return 0
         ids = [r.id for r in self._panels.values() if r.kind in TOPIC_KINDS and not (r.touched or r.pinned)]
@@ -471,7 +476,7 @@ class PanelRegistry:
         return " | ".join(f"{name(w)}: {'; '.join(texts)}" for w, texts in groups.items())
 
     def resolve(self, target: str) -> list[str]:
-        # o Chefe diz "clima", o painel se chama "Previsão do tempo"
+        # o usuário diz "clima", o painel se chama "Previsão do tempo"
         wanted = " ".join({"clima": "tempo", "noticia": "noticias"}.get(w, w) for w in fold(target).replace(",", " ").split())
         while wanted.startswith(LEADING_WORDS):
             wanted = wanted.split(" ", 1)[1]
@@ -534,7 +539,7 @@ class PanelRegistry:
         return await self.close_ids(ids)
 
     async def move(self, panel_id: str, window: str) -> bool:
-        """O Chefe passou o painel para outra janela da Kira (arrastando ou por voz): fecha onde estava e abre igual na
+        f"""O {kira_user_name()} passou o painel para outra janela da Kira (arrastando ou por voz): fecha onde estava e abre igual na
         outra. Os próximos painéis desse tipo vão para a mesma janela (voltar para a principal desfaz)."""
         record = self._panels.get(str(panel_id))
         if record is None or record.action is None or record.window_id == window or record.id in MAIN_ONLY_IDS:
@@ -544,7 +549,7 @@ class PanelRegistry:
         old = record.window_id
         record.window_id = window
         record.moved_at = self._clock()
-        record.touched = True  # o Chefe mexeu: não sai sozinho pelo prazo
+        record.touched = True  # o usuário mexeu: não sai sozinho pelo prazo
         if window == MAIN_WINDOW:
             self._kind_window.pop(record.kind, None)
         else:

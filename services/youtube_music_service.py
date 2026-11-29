@@ -243,7 +243,7 @@ class YouTubeMusicService:
             print(f"[KIRA MUSIC] youtube_search_filtered_unplayable rejected={rejected}", flush=True)
         return normalized
 
-    def search_music(self, query: str, max_results: int = 10) -> list[dict[str, Any]]:
+    def search_music(self, query: str, max_results: int = 10, embeddable_only: bool = False) -> list[dict[str, Any]]:
         sanitized = " ".join(str(query or "").strip().split())
         if not sanitized:
             raise MusicServiceError("Consulta de música vazia.")
@@ -257,6 +257,8 @@ class YouTubeMusicService:
                 "type": "video",
                 "safeSearch": "none",
                 "key": self.get_api_key(),
+                # TV (2026-11-16): clipe que proíbe tocar fora do YouTube aparecia como "vídeo indisponível" na TV
+                **({"videoEmbeddable": "true"} if embeddable_only else {}),
             },
         )
         items = data.get("items", []) or []

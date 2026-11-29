@@ -37,7 +37,12 @@
     var lk = LK(); if (!lk || !lk.Room) return;
     room = new lk.Room({ adaptiveStream: false });
     room.on(lk.RoomEvent.TrackSubscribed, function (track, pub, participant) {
+      // webcam do PC ao vivo (2026-11-08): a câmera publicada pela tela do PC vira um painel na TV
+      if (track.kind === 'video' && pub && pub.source === 'camera' && !isAgent(participant) && String(participant.identity || '').indexOf('user') === 0) {
+        showWebcam(track); return;
+      }
       if (track.kind !== 'audio' || !isAgent(participant)) return;
+      if (window.__kiraTvVoice === false) return; // voz explicitamente fora da TV: só a webcam
       var el = track.attach(); el.autoplay = true; el.dataset.kira = '1'; document.body.appendChild(el);
       el.addEventListener('playing', function () { report('playing'); });
       var p = el.play(); if (p && p.catch) p.catch(function () { showHint(true); report('blocked'); });
@@ -54,12 +59,29 @@
     room.on(lk.RoomEvent.AudioPlaybackStatusChanged, function () { showHint(!room.canPlaybackAudio); });
     room.on(lk.RoomEvent.Disconnected, function () { room = null; });
     room.connect(cfg.url, cfg.token, { autoSubscribe: true }).then(function () {
-      window.__kiraTvAudio = 'conectado';
+      window.__kiraTvAudio = 'conectado'; report('conectado');
       if (!room.canPlaybackAudio) showHint(true);
-    }).catch(function (e) { window.__kiraTvAudio = 'erro: ' + e; room = null; });
+      if (playing()) report('playing');
+    }).catch(function (e) { window.__kiraTvAudio = 'erro: ' + e; report('erro'); room = null; });
   }
 
+  var cam = null;
+  function showWebcam(track) {
+    if (!window.__kiraTvWebcam) return;
+    if (!cam) {
+      cam = document.createElement('div');
+      cam.className = 'ktv-webcam';
+      cam.innerHTML = '<div class="ktv-webcam-label">● Webcam do PC · ao vivo</div>';
+      document.body.appendChild(cam);
+    }
+    var old = cam.querySelector('video'); if (old) old.remove();
+    var v = track.attach(); v.autoplay = true; v.muted = true; v.playsInline = true;
+    cam.appendChild(v);
+  }
+  function hideWebcam() { if (cam) { cam.remove(); cam = null; } }
+
   function leave() {
+    hideWebcam();
     if (room) { room.disconnect(); room = null; }
     var old = document.querySelectorAll('audio[data-kira]'); // sobrava um <audio> parado da sala anterior
     for (var i = 0; i < old.length; i++) old[i].remove();
@@ -80,9 +102,14 @@
   try {
     var es = new EventSource('/events');
     es.onmessage = function (e) {
-      if (e.data.indexOf('"audio"') < 0) return; // ignora estado/painéis sem parsear
+      if (e.data.indexOf('"audio"') < 0 && e.data.indexOf('"webcam"') < 0) return; // ignora estado/painéis sem parsear
       var msg = null; try { msg = JSON.parse(e.data); } catch (err) { return; }
-      if (msg && msg.t === 'audio') { if (msg.on) poll(); else leave(); }
+      if (msg && msg.t === 'audio') { window.__kiraTvVoice = !!msg.on; if (msg.on || window.__kiraTvWebcam) poll(); else leave(); }
+      if (msg && msg.t === 'hello') { window.__kiraTvVoice = !!msg.audio; window.__kiraTvWebcam = !!msg.webcam; if (msg.audio || msg.webcam) poll(); }
+      if (msg && msg.t === 'webcam') {
+        window.__kiraTvWebcam = !!msg.on;
+        if (msg.on) poll(); else { hideWebcam(); if (!window.__kiraTvVoice) leave(); }
+      }
     };
   } catch (e) { /* sem EventSource: só o polling */ }
   setInterval(poll, 3000); poll();

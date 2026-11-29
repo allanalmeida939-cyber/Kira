@@ -1,4 +1,4 @@
-"""Qual aparelho o Chefe está usando agora (PC ou celular), para a Kira responder lá.
+"""Qual aparelho o usuário está usando agora (PC ou celular), para a Kira responder lá.
 
 O celular e o PC ficam os dois ligados à mesma conversa. O aparelho usado por último (escreveu, apertou o microfone,
 falou) é o "ativo": a voz da Kira toca nele (o outro fica mudo, só com a transcrição) e os painéis abrem nele. Cada
@@ -108,8 +108,12 @@ class DeviceTracker:
         if role in {"user", "usuario", "voce", "você", "alan"} and payload.get("text"):
             self._last_user_text = str(payload.get("text") or "")
             self._last_user_at = self._clock()
-        device = self.device_of(payload)
-        return {**payload, "device": device} if device else payload
+        # cada fala (sua e da Kira) fica no aparelho em uso: o que é do celular não aparece no PC e vice-versa
+        # (2026-11-08); a memória e a conversa com o modelo continuam as mesmas nos dois
+        if str(payload.get("device") or "") in DEVICES:  # o agente já sabe de qual microfone veio a fala
+            return dict(payload)
+        device = self.device_of(payload) or self.active or "pc"
+        return {**payload, "device": device}
 
     def snapshot(self) -> dict[str, Any]:
         return {"device": self.active, "phone_voice": self.phone_voice}

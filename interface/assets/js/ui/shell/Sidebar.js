@@ -8,6 +8,7 @@ const ICONS = Object.freeze({
   home: 'M3 10.5L12 3l9 7.5M5.5 9v11h4.5v-5.5h4V20h4.5V9M12 7.6h.01',
   chat: 'M20.5 15a2.5 2.5 0 0 1-2.5 2.5H8.5L3.5 21V6A2.5 2.5 0 0 1 6 3.5h12A2.5 2.5 0 0 1 20.5 6zM8 10.5h.01M12 10.5h.01M16 10.5h.01',
   bell: 'M18 9a6 6 0 0 0-12 0c0 6.5-2.5 7.5-2.5 8.5h17c0-1-2.5-2-2.5-8.5M10 20.5a2.2 2.2 0 0 0 4 0M12 2v1.2',
+  instagram: 'M7.5 3h9A4.5 4.5 0 0 1 21 7.5v9a4.5 4.5 0 0 1-4.5 4.5h-9A4.5 4.5 0 0 1 3 16.5v-9A4.5 4.5 0 0 1 7.5 3zM12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6zM17.2 6.8h.01',
   window: 'M3 5h18v14H3zM3 9h18M14 13h4M14 16h4',
   plus: 'M12 5v14M5 12h14',
   dots: 'M12 6h.01M12 12h.01M12 18h.01',
@@ -153,6 +154,10 @@ export class Sidebar {
     const button = this.actionButton('Lembretes e alarmes', '', () => this.openReminders(), 'bell');
     button.dataset.kuiAssistant = 'reminders';
     section.appendChild(button);
+    const ig = this.actionButton('Instagram', '', () => this.openInstagramWatch(), 'instagram');
+    if (globalThis.window) globalThis.window.KiraOpenInstagram = () => this.openInstagramWatch(); // widget do Instagram abre a mesma aba
+    ig.dataset.kuiAssistant = 'instagram_watch';
+    section.appendChild(ig);
     return section;
   }
 
@@ -186,6 +191,27 @@ export class Sidebar {
     if (existing) this.windowManager.restore?.(existing.id);
     else this.dispatcher?.dispatch?.({ type: 'open_panel', kind: 'smart_home', title: 'Casa inteligente', view: 'main' });
     this.close();
+  }
+
+  // Painel do vigia do Instagram (2026-11-15): página /instagram por cima da tela; Esc ou ✕ fecha.
+  openInstagramWatch() {
+    const doc = this.document;
+    this.close();
+    if (!doc || doc.getElementById('kira-ig-watch')) return;
+    const box = doc.createElement('div');
+    box.id = 'kira-ig-watch';
+    // tela inteira como o chat (2026-11-15): só o menu da esquerda fica à mostra
+    box.style.cssText = 'position:fixed;top:0;right:0;bottom:0;left:var(--kui-rail-w,64px);z-index:8100;overflow:hidden;background:#07040f';
+    box.innerHTML = '<iframe src="/instagram" title="Vigia do Instagram" style="width:100%;height:100%;border:0"></iframe>'
+      + '<button type="button" aria-label="Fechar" style="position:absolute;top:10px;right:12px;width:32px;height:32px;border-radius:50%;border:1px solid rgba(114,221,247,.3);background:rgba(14,10,34,.9);color:#e6f4ff;cursor:pointer;font-size:16px">✕</button>';
+    const onRail = (e) => { const hit = e.target.closest?.('.kui-sidebar-action'); if (hit && !hit.querySelector('[data-icon="instagram"]')) shut(); };
+    const shut = () => { box.remove(); doc.removeEventListener('keydown', onKey); this.drawer?.removeEventListener?.('click', onRail, true); };
+    const onKey = (e) => { if (e.key === 'Escape') shut(); };
+    box.querySelector('button').addEventListener('click', shut);
+    doc.addEventListener('keydown', onKey);
+    // outro destino do menu fecha o Instagram
+    this.drawer?.addEventListener?.('click', onRail, true);
+    doc.body.appendChild(box);
   }
 
   openReminders() {

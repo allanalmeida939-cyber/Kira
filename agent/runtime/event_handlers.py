@@ -771,6 +771,14 @@ class RoomRuntimeCoordinator:
                 self._agent.record_user_activity(text, source="chat")
             except Exception:
                 pass
+            try:  # 2026-11-17: mensagem escrita também solta a trava pós-"terminei" (antes só a voz soltava e o pedido sumia)
+                try:
+                    from core.realtime import release_announcement_hold
+                except ImportError:  # pragma: no cover
+                    from agent.core.realtime import release_announcement_hold
+                release_announcement_hold()
+            except Exception:
+                pass
             try:
                 try:
                     from agent.runtime.media_autoshow import media_autoshow_for_text

@@ -1,8 +1,9 @@
-"""Tool do Cérebro (services/brain_api.py): perguntas sobre os documentos do Chefe, núcleo de memória que a Kira
+"""Tool do Cérebro (services/brain_api.py): perguntas sobre os documentos do usuário, núcleo de memória que a Kira
 mesma mantém (ideia do Letta/MemGPT) e a pasta dos documentos. A busca por significado nas conversas entra pela tool
 de conversas que já existia (lembrar_contexto_diario)."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import httpx
 from livekit.agents import function_tool
@@ -28,14 +29,14 @@ class BrainToolsMixin:
         name="cerebro",
         description=(
             "Cérebro da Kira. acao: "
-            "'documentos' (pergunta sobre os documentos do Chefe: PDFs, Word e textos da pasta Documentos\\Kira Documentos: "
+            f"'documentos' (pergunta sobre os documentos do {kira_user_name()}: PDFs, Word e textos da pasta Documentos\\Kira Documentos: "
             "'o que diz o contrato sobre multa?', 'qual o prazo no edital?', 'resume a apostila de física'; texto = a pergunta); "
             "'ler_documentos' ('acabei de colocar um arquivo na pasta', 'lê os documentos'); "
             "'pasta' ('abre a pasta dos documentos da Kira'); "
-            "'anotar' (núcleo de memória: um fato duradouro sobre o Chefe, que vale em toda conversa. Use SOZINHA, sem "
+            f"'anotar' (núcleo de memória: um fato duradouro sobre o {kira_user_name()}, que vale em toda conversa. Use SOZINHA, sem "
             "perguntar, quando ele contar algo que vale a pena lembrar sempre: aniversário de alguém, nome de pessoa "
             "próxima, gosto forte, rotina, projeto, saúde que ele mesmo contou; texto = o fato em uma frase, em "
-            "terceira pessoa: 'A mãe do Chefe faz aniversário em 12 de março'. Não anote o que é passageiro); "
+            f"terceira pessoa: 'A mãe do {kira_user_name()} faz aniversário em 12 de março'. Não anote o que é passageiro); "
             "'esquecer' (texto = o fato a tirar); 'o_que_sabe' ('o que você sabe sobre mim?'). "
             "Para conversas antigas use lembrar_contexto_diario."
         ),

@@ -116,12 +116,17 @@ export function createDispatcher({ windowManager, bus, store = null, limits = {}
         return Boolean(result?.ok);
       }
       if (action.type === 'ui_call') {
+        // chamada endereçada ao celular: a tela do PC não executa (abria a webcam do PC no próprio PC, 2026-11-08)
+        if (!globalThis.KIRA_REMOTE) { emit(action); return true; }
         // Olho de Deus no celular: executa e devolve o resultado ao backend (services/phone_rpc.py)
-        const targets = { godseye: globalThis.KiraGodsEye, rota: globalThis.KiraRouteOverlay };
+        // native = app Android da Kira (kiraApp.js): respostas que demoram (varredura de TVs) chegam como promessa
+        const targets = { godseye: globalThis.KiraGodsEye, rota: globalThis.KiraRouteOverlay, native: globalThis.KiraNative, pcscreen: globalThis.KiraPcScreen, webcam: globalThis.KiraPcWebcam };
         let result = null;
         try { result = targets[action.target]?.[action.method]?.(action.args) ?? null; } catch (_) { result = null; }
-        globalThis.fetch?.('/api/phone/ui-result', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: action.id, result: result && typeof result === 'object' ? result : { ok: Boolean(result) } }) }).catch(() => {});
+        Promise.resolve(result).catch(() => null).then((value) => {
+          globalThis.fetch?.('/api/phone/ui-result', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: action.id, result: value && typeof value === 'object' ? value : { ok: Boolean(value) } }) }).catch(() => {});
+        });
         emit(action);
         return true;
       }

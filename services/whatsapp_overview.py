@@ -9,7 +9,9 @@ import re
 from datetime import datetime
 from typing import Any
 
-RECENT_LIMIT = 6
+RECENT_LIMIT = 80
+KEEP_DAYS = 7  # 2026-11-26: conversa guarda os últimos 7 dias, igual ao celular
+MSGS_PER_CHAT = 400
 CONTACTS_LIMIT = 60
 
 
@@ -43,7 +45,27 @@ def _clean(value: object, limit: int) -> str:
     return " ".join(str(value or "").split())[:limit]
 
 
-def build_overview(status: dict[str, Any], messages: object, contacts: object, *, mode: str, now: datetime) -> dict[str, Any]:
+MEDIA_NAME = re.compile(r"^[A-Za-z0-9_-]{4,80}\.(jpg|ogg)$")
+
+
+def media_ref(name: object) -> dict[str, str] | None:
+    """Nome do arquivo baixado pela ponte -> {"tipo": "foto"|"audio", "url": rota local}; outros tipos ficam de fora."""
+    text = str(name or "")
+    if not MEDIA_NAME.match(text):
+        return None
+    return {"tipo": "foto" if text.endswith(".jpg") else "audio", "url": f"/api/whatsapp/media/{text}"}
+
+
+def _day_label(day, today) -> str:
+    diff = (today - day).days
+    if diff == 0:
+        return "Hoje"
+    if diff == 1:
+        return "Ontem"
+    return day.strftime("%d/%m")
+
+
+def build_overview(status: dict[str, Any], messages: object, contacts: object, *, mode: str, now: datetime, full_contact: str = "") -> dict[str, Any]:
     today = now.astimezone().date()
     received = sent = 0
     chats_today: set[str] = set()
@@ -61,9 +83,16 @@ def build_overview(status: dict[str, Any], messages: object, contacts: object, *
             chats_today.add(key)
             sent += from_me
             received += not from_me
-        entry = by_contact.setdefault(key, {"contact": _clean(item.get("contact"), 40) or "Contato", "received_today": 0, "last": moment, "from_me": from_me})
+        if (today - moment.date()).days >= KEEP_DAYS:
+            continue
+        entry = by_contact.setdefault(key, {"contact": _clean(item.get("contact"), 40) or "Contato", "received_today": 0, "last": moment, "from_me": from_me, "msgs": []})
         if moment >= entry["last"]:
             entry["last"], entry["from_me"] = moment, from_me
+        msg = {"_t": moment, "dia": _day_label(moment.date(), today), "hora": moment.strftime("%H:%M"), "eu": from_me, "texto": _clean(item.get("text"), 500) + (" 🗑️ (apagada pelo contato — cópia da Kira)" if item.get("deleted") else "")}
+        media = media_ref(item.get("media"))
+        if media:
+            msg["midia"] = media  # foto normal ou áudio (visualização única nunca é baixada)
+        entry["msgs"].append(msg)
         if is_today and not from_me:
             entry["received_today"] += 1
     recent = sorted(by_contact.values(), key=lambda entry: entry["last"], reverse=True)[:RECENT_LIMIT]
@@ -84,6 +113,7 @@ def build_overview(status: dict[str, Any], messages: object, contacts: object, *
                 "received_today": entry["received_today"],
                 "last": entry["last"].strftime("%H:%M") if entry["last"].date() == today else entry["last"].strftime("%d/%m"),
                 "from_me": entry["from_me"],
+                "mensagens": [{k: v for k, v in m.items() if k != "_t"} for m in sorted(entry["msgs"], key=lambda m: m["_t"])[-(MSGS_PER_CHAT if full_contact and entry["contact"] == full_contact else 8):]],
             }
             for entry in recent
         ],
@@ -91,4 +121,4 @@ def build_overview(status: dict[str, Any], messages: object, contacts: object, *
     }
 
 
-__all__ = ["account", "build_overview", "mask_phone"]
+__all__ = ["MEDIA_NAME", "account", "build_overview", "mask_phone", "media_ref"]

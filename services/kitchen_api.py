@@ -1,7 +1,8 @@
 """Rotas do assistente de cozinha (services/kitchen.py): a tool da Kira (token interno) e os botões do painel (tela do
-PC ou celular do Chefe pelo portão)."""
+PC ou celular do usuário pelo portão)."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import hmac
 import logging
@@ -43,7 +44,7 @@ def create_kitchen_router(kitchen: Kitchen, research: ResearchController, *, tok
                     "ingredientes": recipe["ingredients"], "passos": len(recipe["steps"]), "passo_atual": kitchen.step_line(),
                     "dicas": recipe["tips"],
                     "como_guiar": ("Diga em uma frase o que vai precisar (resuma os ingredientes) e leia o passo 1. Depois espere o "
-                                   "Chefe pedir o próximo passo; quando um passo tiver tempo, ofereça marcar o timer."),
+                                   f"{kira_user_name()} pedir o próximo passo; quando um passo tiver tempo, ofereça marcar o timer."),
                 }
             if action == "estado":
                 return {"ok": True, "receita": (kitchen.recipe or {}).get("title"), "passo_atual": kitchen.step_line(), "timers": kitchen.panel()["timers"]}
@@ -86,7 +87,7 @@ def create_kitchen_router(kitchen: Kitchen, research: ResearchController, *, tok
 
     @router.post("/api/ui/kitchen/control")
     async def control(request: Request, payload: Any = Body(default=None)) -> dict[str, Any]:
-        """Botões do painel: passo seguinte/anterior e o timer do passo. Tela do PC ou celular do Chefe."""
+        """Botões do painel: passo seguinte/anterior e o timer do passo. Tela do PC ou celular do usuário."""
         role = str(request.headers.get("x-kira-role") or "owner")
         if not is_local_request(request) or role != "owner":
             raise HTTPException(status_code=403, detail="origem nao autorizada")

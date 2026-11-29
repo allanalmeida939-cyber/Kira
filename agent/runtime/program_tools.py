@@ -1,6 +1,7 @@
-"""Tool 'programa' (services/pc_operator_api.py): controlar programas do Windows sem atrapalhar o Chefe."""
+"""Tool 'programa' (services/pc_operator_api.py): controlar programas do Windows sem atrapalhar o usuário."""
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import json
 
@@ -19,7 +20,7 @@ class ProgramToolsMixin:
     @function_tool(
         name="programa",
         description=(
-            "Controla programas do Windows. REGRA: faça sem mexer no mouse/teclado do Chefe sempre que der; mouse e teclado de "
+            f"Controla programas do Windows. REGRA: faça sem mexer no mouse/teclado do {kira_user_name()} sempre que der; mouse e teclado de "
             "verdade só se ele liberou. Liberação: quando ele disser algo como 'tô longe do PC', 'pode usar mouse e teclado', "
             "'pode mexer no PC', 'fica à vontade no computador' chame acao 'liberar' (minutos, padrão 30); quando disser "
             "'voltei', 'não mexe no mouse', 'para de mexer' chame 'bloquear'. Se a resposta vier com precisa_liberar, PERGUNTE "

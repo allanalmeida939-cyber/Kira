@@ -23,6 +23,7 @@ import { createCloudRenderer, createGeoHiveRenderer, createVoxelRenderer } from 
 window.KiraOrbRenderers = { createCloudRenderer, createGeoHiveRenderer, createVoxelRenderer };
 if (window.KiraTVApi) window.KiraTVApi.setModel(window.KiraTVApi.model); // refaz o orbe com o renderer de verdade
 </script>
+<script src="/static/tvPlasma.js"></script>
 <script src="/static/tv.js"></script>
 <script>
 (function () {
@@ -30,7 +31,7 @@ if (window.KiraTVApi) window.KiraTVApi.setModel(window.KiraTVApi.model); // refa
   var stage = document.getElementById('stage');
   function fit() { var k = Math.min(innerWidth / 1920, innerHeight / 1080); stage.style.transform = 'translate(' + ((innerWidth - 1920 * k) / 2) + 'px,' + ((innerHeight - 1080 * k) / 2) + 'px) scale(' + k + ')'; }
   fit(); addEventListener('resize', fit);
-  var api = window.KiraTVApi = KiraTV.mount(stage, { modelo: Number(q.modelo) || 1, demo: q.demo === '1' });
+  var api = window.KiraTVApi = KiraTV.mount(stage, { modelo: Number(q.modelo) || 6, demo: q.demo === '1' });
   if (q.demo !== '1') KiraTV.connect(api);
   document.addEventListener('visibilitychange', function () { api.setVisible(!document.hidden); });
 })();

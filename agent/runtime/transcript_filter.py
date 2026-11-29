@@ -230,7 +230,19 @@ def has_portuguese_signal(text: str) -> bool:
     folded_pt = {_fold_text(item) for item in _PORTUGUESE_SIGNAL_WORDS}
     if folded_tokens & folded_pt:
         return True
-    return any(token in {"pdf", "txt", "ok"} for token in folded_tokens)
+    if any(token in {"pdf", "txt", "ok"} for token in folded_tokens):
+        return True
+    # 2026-11-10: a lista fixa descartava português de verdade ("Deu, deu, consegui resolver." virou ruído às 07:49).
+    # Acento típico do português (ã õ ç ê ô á é í ó ú) ou 2+ palavras com terminação portuguesa contam como português.
+    raw_tokens = [str(token).lower() for token in _word_tokens(text)]
+    if any(ch in token for token in raw_tokens for ch in "ãõçêôáéíóú"):
+        return True
+    hits = sum(1 for token in raw_tokens if len(token) >= 3 and token.endswith(_PT_ENDINGS))
+    return hits >= 2
+
+
+_PT_ENDINGS = ("ar", "er", "ir", "ou", "eu", "ei", "ando", "endo", "indo", "ado", "ido", "cao", "oes", "mente",
+               "inho", "inha", "amos", "emos", "imos", "aram", "eram")
 
 
 def _preview(text: str, *, limit: int = 100) -> str:

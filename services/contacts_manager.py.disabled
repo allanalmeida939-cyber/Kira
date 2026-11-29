@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+import uuid
+from datetime import datetime
+from difflib import SequenceMatcher
+from pathlib import Path
+
+
+class ContactsManager:
+    def __init__(self, contacts_file: str = "data/contacts.json"):
+        self.contacts_file = Path(contacts_file)
+        self.contacts_file.parent.mkdir(parents=True, exist_ok=True)
+        self.contacts = self._load_contacts()
+
+    def _load_contacts(self) -> list[dict]:
+        if not self.contacts_file.exists():
+            return []
+        try:
+            data = json.loads(self.contacts_file.read_text(encoding="utf-8"))
+            return list(data.get("contacts") or [])
+        except Exception:
+            return []
+
+    def _save_contacts(self) -> None:
+        payload = {
+            "contacts": self.contacts,
+            "last_updated": datetime.now().isoformat(),
+        }
+        self.contacts_file.write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    def _strip_accents(self, value: str) -> str:
+        normalized = unicodedata.normalize("NFD", value)
+        return "".join(c for c in normalized if not unicodedata.combining(c))
+
+    def _generate_name_variations(self, name: str) -> list[str]:
+        name = str(name or "").strip().lower()
+        if not name:
+            return []
+        variations = {name, self._strip_accents(name)}
+        if len(name) >= 2:
+            variations.add(name[:2])
+        if len(name) >= 3:
+            variations.add(name[:3])
+        if len(name) >= 4:
+            variations.add(name[:-1])
+        variations.add(name[0])
+        if "y" in name:
+            variations.add(name.replace("y", "i"))
+        if "i" in name:
+            variations.add(name.replace("i", "y"))
+        collapsed = re.sub(r"([a-z])\1+", r"\1", name)
+        variations.add(collapsed)
+        return sorted(v for v in variations if v)
+
+    def add_contact(
+        self,
+        name: str,
+        number: str,
+        whatsapp_name: str | None = None,
+        method: str = "manual",
+        custom_aliases: list[str] | None = None,
+    ) -> dict:
+        clean_name = str(name or "").strip()
+        clean_number = re.sub(r"\D", "", str(number or ""))
+        if not clean_name or not clean_number:
+            raise ValueError("name and number are required")
+
+        existing = self.find_by_number(clean_number)
+        aliases = self._generate_name_variations(clean_name)
+        if custom_aliases:
+            aliases.extend(str(a).strip().lower() for a in custom_aliases if str(a).strip())
+        aliases = sorted(set(aliases))
+        if existing:
+            existing["name"] = clean_name
+            existing["whatsapp_name"] = whatsapp_name or clean_name
+            existing["aliases"] = sorted(set((existing.get("aliases") or []) + aliases))
+            existing["last_used"] = datetime.now().isoformat()
+            existing["usage_count"] = int(existing.get("usage_count") or 0) + 1
+            self._save_contacts()
+            return existing
+
+        contact = {
+            "id": str(uuid.uuid4()),
+            "name": clean_name,
+            "number": clean_number,
+            "whatsapp_name": whatsapp_name or clean_name,
+            "aliases": aliases,
+            "added_method": method,
+            "added_date": datetime.now().isoformat(),
+            "last_used": datetime.now().isoformat(),
+            "usage_count": 1,
+        }
+        self.contacts.append(contact)
+        self._save_contacts()
+        return contact
+
+    def find_contact(self, query: str) -> tuple[dict, float] | None:
+        q = str(query or "").strip().lower()
+        if not q:
+            return None
+        q_num = re.sub(r"\D", "", q)
+        for c in self.contacts:
+            if str(c.get("name") or "").lower() == q:
+                return c, 1.0
+        for c in self.contacts:
+            if q in (c.get("aliases") or []):
+                return c, 0.95
+        if len(q_num) >= 8:
+            for c in self.contacts:
+                if str(c.get("number") or "").endswith(q_num[-8:]):
+                    return c, 0.9
+        best = None
+        best_score = 0.0
+        for c in self.contacts:
+            name_score = SequenceMatcher(None, q, str(c.get("name") or "").lower()).ratio()
+            alias_score = max(
+                [SequenceMatcher(None, q, str(a or "")).ratio() for a in (c.get("aliases") or [])] or [0.0]
+            )
+            score = max(name_score, alias_score)
+            if score > best_score:
+                best_score = score
+                best = c
+        if best is not None and best_score > 0.6:
+            return best, best_score
+        return None
+
+    def find_by_number(self, number: str) -> dict | None:
+        clean = re.sub(r"\D", "", str(number or ""))
+        for c in self.contacts:
+            if str(c.get("number") or "") == clean:
+                return c
+        return None
+
+    def get_all_contacts(self) -> list[dict]:
+        return sorted(self.contacts, key=lambda c: int(c.get("usage_count") or 0), reverse=True)
+
+    def update_last_used(self, contact_id: str) -> None:
+        for c in self.contacts:
+            if str(c.get("id")) == str(contact_id):
+                c["last_used"] = datetime.now().isoformat()
+                c["usage_count"] = int(c.get("usage_count") or 0) + 1
+                self._save_contacts()
+                return
+
+    def delete_contact(self, contact_id: str) -> bool:
+        before = len(self.contacts)
+        self.contacts = [c for c in self.contacts if str(c.get("id")) != str(contact_id)]
+        self._save_contacts()
+        return len(self.contacts) < before
+
+
+_contacts_manager: ContactsManager | None = None
+
+
+def get_contacts_manager() -> ContactsManager:
+    global _contacts_manager
+    if _contacts_manager is None:
+        _contacts_manager = ContactsManager()
+    return _contacts_manager

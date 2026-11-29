@@ -121,7 +121,7 @@ def detect_memory_type(text: str | None) -> str:
         return "sensitive"
     if any(term in lower for term in ("prefiro", "preferencia", "preferência", "gosto de", "nao gosto", "não gosto")):
         return "preference"
-    if any(term in lower for term in ("larissa", "mae", "mãe", "pai", "irma", "irmã", "irmao", "irmão", "amigo", "cliente")):
+    if any(term in lower for term in ("ana", "mae", "mãe", "pai", "irma", "irmã", "irmao", "irmão", "amigo", "cliente")):
         return "person"
     if any(term in lower for term in ("projeto", "modulo", "módulo", "arquivo", "servico", "serviço", "sqlite", "kira")):
         return "project"

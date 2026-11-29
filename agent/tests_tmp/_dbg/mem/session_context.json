@@ -1,0 +1,38 @@
+{
+  "session_id": "",
+  "started_at": 0.0,
+  "ended_at": 0.0,
+  "user_id": "",
+  "last_project_path": "",
+  "last_working_folder": "D:\\PROJETOS\\Kira\\agent\\tests_tmp\\_dbg\\w",
+  "recent_actions": [
+    {
+      "action": "created",
+      "timestamp": 1776272008.198966,
+      "file_path": "D:\\PROJETOS\\Kira\\agent\\tests_tmp\\_dbg\\w\\a.txt",
+      "folder_path": "D:\\PROJETOS\\Kira\\agent\\tests_tmp\\_dbg\\w"
+    },
+    {
+      "action": "created",
+      "timestamp": 1776272008.4957774,
+      "file_path": "D:\\PROJETOS\\Kira\\agent\\tests_tmp\\_dbg\\w\\b.txt",
+      "folder_path": "D:\\PROJETOS\\Kira\\agent\\tests_tmp\\_dbg\\w"
+    },
+    {
+      "action": "created",
+      "timestamp": 1776272008.774243,
+      "file_path": "D:\\PROJETOS\\Kira\\agent\\tests_tmp\\_dbg\\w\\x.html",
+      "folder_path": "D:\\PROJETOS\\Kira\\agent\\tests_tmp\\_dbg\\w"
+    }
+  ],
+  "recent_files": [
+    "D:\\PROJETOS\\Kira\\agent\\tests_tmp\\_dbg\\w\\x.html",
+    "D:\\PROJETOS\\Kira\\agent\\tests_tmp\\_dbg\\w\\b.txt",
+    "D:\\PROJETOS\\Kira\\agent\\tests_tmp\\_dbg\\w\\a.txt"
+  ],
+  "recent_folders": [
+    "D:\\PROJETOS\\Kira\\agent\\tests_tmp\\_dbg\\w"
+  ],
+  "pending_notes": [],
+  "status": "idle"
+}

@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Kira — Preview de Opções Visuais</title>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet"/>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#000;color:#e0d8ff;font-family:'Rajdhani',sans-serif;padding:40px 24px 80px}
+h1{text-align:center;font-size:1rem;letter-spacing:.3em;color:rgba(139,92,246,.6);text-transform:uppercase;margin-bottom:6px}
+.page-title{text-align:center;font-size:2rem;letter-spacing:.2em;color:#ede6ff;margin-bottom:4px;text-shadow:0 0 30px rgba(139,92,246,.5)}
+.page-sub{text-align:center;font-size:.7rem;letter-spacing:.15em;color:rgba(160,130,220,.5);margin-bottom:48px;text-transform:uppercase}
+
+/* NAV */
+.nav{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-bottom:48px;position:sticky;top:0;z-index:100;background:#000;padding:12px 0;border-bottom:1px solid rgba(139,92,246,.1)}
+.nav a{padding:6px 16px;border-radius:20px;border:1px solid rgba(139,92,246,.3);color:rgba(200,170,255,.7);font-size:.7rem;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;transition:.2s}
+.nav a:hover{border-color:rgba(139,92,246,.7);color:#c4b5fd;background:rgba(139,92,246,.08)}
+
+/* SECTIONS */
+.section{margin-bottom:72px}
+.section-title{font-size:1.4rem;letter-spacing:.2em;color:#c4b5fd;text-transform:uppercase;margin-bottom:6px;padding-bottom:10px;border-bottom:1px solid rgba(139,92,246,.2)}
+.section-num{font-size:.65rem;color:rgba(139,92,246,.5);letter-spacing:.2em;margin-bottom:4px;text-transform:uppercase}
+.options-row{display:flex;gap:20px;flex-wrap:wrap;margin-top:24px}
+.option-card{flex:1;min-width:260px;border-radius:16px;border:1px solid rgba(139,92,246,.15);overflow:hidden;position:relative;cursor:pointer;transition:.25s}
+.option-card:hover{border-color:rgba(139,92,246,.5);box-shadow:0 0 30px rgba(139,92,246,.12)}
+.option-card.selected{border-color:#8b5cf6;box-shadow:0 0 0 2px rgba(139,92,246,.4),0 0 40px rgba(139,92,246,.2)}
+.option-label{position:absolute;top:10px;left:10px;background:rgba(0,0,0,.75);border:1px solid rgba(139,92,246,.3);border-radius:8px;padding:3px 10px;font-size:.65rem;letter-spacing:.15em;color:#a78bfa;text-transform:uppercase;backdrop-filter:blur(4px);z-index:10}
+.preview-box{height:220px;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
+.option-desc{padding:12px 16px;background:rgba(8,5,20,.8);font-size:.72rem;color:rgba(180,160,220,.7);line-height:1.5;letter-spacing:.04em;border-top:1px solid rgba(139,92,246,.08)}
+
+/* ══════════════════════════════════════════
+   SEÇÃO 1 — BOTÃO INICIAR SESSÃO
+══════════════════════════════════════════ */
+.s1-bg{background:#000;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
+.s1-label{font-size:.55rem;letter-spacing:.22em;color:rgba(180,140,255,.6);text-transform:uppercase}
+.s1-title{font-size:1.6rem;letter-spacing:.32em;font-weight:700;color:#ede6ff;text-shadow:0 0 20px rgba(139,92,246,.5)}
+.s1-token{display:flex;align-items:center;gap:6px;font-size:.6rem;letter-spacing:.14em;color:rgba(150,120,200,.6);text-transform:uppercase}
+.s1-dot-ok{width:6px;height:6px;border-radius:50%;background:#69f0ae;box-shadow:0 0 8px rgba(105,240,174,.7)}
+
+/* Botão base */
+.kira-btn{position:relative;width:220px;min-height:44px;border-radius:10px;border:1px solid rgba(139,92,246,.5);background:linear-gradient(135deg,rgba(80,30,160,.9),rgba(110,50,200,.85),rgba(80,30,160,.9));color:#ede6ff;font-family:'Rajdhani',sans-serif;font-weight:700;font-size:.8rem;letter-spacing:.22em;text-transform:uppercase;cursor:pointer;overflow:hidden;transition:.25s}
+.kira-btn:hover{transform:translateY(-1px);box-shadow:0 0 36px rgba(139,92,246,.45)}
+
+/* 1A fade */
+.opt1a-btn{animation:fadeSlideIn 1.2s ease forwards}
+@keyframes fadeSlideIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+
+/* 1B onda de energia */
+.opt1b-wrap{position:relative}
+.opt1b-btn{animation:energyReveal .8s cubic-bezier(.2,.8,.3,1) forwards}
+@keyframes energyReveal{
+  0%{opacity:0;transform:scale(.92)}
+  40%{opacity:1;transform:scale(1.03);box-shadow:0 0 60px rgba(139,92,246,.8),0 0 120px rgba(139,92,246,.3)}
+  100%{opacity:1;transform:scale(1);box-shadow:0 0 24px rgba(139,92,246,.25)}
+}
+
+/* 1C scan line */
+.opt1c-wrap{position:relative;overflow:hidden}
+.opt1c-btn{opacity:1}
+.opt1c-scan{position:absolute;top:0;left:0;right:0;height:100%;background:linear-gradient(180deg,rgba(0,0,0,0) 0%,rgba(139,92,246,.15) 49%,rgba(0,0,0,0) 100%);animation:scanReveal .9s ease forwards;z-index:5;pointer-events:none}
+@keyframes scanReveal{
+  0%{clip-path:inset(0 0 100% 0)}
+  100%{clip-path:inset(0 0 0 0)}
+}
+.opt1c-mask{position:absolute;inset:0;background:#000;animation:maskReveal .9s ease forwards;z-index:4}
+@keyframes maskReveal{
+  0%{clip-path:inset(0 0 0 0)}
+  100%{clip-path:inset(0 0 100% 0)}
+}
+
+/* ══════════════════════════════════════════
+   SEÇÃO 2 — ANIMAÇÃO BOLINHA → ORB
+══════════════════════════════════════════ */
+.s2-bg{background:#000;width:100%;height:100%;position:relative;display:flex;align-items:center;justify-content:center}
+
+/* Núcleo base (bolinha) */
+.nucleus{width:10px;height:10px;border-radius:50%;background:#8b5cf6;box-shadow:0 0 14px rgba(139,92,246,.9),0 0 30px rgba(139,92,246,.4)}
+
+/* Orb placeholder */
+.orb-ghost{width:100px;height:100px;border-radius:50%;border:1px solid rgba(139,92,246,.3);background:radial-gradient(circle at 38% 36%,rgba(200,130,255,.35),rgba(80,20,140,.15) 55%,transparent 80%);box-shadow:0 0 40px rgba(139,92,246,.25),inset 0 0 30px rgba(139,92,246,.1)}
+
+/* 2A viagem */
+.opt2a-dot{width:10px;height:10px;border-radius:50%;background:#8b5cf6;box-shadow:0 0 14px rgba(139,92,246,.9);position:absolute;animation:journeyToOrb 2s ease-in-out infinite alternate}
+.opt2a-orb{width:90px;height:90px;border-radius:50%;border:1px solid rgba(139,92,246,.3);background:radial-gradient(circle,rgba(180,120,255,.25),transparent 70%);box-shadow:0 0 30px rgba(139,92,246,.2);animation:orbPulse 2s ease-in-out infinite alternate}
+@keyframes journeyToOrb{from{transform:translate(0,30px)}to{transform:translate(0,-10px)}}
+@keyframes orbPulse{from{opacity:.4;transform:scale(.95)}to{opacity:1;transform:scale(1)}}
+
+/* 2B implosão+explosão */
+.opt2b-wrap{position:relative;width:100px;height:100px;display:flex;align-items:center;justify-content:center}
+.opt2b-dot{width:10px;height:10px;border-radius:50%;background:#a78bfa;box-shadow:0 0 20px rgba(167,139,250,.9);animation:implodeExplode 2.5s ease-in-out infinite}
+@keyframes implodeExplode{
+  0%{transform:scale(1);opacity:1}
+  30%{transform:scale(.2);opacity:.8}
+  31%{transform:scale(.2);opacity:.8;box-shadow:0 0 0 0 rgba(139,92,246,.9)}
+  60%{transform:scale(9);opacity:0;box-shadow:0 0 0 60px rgba(139,92,246,0)}
+  61%{transform:scale(1);opacity:1;box-shadow:0 0 20px rgba(167,139,250,.9)}
+  100%{transform:scale(1);opacity:1}
+}
+
+/* 2C morphing */
+.opt2c-dot{animation:morphToOrb 2.5s ease-in-out infinite alternate;border-radius:50%;background:radial-gradient(circle,rgba(200,130,255,.9),rgba(100,40,200,.7));box-shadow:0 0 20px rgba(139,92,246,.8),0 0 60px rgba(139,92,246,.3)}
+@keyframes morphToOrb{
+  from{width:10px;height:10px;box-shadow:0 0 14px rgba(139,92,246,.9)}
+  to{width:90px;height:90px;box-shadow:0 0 50px rgba(139,92,246,.4),0 0 100px rgba(139,92,246,.15),inset 0 0 30px rgba(200,150,255,.1)}
+}
+
+/* ══════════════════════════════════════════
+   SEÇÃO 3 — FUNDO TELA PRINCIPAL
+══════════════════════════════════════════ */
+.s3-preview{width:100%;height:100%;position:relative;display:flex;align-items:center;justify-content:center}
+.s3-header{position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;padding:0 14px;gap:8px;font-size:.6rem;letter-spacing:.12em;color:rgba(200,170,255,.6)}
+.s3-logo{width:22px;height:22px;border-radius:8px;background:rgba(80,40,160,.8);display:flex;align-items:center;justify-content:center;font-size:.55rem;font-weight:700;color:#c4b5fd}
+.s3-clock{margin-left:auto;border:1px solid rgba(139,92,246,.3);border-radius:20px;padding:3px 10px;font-size:.6rem;color:rgba(200,170,255,.6)}
+
+/* 3A preto puro */
+.s3a-bg{background:#000}
+/* 3B vinheta roxa */
+.s3b-bg{background:radial-gradient(ellipse at 50% 40%, rgba(30,10,60,.18) 0%, #000 68%)}
+/* 3C scanlines */
+.s3c-bg{background:#000}
+.s3c-scanlines{position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(139,92,246,.025) 3px,rgba(139,92,246,.025) 4px);pointer-events:none}
+
+.s3-orb-sample{width:70px;height:70px;border-radius:50%;background:radial-gradient(circle at 38% 36%,rgba(180,100,255,.5),rgba(80,20,180,.2) 55%,transparent 80%);box-shadow:0 0 40px rgba(139,92,246,.35),inset 0 0 20px rgba(139,92,246,.15);animation:orbFloat 3s ease-in-out infinite alternate}
+@keyframes orbFloat{from{transform:scale(.97)}to{transform:scale(1.03)}}
+
+/* ══════════════════════════════════════════
+   SEÇÃO 4 — BOTÃO WPP RADAR
+══════════════════════════════════════════ */
+.s4-bg{background:#000;width:100%;height:100%;display:flex;align-items:center;justify-content:center;gap:60px}
+.wpp-col{display:flex;flex-direction:column;align-items:center;gap:12px}
+.wpp-state-label{font-size:.55rem;letter-spacing:.12em;color:rgba(139,92,246,.5);text-transform:uppercase}
+
+/* Base botão */
+.wpp-btn{width:56px;height:56px;border-radius:50%;border:1px solid rgba(139,92,246,.3);background:linear-gradient(180deg,rgba(13,18,34,.94),rgba(8,12,22,.92));cursor:pointer;display:flex;align-items:center;justify-content:center;position:relative;overflow:visible;color:#a78bfa;transition:.22s}
+
+/* Radar ring base */
+.rr{position:absolute;border-radius:50%;border:1px solid rgba(139,92,246,.5);pointer-events:none;opacity:0;width:56px;height:56px;top:0;left:0}
+
+/* 4A melhorado — sweep girando + anéis */
+.opt4a-btn{border-color:rgba(139,92,246,.35)}
+.opt4a-btn .sweep{position:absolute;width:20px;height:20px;top:50%;left:50%;transform-origin:0 0;animation:sweepRotate 3s linear infinite}
+@keyframes sweepRotate{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+.opt4a-btn .sweep-line{width:18px;height:1px;background:linear-gradient(90deg,rgba(139,92,246,.8),transparent);position:absolute;top:0;left:0;transform-origin:0 50%}
+.opt4a-btn .center-dot{width:5px;height:5px;border-radius:50%;background:#a78bfa;position:absolute}
+.opt4a-btn .arc1{position:absolute;width:28px;height:28px;border-radius:50%;border:1px solid rgba(139,92,246,.3);top:14px;left:14px}
+.opt4a-btn .arc2{position:absolute;width:42px;height:42px;border-radius:50%;border:1px solid rgba(139,92,246,.18);top:7px;left:7px}
+
+.opt4a-btn.active{border-color:rgba(139,92,246,.6);box-shadow:0 0 28px rgba(139,92,246,.3)}
+.opt4a-btn.active .rr:nth-child(4){animation:radarRing 2s ease-out 0s infinite}
+.opt4a-btn.active .rr:nth-child(5){animation:radarRing 2s ease-out .67s infinite}
+.opt4a-btn.active .rr:nth-child(6){animation:radarRing 2s ease-out 1.34s infinite}
+@keyframes radarRing{
+  0%{width:56px;height:56px;top:0;left:0;opacity:.7}
+  100%{width:130px;height:130px;top:-37px;left:-37px;opacity:0}
+}
+
+/* 4B minimalista */
+.opt4b-btn{border-color:rgba(139,92,246,.2)}
+.opt4b-center{width:4px;height:4px;border-radius:50%;background:#8b5cf6;box-shadow:0 0 6px rgba(139,92,246,.8)}
+.opt4b-arc{position:absolute;width:24px;height:24px;border-radius:50%;border:1px solid rgba(139,92,246,.2);top:16px;left:16px}
+
+.opt4b-btn.active .rr{animation:radarRingSingle 2s ease-out infinite}
+@keyframes radarRingSingle{
+  0%{width:56px;height:56px;top:0;left:0;opacity:.5}
+  100%{width:100px;height:100px;top:-22px;left:-22px;opacity:0}
+}
+.opt4b-btn.active{border-color:rgba(139,92,246,.4);box-shadow:0 0 16px rgba(139,92,246,.2)}
+
+/* 4C sonar */
+.opt4c-btn{border-color:rgba(139,92,246,.4);background:radial-gradient(circle,rgba(20,10,50,.95),rgba(8,5,20,.95))}
+.opt4c-sweep{position:absolute;width:100%;height:100%;border-radius:50%;background:conic-gradient(rgba(139,92,246,.25) 0deg, transparent 60deg, transparent 360deg);animation:sonarSweep 2s linear infinite;border-radius:50%}
+.opt4c-rings{position:absolute;inset:0}
+.opt4c-r{position:absolute;border-radius:50%;border:1px solid rgba(139,92,246,.2)}
+.opt4c-r1{width:28px;height:28px;top:14px;left:14px}
+.opt4c-r2{width:42px;height:42px;top:7px;left:7px}
+.opt4c-center{width:4px;height:4px;border-radius:50%;background:#7c3aed;box-shadow:0 0 6px rgba(124,58,237,.8)}
+@keyframes sonarSweep{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+
+.opt4c-btn.active .rr:nth-child(1){animation:radarRing 1.8s ease-out 0s infinite}
+.opt4c-btn.active .rr:nth-child(2){animation:radarRing 1.8s ease-out .6s infinite}
+.opt4c-btn.active .rr:nth-child(3){animation:radarRing 1.8s ease-out 1.2s infinite}
+.opt4c-btn.active{border-color:rgba(139,92,246,.7);box-shadow:0 0 30px rgba(124,58,237,.35)}
+
+/* ══════════════════════════════════════════
+   SEÇÃO 5 — DRAWERS
+══════════════════════════════════════════ */
+.s5-preview{width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:#000;padding:12px}
+.drawer-mock{width:100%;height:190px;border-radius:14px;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.drawer-header{padding:12px 14px 8px;border-bottom:1px solid rgba(139,92,246,.1)}
+.drawer-h-title{font-size:.75rem;letter-spacing:.18em;font-weight:700;color:#c4b5fd;text-transform:uppercase}
+.drawer-h-sub{font-size:.6rem;color:rgba(160,130,220,.45);letter-spacing:.08em;margin-top:2px}
+.drawer-body{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px;flex:1;overflow:hidden}
+.drawer-card{border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:4px}
+.drawer-card-title{font-size:.6rem;letter-spacing:.15em;font-weight:700;text-transform:uppercase}
+.drawer-card-text{font-size:.58rem;color:rgba(160,130,220,.5);line-height:1.4}
+.drawer-chip{display:inline-block;padding:3px 8px;border-radius:20px;font-size:.55rem;letter-spacing:.1em;text-transform:uppercase;font-weight:600;margin-top:4px}
+
+/* 5A glass dark */
+.s5a .drawer-mock{background:rgba(5,5,15,.85);border:1px solid rgba(139,92,246,.15);box-shadow:0 16px 60px rgba(0,0,0,.6);backdrop-filter:blur(20px)}
+.s5a .drawer-card{background:rgba(139,92,246,.05);border:1px solid rgba(139,92,246,.1)}
+.s5a .drawer-card-title{color:#a78bfa}
+.s5a .drawer-chip{background:rgba(139,92,246,.15);border:1px solid rgba(139,92,246,.25);color:#a78bfa}
+
+/* 5B panel sólido */
+.s5b .drawer-mock{background:#0a0a14;border:1px solid rgba(139,92,246,.1);border-left:3px solid rgba(139,92,246,.5)}
+.s5b .drawer-card{background:#0d0d1a;border:1px solid rgba(139,92,246,.08)}
+.s5b .drawer-card-title{color:#8b5cf6}
+.s5b .drawer-chip{background:#160f2e;border:1px solid rgba(139,92,246,.3);color:#a78bfa}
+
+/* 5C terminal */
+.s5c .drawer-mock{background:#050508;border:1px solid rgba(100,200,100,.08);border-left:2px solid rgba(100,200,100,.2);font-family:'Share Tech Mono',monospace}
+.s5c .drawer-card{background:#07070b;border:1px solid rgba(100,200,100,.06)}
+.s5c .drawer-card-title{color:#69f0ae;font-family:'Share Tech Mono',monospace;font-size:.55rem}
+.s5c .drawer-card-text{font-family:'Share Tech Mono',monospace;font-size:.55rem;color:rgba(105,240,174,.35)}
+.s5c .drawer-chip{background:rgba(100,200,100,.06);border:1px solid rgba(100,200,100,.15);color:#69f0ae;font-family:'Share Tech Mono',monospace}
+.s5c .drawer-h-title{color:#69f0ae;font-family:'Share Tech Mono',monospace}
+.s5c .drawer-h-sub{font-family:'Share Tech Mono',monospace;color:rgba(105,240,174,.35)}
+
+/* BOTÃO DE SELEÇÃO */
+.select-btn{display:block;margin:12px auto 0;padding:7px 22px;border-radius:20px;border:1px solid rgba(139,92,246,.35);background:transparent;color:#a78bfa;font-family:'Rajdhani',sans-serif;font-size:.7rem;letter-spacing:.14em;text-transform:uppercase;cursor:pointer;transition:.2s}
+.select-btn:hover,.option-card.selected .select-btn{background:rgba(139,92,246,.15);border-color:rgba(139,92,246,.6);color:#c4b5fd}
+.option-card.selected .select-btn{background:rgba(139,92,246,.2)}
+
+/* SUMMARY */
+.summary{position:fixed;bottom:0;left:0;right:0;background:rgba(5,3,15,.95);border-top:1px solid rgba(139,92,246,.2);padding:14px 32px;display:flex;align-items:center;gap:16px;z-index:200;backdrop-filter:blur(12px)}
+.summary-label{font-size:.65rem;letter-spacing:.15em;color:rgba(160,130,220,.5);text-transform:uppercase;white-space:nowrap}
+.summary-choices{display:flex;gap:8px;flex-wrap:wrap;flex:1}
+.summary-chip{padding:4px 12px;border-radius:20px;background:rgba(139,92,246,.12);border:1px solid rgba(139,92,246,.25);font-size:.65rem;letter-spacing:.1em;color:#a78bfa;text-transform:uppercase}
+.copy-btn{padding:8px 20px;border-radius:20px;border:none;background:rgba(139,92,246,.8);color:#fff;font-family:'Rajdhani',sans-serif;font-size:.75rem;letter-spacing:.14em;text-transform:uppercase;cursor:pointer;transition:.2s;white-space:nowrap}
+.copy-btn:hover{background:rgba(139,92,246,1)}
+</style>
+</head>
+<body>
+
+<h1>Kira — Visual Options Preview</h1>
+<p class="page-title">ESCOLHA SUA INTERFACE</p>
+<p class="page-sub">Clique nas opções para selecionar · Veja o resumo no rodapé</p>
+
+<nav class="nav">
+  <a href="#s1">1 · Botão Sessão</a>
+  <a href="#s2">2 · Bolinha → Orb</a>
+  <a href="#s3">3 · Fundo</a>
+  <a href="#s4">4 · Botão WPP</a>
+  <a href="#s5">5 · Drawers</a>
+</nav>
+
+<!-- ════════════════ SEÇÃO 1 ════════════════ -->
+<div class="section" id="s1">
+  <p class="section-num">Seção 01</p>
+  <p class="section-title">Botão Iniciar Sessão — Animação de Entrada</p>
+  <p style="font-size:.72rem;color:rgba(160,130,220,.5);margin-top:4px">Aparece apenas após token validado. Cada card abaixo demonstra a animação ao carregar.</p>
+  <div class="options-row">
+
+    <div class="option-card" id="card-1A" onclick="select('1','A')">
+      <span class="option-label">A</span>
+      <div class="preview-box s1-bg" style="background:#000;flex-direction:column;gap:10px" id="box-1A">
+        <span class="s1-label">Sistema de Assistência Inteligente</span>
+        <span class="s1-title">KIRA</span>
+        <div class="s1-token"><div class="s1-dot-ok"></div>TOKEN VERIFICADO — PRONTA</div>
+        <div style="position:relative;overflow:hidden">
+          <button class="kira-btn opt1a-btn" id="btn1a" onclick="replay1A(event)">INICIAR SESSÃO</button>
+        </div>
+      </div>
+      <p class="option-desc"><strong style="color:#c4b5fd">Fade + Slide suave</strong> — O botão desliza sutilmente de baixo pra cima enquanto aparece. Clean, elegante, sem chamar atenção demais. <em style="color:rgba(139,92,246,.6)">(clique para reanimar)</em></p>
+      <button class="select-btn">Selecionar A</button>
+    </div>
+
+    <div class="option-card" id="card-1B" onclick="select('1','B')">
+      <span class="option-label">B</span>
+      <div class="preview-box s1-bg" style="flex-direction:column;gap:10px" id="box-1B">
+        <span class="s1-label">Sistema de Assistência Inteligente</span>
+        <span class="s1-title">KIRA</span>
+        <div class="s1-token"><div class="s1-dot-ok"></div>TOKEN VERIFICADO — PRONTA</div>
+        <button class="kira-btn opt1b-btn" id="btn1b" onclick="replay1B(event)">INICIAR SESSÃO</button>
+      </div>
+      <p class="option-desc"><strong style="color:#c4b5fd">Materialização com pulso de energia</strong> — O botão surge com uma explosão de brilho roxo, como se ganhasse vida. Impactante e tecnológico. <em style="color:rgba(139,92,246,.6)">(clique para reanimar)</em></p>
+      <button class="select-btn">Selecionar B</button>
+    </div>
+
+    <div class="option-card" id="card-1C" onclick="select('1','C')">
+      <span class="option-label">C</span>
+      <div class="preview-box s1-bg" style="flex-direction:column;gap:10px" id="box-1C">
+        <span class="s1-label">Sistema de Assistência Inteligente</span>
+        <span class="s1-title">KIRA</span>
+        <div class="s1-token"><div class="s1-dot-ok"></div>TOKEN VERIFICADO — PRONTA</div>
+        <div class="opt1c-wrap" id="wrap1c">
+          <button class="kira-btn opt1c-btn" id="btn1c">INICIAR SESSÃO</button>
+          <div class="opt1c-mask" id="mask1c"></div>
+          <div class="opt1c-scan" id="scan1c"></div>
+        </div>
+      </div>
+      <p class="option-desc"><strong style="color:#c4b5fd">Scan line — varredura terminal</strong> — Uma linha de escaneamento percorre o botão de cima pra baixo revelando-o, estilo console militar. <em style="color:rgba(139,92,246,.6)">(clique para reanimar)</em></p>
+      <button class="select-btn">Selecionar C</button>
+    </div>
+
+  </div>
+</div>
+
+<!-- ════════════════ SEÇÃO 2 ════════════════ -->
+<div class="section" id="s2">
+  <p class="section-num">Seção 02</p>
+  <p class="section-title">Bolinha → Orb — Transição da Splash para Tela Principal</p>
+  <div class="options-row">
+
+    <div class="option-card" id="card-2A" onclick="select('2','A')">
+      <span class="option-label">A</span>
+      <div class="preview-box" style="background:#000;flex-direction:column;gap:8px">
+        <div style="position:relative;width:90px;height:90px;display:flex;align-items:center;justify-content:center">
+          <div class="opt2a-orb" style="position:absolute"></div>
+          <div class="opt2a-dot"></div>
+        </div>
+        <span style="font-size:.55rem;color:rgba(139,92,246,.4);letter-spacing:.12em;text-transform:uppercase">Núcleo orbita o Orb</span>
+      </div>
+      <p class="option-desc"><strong style="color:#c4b5fd">Viagem suave</strong> — A bolinha desliza do centro da splash até o centro do orb na tela principal, depois o orb emerge a partir dela. Narrativo e fluido.</p>
+      <button class="select-btn">Selecionar A</button>
+    </div>
+
+    <div class="option-card" id="card-2B" onclick="select('2','B')">
+      <span class="option-label">B</span>
+      <div class="preview-box" style="background:#000">
+        <div class="opt2b-wrap">
+          <div class="opt2b-dot"></div>
+        </div>
+      </div>
+      <p class="option-desc"><strong style="color:#c4b5fd">Implosão + Explosão</strong> — A bolinha colapsa para quase zero e então explode, gerando o orb de dentro para fora. Dramático e energético.</p>
+      <button class="select-btn">Selecionar B</button>
+    </div>
+
+    <div class="option-card" id="card-2C" onclick="select('2','C')">
+      <span class="option-label">C</span>
+      <div class="preview-box" style="background:#000">
+        <div class="opt2c-dot"></div>
+      </div>
+      <p class="option-desc"><strong style="color:#c4b5fd">Morphing no lugar</strong> — A bolinha cresce e se transforma gradualmente no próprio orb, sem sair do centro. Orgânico e hipnótico.</p>
+      <button class="select-btn">Selecionar C</button>
+    </div>
+
+  </div>
+</div>
+
+<!-- ════════════════ SEÇÃO 3 ════════════════ -->
+<div class="section" id="s3">
+  <p class="section-num">Seção 03</p>
+  <p class="section-title">Fundo da Tela Principal</p>
+  <div class="options-row">
+
+    <div class="option-card" id="card-3A" onclick="select('3','A')">
+      <span class="option-label">A</span>
+      <div class="preview-box s3-bg s3a-bg">
+        <div class="s3-preview">
+          <div class="s3-header"><div class="s3-logo">KI</div>KIRA <span style="font-size:.55rem;color:rgba(139,92,246,.4);margin-left:4px">SISTEMA ATIVO</span><div class="s3-clock">11:16:40</div></div>
+          <div class="s3-orb-sample"></div>
+        </div>
+      </div>
+      <p class="option-desc"><strong style="color:#c4b5fd">Preto puro #000</strong> — Fundo absolutamente preto, idêntico ao interior do orb. O orb flutua no vazio. Visual mais dramático e minimalista.</p>
+      <button class="select-btn">Selecionar A</button>
+    </div>
+
+    <div class="option-card" id="card-3B" onclick="select('3','B')">
+      <span class="option-label">B</span>
+      <div class="preview-box s3-bg s3b-bg">
+        <div class="s3-preview">
+          <div class="s3-header"><div class="s3-logo">KI</div>KIRA <span style="font-size:.55rem;color:rgba(139,92,246,.4);margin-left:4px">SISTEMA ATIVO</span><div class="s3-clock">11:16:40</div></div>
+          <div class="s3-orb-sample"></div>
+        </div>
+      </div>
+      <p class="option-desc"><strong style="color:#c4b5fd">Preto com vinheta roxa</strong> — Quase preto, mas com uma névoa roxa suavíssima ao redor do orb. Dá profundidade sem quebrar o tema escuro.</p>
+      <button class="select-btn">Selecionar B</button>
+    </div>
+
+    <div class="option-card" id="card-3C" onclick="select('3','C')">
+      <span class="option-label">C</span>
+      <div class="preview-box s3-bg s3c-bg" style="position:relative">
+        <div class="s3c-scanlines"></div>
+        <div class="s3-preview">
+          <div class="s3-header"><div class="s3-logo">KI</div>KIRA <span style="font-size:.55rem;color:rgba(139,92,246,.4);margin-left:4px">SISTEMA ATIVO</span><div class="s3-clock">11:16:40</div></div>
+          <div class="s3-orb-sample"></div>
+        </div>
+      </div>
+      <p class="option-desc"><strong style="color:#c4b5fd">Preto com scanlines</strong> — Linhas horizontais finíssimas sobre o fundo preto, estilo CRT/terminal militar. Sutil mas dá identidade única.</p>
+      <button class="select-btn">Selecionar C</button>
+    </div>
+
+  </div>
+</div>
+
+<!-- ════════════════ SEÇÃO 4 ════════════════ -->
+<div class="section" id="s4">
+  <p class="section-num">Seção 04</p>
+  <p class="section-title">Botão WPP — Radar</p>
+  <p style="font-size:.72rem;color:rgba(160,130,220,.5);margin-top:4px">Cada opção mostra o estado de repouso (esq.) e o estado ativo com aba aberta (dir.).</p>
+  <div class="options-row">
+
+    <!-- 4A -->
+    <div class="option-card" id="card-4A" onclick="select('4','A')">
+      <span class="option-label">A</span>
+      <div class="preview-box" style="background:#000">
+        <div class="s4-bg">
+          <div class="wpp-col">
+            <span class="wpp-state-label">Repouso</span>
+            <div style="position:relative">
+              <button class="wpp-btn opt4a-btn">
+                <div class="arc1"></div><div class="arc2"></div>
+                <div class="sweep"><div class="sweep-line"></div></div>
+                <div class="center-dot"></div>
+              </button>
+            </div>
+            <span style="font-size:.5rem;letter-spacing:.1em;color:rgba(139,92,246,.4);text-transform:uppercase">WPP</span>
+          </div>
+          <div class="wpp-col">
+            <span class="wpp-state-label">Ativo</span>
+            <div style="position:relative;overflow:visible">
+              <button class="wpp-btn opt4a-btn active">
+                <span class="rr"></span><span class="rr"></span><span class="rr"></span>
+                <div class="arc1"></div><div class="arc2"></div>
+                <div class="sweep"><div class="sweep-line"></div></div>
+                <div class="center-dot"></div>
+              </button>
+            </div>
+            <span style="font-size:.5rem;letter-spacing:.1em;color:rgba(139,92,246,.4);text-transform:uppercase">WPP</span>
+          </div>
+        </div>
+      </div>
+      <p class="option-desc"><strong style="color:#c4b5fd">Radar com sweep girando</strong> — Linha de varredura girando lentamente sempre visível. Ao ativar, 3 anéis se expandem em ondas. Mais detalhado e técnico.</p>
+      <button class="select-btn">Selecionar A</button>
+    </div>
+
+    <!-- 4B -->
+    <div class="option-card" id="card-4B" onclick="select('4','B')">
+      <span class="option-label">B</span>
+      <div class="preview-box" style="background:#000">
+        <div class="s4-bg">
+          <div class="wpp-col">
+            <span class="wpp-state-label">Repouso</span>
+            <div style="position:relative">
+              <button class="wpp-btn opt4b-btn">
+                <div class="opt4b-arc"></div>
+                <div class="opt4b-center"></div>
+              </button>
+            </div>
+            <span style="font-size:.5rem;letter-spacing:.1em;color:rgba(139,92,246,.4);text-transform:uppercase">WPP</span>
+          </div>
+          <div class="wpp-col">
+            <span class="wpp-state-label">Ativo</span>
+            <div style="position:relative;overflow:visible">
+              <button class="wpp-btn opt4b-btn active">
+                <span class="rr"></span>
+                <div class="opt4b-arc"></div>
+                <div class="opt4b-center"></div>
+              </button>
+            </div>
+            <span style="font-size:.5rem;letter-spacing:.1em;color:rgba(139,92,246,.4);text-transform:uppercase">WPP</span>
+          </div>
+        </div>
+      </div>
+      <p class="option-desc"><strong style="color:#c4b5fd">Minimalista</strong> — Ponto + anel fino em repouso. Um único anel se expande ao ativar. Máxima discrição, zero ruído visual.</p>
+      <button class="select-btn">Selecionar B</button>
+    </div>
+
+    <!-- 4C -->
+    <div class="option-card" id="card-4C" onclick="select('4','C')">
+      <span class="option-label">C</span>
+      <div class="preview-box" style="background:#000">
+        <div class="s4-bg">
+          <div class="wpp-col">
+            <span class="wpp-state-label">Repouso</span>
+            <div style="position:relative">
+              <button class="wpp-btn opt4c-btn">
+                <div class="opt4c-sweep"></div>
+                <div class="opt4c-rings"><div class="opt4c-r opt4c-r1"></div><div class="opt4c-r opt4c-r2"></div></div>
+                <div class="opt4c-center"></div>
+              </button>
+            </div>
+            <span style="font-size:.5rem;letter-spacing:.1em;color:rgba(139,92,246,.4);text-transform:uppercase">WPP</span>
+          </div>
+          <div class="wpp-col">
+            <span class="wpp-state-label">Ativo</span>
+            <div style="position:relative;overflow:visible">
+              <button class="wpp-btn opt4c-btn active">
+                <span class="rr"></span><span class="rr"></span><span class="rr"></span>
+                <div class="opt4c-sweep"></div>
+                <div class="opt4c-rings"><div class="opt4c-r opt4c-r1"></div><div class="opt4c-r opt4c-r2"></div></div>
+                <div class="opt4c-center"></div>
+              </button>
+            </div>
+            <span style="font-size:.5rem;letter-spacing:.1em;color:rgba(139,92,246,.4);text-transform:uppercase">WPP</span>
+          </div>
+        </div>
+      </div>
+      <p class="option-desc"><strong style="color:#c4b5fd">Sonar</strong> — Setor luminoso girando sempre ativo. Ao ativar, anéis rápidos se somam. Mais agressivo e vivo, estilo sonar naval.</p>
+      <button class="select-btn">Selecionar C</button>
+    </div>
+
+  </div>
+</div>
+
+<!-- ════════════════ SEÇÃO 5 ════════════════ -->
+<div class="section" id="s5">
+  <p class="section-num">Seção 05</p>
+  <p class="section-title">Drawers — WPP · Transcrição · Config</p>
+  <div class="options-row">
+
+    <div class="option-card s5a" id="card-5A" onclick="select('5','A')">
+      <span class="option-label">A</span>
+      <div class="preview-box" style="background:#111;padding:14px">
+        <div class="s5-preview">
+          <div class="drawer-mock">
+            <div class="drawer-header"><div class="drawer-h-title">WhatsApp</div><div class="drawer-h-sub">Contatos, logs e notificações</div></div>
+            <div class="drawer-body">
+              <div class="drawer-card"><div class="drawer-card-title">Modo</div><span class="drawer-chip">Assistente</span></div>
+              <div class="drawer-card"><div class="drawer-card-title">Status</div><div class="drawer-card-text">Serviço ativo</div></div>
+              <div class="drawer-card"><div class="drawer-card-title">Contatos</div><div class="drawer-card-text">3 cadastrados</div></div>
+              <div class="drawer-card"><div class="drawer-card-title">Logs</div><div class="drawer-card-text">2 ações recentes</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="option-desc"><strong style="color:#c4b5fd">Glass Dark</strong> — Fundo translúcido com blur. Borda roxa suave. Flutua elegantemente sobre o fundo preto como uma camada de vidro.</p>
+      <button class="select-btn">Selecionar A</button>
+    </div>
+
+    <div class="option-card s5b" id="card-5B" onclick="select('5','B')">
+      <span class="option-label">B</span>
+      <div class="preview-box" style="background:#050508;padding:14px">
+        <div class="s5-preview">
+          <div class="drawer-mock">
+            <div class="drawer-header"><div class="drawer-h-title">WhatsApp</div><div class="drawer-h-sub">Contatos, logs e notificações</div></div>
+            <div class="drawer-body">
+              <div class="drawer-card"><div class="drawer-card-title">Modo</div><span class="drawer-chip">Assistente</span></div>
+              <div class="drawer-card"><div class="drawer-card-title">Status</div><div class="drawer-card-text" style="color:rgba(160,130,220,.5)">Serviço ativo</div></div>
+              <div class="drawer-card"><div class="drawer-card-title">Contatos</div><div class="drawer-card-text" style="color:rgba(160,130,220,.5)">3 cadastrados</div></div>
+              <div class="drawer-card"><div class="drawer-card-title">Logs</div><div class="drawer-card-text" style="color:rgba(160,130,220,.5)">2 ações recentes</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="option-desc"><strong style="color:#c4b5fd">Panel Sólido</strong> — Fundo sólido quase preto, borda lateral roxa destacada. Sem blur, mais direto e clean. Combina bem com fundo preto puro.</p>
+      <button class="select-btn">Selecionar B</button>
+    </div>
+
+    <div class="option-card s5c" id="card-5C" onclick="select('5','C')">
+      <span class="option-label">C</span>
+      <div class="preview-box" style="background:#020204;padding:14px">
+        <div class="s5-preview">
+          <div class="drawer-mock">
+            <div class="drawer-header"><div class="drawer-h-title">WhatsApp</div><div class="drawer-h-sub">Contatos, logs e notificações</div></div>
+            <div class="drawer-body">
+              <div class="drawer-card"><div class="drawer-card-title">Modo</div><span class="drawer-chip">ASSISTENTE</span></div>
+              <div class="drawer-card"><div class="drawer-card-title">Status</div><div class="drawer-card-text">srv_ativo :: ok</div></div>
+              <div class="drawer-card"><div class="drawer-card-title">Contatos</div><div class="drawer-card-text">count: 3</div></div>
+              <div class="drawer-card"><div class="drawer-card-title">Logs</div><div class="drawer-card-text">tail -n 2</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="option-desc"><strong style="color:#c4b5fd">Terminal</strong> — Estilo console militar. Fonte mono nas seções de dados, borda verde-escuro. Máxima coerência com tema de IA/sistema.</p>
+      <button class="select-btn">Selecionar C</button>
+    </div>
+
+  </div>
+</div>
+
+<!-- SUMMARY BAR -->
+<div class="summary">
+  <span class="summary-label">Seleções:</span>
+  <div class="summary-choices" id="summary-choices">
+    <span style="font-size:.65rem;color:rgba(139,92,246,.3);letter-spacing:.1em">Nenhuma seleção ainda...</span>
+  </div>
+  <button class="copy-btn" onclick="copySelection()">Copiar para o Claude</button>
+</div>
+
+<script>
+const selections = {};
+const labels = {
+  '1': 'Botão Sessão',
+  '2': 'Bolinha→Orb',
+  '3': 'Fundo',
+  '4': 'Botão WPP',
+  '5': 'Drawers'
+};
+
+function select(section, option) {
+  // deselect old
+  if (selections[section]) {
+    document.getElementById('card-' + section + selections[section])?.classList.remove('selected');
+  }
+  selections[section] = option;
+  document.getElementById('card-' + section + option)?.classList.add('selected');
+  updateSummary();
+}
+
+function updateSummary() {
+  const el = document.getElementById('summary-choices');
+  const keys = Object.keys(selections).sort();
+  if (keys.length === 0) {
+    el.innerHTML = '<span style="font-size:.65rem;color:rgba(139,92,246,.3);letter-spacing:.1em">Nenhuma seleção ainda...</span>';
+    return;
+  }
+  el.innerHTML = keys.map(k =>
+    `<span class="summary-chip">${labels[k]}: <strong>${selections[k]}</strong></span>`
+  ).join('');
+}
+
+function copySelection() {
+  const keys = Object.keys(selections).sort();
+  if (keys.length === 0) { alert('Selecione ao menos uma opção!'); return; }
+  const text = keys.map(k => `${k}${selections[k]}`).join(', ');
+  const full = 'Minhas escolhas: ' + text;
+  navigator.clipboard?.writeText(full).then(() => {
+    const btn = document.querySelector('.copy-btn');
+    const orig = btn.textContent;
+    btn.textContent = 'Copiado!';
+    setTimeout(() => btn.textContent = orig, 1800);
+  });
+}
+
+// Replay animations
+function replay1A(e) {
+  e.stopPropagation();
+  const btn = document.getElementById('btn1a');
+  btn.style.animation = 'none';
+  void btn.offsetWidth;
+  btn.style.animation = '';
+}
+function replay1B(e) {
+  e.stopPropagation();
+  const btn = document.getElementById('btn1b');
+  btn.style.animation = 'none';
+  void btn.offsetWidth;
+  btn.style.animation = '';
+}
+
+// 1C replay
+function replayAll1C() {
+  const mask = document.getElementById('mask1c');
+  const scan = document.getElementById('scan1c');
+  [mask, scan].forEach(el => { el.style.animation='none'; void el.offsetWidth; el.style.animation=''; });
+}
+document.getElementById('box-1C')?.addEventListener('click', (e) => {
+  if (e.target.closest('.option-card') && !e.target.closest('.select-btn')) replayAll1C();
+});
+</script>
+</body>
+</html>

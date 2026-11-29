@@ -1,16 +1,17 @@
-"""Conversa da Kira com um perfil comum do celular (services/remote_access.py: até 3 perfis; o do Chefe é o dono).
+"""Conversa da Kira com um perfil comum do celular (services/remote_access.py: até 3 perfis; o do usuário é o dono).
 
-O perfil comum não usa a sessão de voz do Chefe (ela é uma só, ligada ao PC): conversa por texto pelo Gemini de texto, e a
+O perfil comum não usa a sessão de voz do usuário (ela é uma só, ligada ao PC): conversa por texto pelo Gemini de texto, e a
 tela dele (interface/guest.html) transforma a fala em texto e toca a resposta na voz da Kira (services/kira_voice.py).
-Com o jeito da Kira (o mesmo da voz do Chefe) e as funções que o Chefe liberou para o perfil: a resposta pode pedir uma
+Com o jeito da Kira (o mesmo da voz do usuário) e as funções que o usuário liberou para o perfil: a resposta pode pedir uma
 ação (clima, notícias, receita, música, lembrete), que services/guest_api.py executa e mostra num cartão.
 Memória separada por perfil em memory/local/perfis/<id>/: conversa.jsonl, fatos.json (o que a Kira anota sobre a pessoa)
 e ajustes.json (voz ligada, cidade e interesses, escolhidos pela própria pessoa no menu).
-O Chefe (dono) vê a conversa de cada perfil em Configurações > Celular > Perfis.
-A Kira trata o convidado como amiga: pode dizer quem é o Chefe e a cidade dele, nada pessoal além disso.
+O o usuário (dono) vê a conversa de cada perfil em Configurações > Celular > Perfis.
+A Kira trata o convidado como amiga: pode dizer quem é o usuário e a cidade dele, nada pessoal além disso.
 """
 
 from __future__ import annotations
+from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import asyncio
 import json
@@ -34,7 +35,7 @@ PER_MINUTE = 12
 PER_DAY = 300
 MAX_INTERESTS = 12
 
-# O jeito da Kira (agent/prompts.py, resumido): o mesmo com o Chefe e com os convidados
+# O jeito da Kira (agent/prompts.py, resumido): o mesmo com o usuário e com os convidados
 PERSONALITY = (
     "Seu jeito: cearense, casual, humana, rápida e confiante; fala como gente, com reações naturais (\"eita\", \"rapaz...\", "
     "\"saquei\", \"deixa comigo\", \"bora ver\", \"oxe\"), varia as frases, humor curto e na hora certa, provocação "
@@ -62,7 +63,7 @@ class GuestLimit(Exception):
 
 
 class GuestChat:
-    def __init__(self, folder: Path = FOLDER, *, generate: Callable[[str], Awaitable[str]], owner_name: str = "Chefe",
+    def __init__(self, folder: Path = FOLDER, *, generate: Callable[[str], Awaitable[str]], owner_name: str = f"{kira_user_name()}",
                  city: Callable[[], str] = lambda: "", clock: Callable[[], float] = time.time) -> None:
         self._folder = folder
         self._generate = generate

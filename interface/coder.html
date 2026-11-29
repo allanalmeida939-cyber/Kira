@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Kira - Trabalhando</title>
+<style>
+:root{--bg:#0b0814;--fg:#ece8ff;--mut:#8f88ad;--neon:#a26bff;--ok:#4fff8a;--bad:#ff4f6d;--line:#241f33}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:12.5px Inter,"Segoe UI",system-ui,sans-serif;overflow:hidden}
+*{box-sizing:border-box}
+.wrap{display:flex;flex-direction:column;height:100%;border:1px solid #2c2540;border-radius:12px;overflow:hidden;
+ box-shadow:inset 0 2px 0 var(--neon)}
+.hd{display:flex;align-items:center;gap:8px;padding:9px 10px 8px;border-bottom:1px solid var(--line);-webkit-app-region:drag;cursor:move}
+.hd img{width:22px;height:22px;filter:drop-shadow(0 0 4px var(--neon))}
+.tt{flex:1;min-width:0}.tt b{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tt span{color:var(--mut);font-size:11px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--neon);box-shadow:0 0 8px var(--neon);animation:p 1.2s ease-in-out infinite}
+.done .dot{background:var(--ok);box-shadow:0 0 8px var(--ok);animation:none}.err .dot{background:var(--bad);box-shadow:0 0 8px var(--bad);animation:none}
+@keyframes p{50%{opacity:.35}}
+.x{background:none;border:0;color:var(--mut);cursor:pointer;font-size:15px;padding:2px 4px;-webkit-app-region:no-drag}.x:hover{color:var(--fg)}
+.log{flex:1;overflow-y:auto;padding:8px 12px;display:flex;flex-direction:column;gap:5px;scrollbar-width:thin;scrollbar-color:#3a2d5c transparent}
+.l{line-height:1.35;animation:in .25s ease-out both}.l.passo{color:var(--mut);font-size:11.5px;padding-left:12px;position:relative}
+.l.passo::before{content:"";position:absolute;left:2px;top:7px;width:4px;height:4px;border-radius:50%;background:#5b4d86}
+.l.fim{color:var(--ok);font-weight:600}.err .l.fim{color:var(--bad)}.l.info{color:#c9b8ff}
+@keyframes in{from{opacity:0;transform:translateY(4px)}}
+.ft{display:flex;align-items:center;gap:8px;padding:7px 10px;border-top:1px solid var(--line);color:var(--mut);font-size:11px}
+.ft .sp{flex:1}.btn{background:#151022;border:1px solid var(--line);color:var(--fg);border-radius:7px;padding:4px 9px;cursor:pointer;font:inherit}
+.btn:hover{border-color:var(--neon)}
+</style></head>
+<body><div class="wrap" id="wrap">
+<div class="hd"><img src="/assets/ui/kira_fox_bar.png" alt=""><div class="tt"><b id="title">Kira trabalhando</b><span id="sub">começando…</span></div>
+<span class="dot"></span><button class="x" id="close" title="Esconder (continuo trabalhando)">✕</button></div>
+<div class="log" id="log"></div>
+<div class="ft"><span id="time">0:00</span><span class="sp"></span><button class="btn" id="stop">Parar</button></div>
+</div>
+<script>
+const $=id=>document.getElementById(id);let seen=0,jobId='',started=0,state='';
+const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const WHAT={projeto:'Fazendo',apk:'APK novo',kira:'Mexendo em mim'};
+async function tick(){
+ try{const r=await (await fetch(`/api/coder/current?since=${seen}`,{cache:'no-store'})).json();const j=r.job;if(!j)return;
+  if(j.id!==jobId){jobId=j.id;seen=0;$('log').innerHTML='';return tick()}
+  started=j.inicio;state=j.estado;$('title').textContent=`${WHAT[j.tipo]||'Fazendo'}: ${j.titulo}`;
+  $('sub').textContent=j.estado==='rodando'?'trabalhando…':j.estado==='na fila'?'na fila':j.estado==='pronto'?'pronto!':j.estado==='cancelado'?'parado':'não terminou';
+  $('wrap').classList.toggle('done',j.estado==='pronto');$('wrap').classList.toggle('err',j.estado==='erro'||j.estado==='cancelado');
+  $('stop').style.display=j.estado==='rodando'||j.estado==='na fila'?'':'none';
+  const box=$('log'),atBottom=box.scrollTop+box.clientHeight>=box.scrollHeight-30;
+  for(const l of j.linhas){box.insertAdjacentHTML('beforeend',`<div class="l ${esc(l.tipo)}">${esc(l.txt)}</div>`)}
+  seen=j.total;if(atBottom)box.scrollTop=box.scrollHeight;
+ }catch(_){}}
+setInterval(()=>{if(!started)return;const end=state==='rodando'||state==='na fila'?Date.now()/1000:started;const s=Math.max(0,Math.floor((state==='rodando'||state==='na fila'?Date.now()/1000:started)-started));
+ if(state==='rodando'||state==='na fila'){$('time').textContent=`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`}},1000);
+setInterval(tick,1000);tick();
+$('close').onclick=()=>fetch('/api/coder/close',{method:'POST'});
+$('stop').onclick=async()=>{$('stop').disabled=true;await fetch('/api/coder/cancel',{method:'POST'});$('stop').disabled=false};
+</script></body></html>

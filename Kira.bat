@@ -4,9 +4,30 @@ cd /d "%~dp0"
 REM --autostart = aberta pelo Windows (ligou o PC / voltou a energia): a UI inicia a sessao sozinha.
 set "KIRA_AUTO_START_SESSION="
 if /i "%~1"=="--autostart" set "KIRA_AUTO_START_SESSION=1"
+REM 2026-11-22: Kira ja aberta e respondendo = nao abre outra copia (a segunda abertura matava a primeira e o servidor travava)
+powershell -NoProfile -Command "try { $s = Invoke-RestMethod -Uri http://127.0.0.1:3000/api/boot/state -TimeoutSec 3; if ($s.ready) { exit 7 } } catch { }; exit 0" >nul 2>&1
+if errorlevel 7 (
+    echo A Kira ja esta aberta. Nada a fazer.
+    exit /b 0
+)
+REM abertura em andamento (outro Kira.bat subindo ha menos de 3 min) = espera ela, nao abre outra
+if exist "%~dp0runtime\kira_opening" (
+    powershell -NoProfile -Command "if (((Get-Date) - (Get-Item '%~dp0runtime\kira_opening').LastWriteTime).TotalSeconds -lt 180) { exit 7 } else { exit 0 }" >nul 2>&1
+    if errorlevel 7 (
+        echo A Kira ja esta abrindo. Nada a fazer.
+        exit /b 0
+    )
+)
+echo %DATE% %TIME%> "%~dp0runtime\kira_opening"
 set "PROJECT_DIR=%cd%"
 set "PREBOOT_SCRIPT=%PROJECT_DIR%\scripts\preboot_cleanup_kira.ps1"
 set "OFFICIAL_PYTHON_EXE=%PROJECT_DIR%\agent\venv\Scripts\python.exe"
+rem Instalador (passo 9): Python e navegador que vao junto com a Kira (nao depende de nada instalado no PC)
+if exist "%PROJECT_DIR%\python\python.exe" set "OFFICIAL_PYTHON_EXE=%PROJECT_DIR%\python\python.exe"
+if exist "%PROJECT_DIR%\python\ms-playwright" set "PLAYWRIGHT_BROWSERS_PATH=%PROJECT_DIR%\python\ms-playwright"
+rem Instalador (passo 10): Node (ponte do WhatsApp e desafio do YouTube no yt-dlp) e ffmpeg que vao junto
+if exist "%PROJECT_DIR%\node\node.exe" set "PATH=%PROJECT_DIR%\node;%PATH%"
+if exist "%PROJECT_DIR%\bin\ffmpeg\ffmpeg.exe" set "PATH=%PROJECT_DIR%\bin\ffmpeg;%PATH%"
 set "LOG_ROOT=%PROJECT_DIR%\logs"
 set "BACKEND_LOG_DIR=%LOG_ROOT%\Backend"
 if not exist "%BACKEND_LOG_DIR%" mkdir "%BACKEND_LOG_DIR%"
@@ -57,6 +78,9 @@ if not defined PYTHON_EXE (
 
 echo [%TIME%] [2/7] Ambiente Python pronto. OK
 
+rem Instalador (passo 2): dados do usuario em %APPDATA%\Kira\dados, programa separado (juncoes de pasta)
+"%PYTHON_EXE%" "%PROJECT_DIR%\scripts\kira_dados.py"
+
 if exist "%TEMP%\kira_bootstrap.lock" (
     del /f /q "%TEMP%\kira_bootstrap.lock" >nul 2>&1
 )
@@ -81,6 +105,7 @@ set "KIRA_CRASH_RESTARTS=0"
 :RunKira
 "%PYTHON_EXE%" -u kira_app.py >> "%BACKEND_OUTPUT_LOG%" 2>&1
 set "KIRA_EXIT_CODE=%ERRORLEVEL%"
+if exist "%PROJECT_DIR%\runtime\kira_opening" del /q "%PROJECT_DIR%\runtime\kira_opening" >nul 2>&1
 REM Codigo 0 = fechada de proposito (Sair na bandeja): nao reabre. Qualquer queda (ex. -1073741819 = 0xC0000005,
 REM motor grafico Qt6WebEngineCore na GTX 550 Ti) reabre sozinha ate 5 vezes e ja inicia a sessao (24/7).
 if not "%KIRA_EXIT_CODE%"=="0" if %KIRA_CRASH_RESTARTS% LSS 5 (

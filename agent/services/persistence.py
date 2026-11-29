@@ -21,7 +21,7 @@ def _database_path() -> Path:
     configured = str(os.getenv("KIRA_RUNTIME_DB_PATH", "") or "").strip()
     if configured:
         return Path(configured)
-    return Path(__file__).resolve().parents[1] / "runtime" / "kira_runtime.sqlite3"
+    return Path(__file__).resolve().parents[1] / "data" / "kira_runtime.sqlite3"  # instalador: dado do usuário (agent/runtime é código)
 
 
 def get_engine():

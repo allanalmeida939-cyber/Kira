@@ -56,7 +56,7 @@ class Notifier:
         self._store = store or SecureStore()
         self._send = sender
         self._timeout = timeout_s
-        # app da Kira no celular (services/web_push.py): é o "celular" quando o Chefe não cadastrou outro com esse nome
+        # app da Kira no celular (services/web_push.py): é o "celular" quando o usuário não cadastrou outro com esse nome
         self._push = push
         self.mirror = None  # (título, texto) -> None: kira_app mostra o aviso na TV quando a Kira está lá
 
