@@ -74,7 +74,8 @@ def _download(url: str, dest: Path) -> None:
                 f.write(chunk)
                 got += len(chunk)
                 if total:
-                    _state["progresso"] = f"Baixando {dest.name}: {got * 100 // total}%"
+                    _state["percent"] = got * 100 // total
+                    _state["progresso"] = f"Baixando a versão nova: {got * 100 // total}% ({got >> 20} de {max(1, total >> 20)} MB)"
     tmp.replace(dest)
 
 
@@ -124,6 +125,7 @@ def status() -> dict[str, Any]:
         "notas": "\n\n".join(f"Versão {p['versao']}:\n{p['notas']}" for p in pend if p["notas"])[:3000],
         "aplicando": _state["aplicando"],
         "progresso": _state["progresso"],
+        "percent": int(_state.get("percent") or 0),
         "erro": _state["erro"],
         "ultimo_resultado": last,
     }
@@ -170,8 +172,8 @@ def apply() -> dict[str, Any]:
             zpath.unlink(missing_ok=True)
         (stage / "VERSION").write_text(pend[-1]["versao"], encoding="utf-8")
         (WORK / "remover.json").write_text(json.dumps(sorted(remover)), encoding="utf-8")
+        _state.update(percent=100, progresso="Pronto! A Kira vai fechar e abrir de novo já atualizada (uns 30 s).")
         _launch_applier(stage)
-        _state["progresso"] = "A Kira vai fechar e abrir de novo já atualizada."
         return status()
     except Exception as exc:  # noqa: BLE001
         logger.warning("UPDATE_FAILED reason=%s", exc)
@@ -199,15 +201,29 @@ def _apply_full(p: dict) -> dict[str, Any]:
 
 
 def _launch_applier(stage: Path) -> None:
+    """2026-11-29: roda como tarefa agendada do Windows (fora da árvore de processos da Kira). Antes era filho do
+    servidor: ao fechar a Kira para trocar os arquivos, o Windows podia matar o aplicador junto e a Kira não voltava."""
     script = APP / "scripts" / "kira_aplicar_atualizacao.ps1"
     worker = WORK / "aplicar.ps1"  # roda uma cópia: o original pode ser trocado pela própria atualização
     shutil.copy2(script, worker)
-    subprocess.Popen(
-        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", str(worker),
-         "-App", str(APP), "-Preparo", str(stage), "-Trabalho", str(WORK)],
-        creationflags=0x00000008 | 0x08000000,  # DETACHED_PROCESS | CREATE_NO_WINDOW
-        cwd=str(WORK),
-    )
+    args = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", str(worker),
+            "-App", str(APP), "-Preparo", str(stage), "-Trabalho", str(WORK)]
+    runner = WORK / "aplicar.cmd"
+    runner.write_text("@echo off\r\n" + subprocess.list2cmdline(args) + "\r\n", encoding="mbcs")
+    task = "KiraAtualizar"
+    try:
+        subprocess.run(["schtasks", "/Create", "/TN", task, "/TR", f'"{runner}"', "/SC", "ONCE", "/ST", "00:00", "/SD", "01/01/2030",
+                        "/RL", "LIMITED", "/IT", "/F"], check=True, capture_output=True, timeout=20, creationflags=0x08000000)
+        subprocess.run(["schtasks", "/Run", "/TN", task], check=True, capture_output=True, timeout=20, creationflags=0x08000000)
+        logger.info("UPDATE_APPLIER_STARTED via=schtasks")
+        return
+    except Exception as exc:  # noqa: BLE001 - sem agendador: processo solto (tenta sair do "job" da Kira)
+        logger.info("UPDATE_SCHTASKS_FAILED reason=%s", exc)
+    flags = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED_PROCESS | NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+    try:
+        subprocess.Popen(args, creationflags=flags | 0x01000000, cwd=str(WORK), close_fds=True)  # + BREAKAWAY_FROM_JOB
+    except OSError:
+        subprocess.Popen(args, creationflags=flags, cwd=str(WORK), close_fds=True)
 
 
 async def loop() -> None:

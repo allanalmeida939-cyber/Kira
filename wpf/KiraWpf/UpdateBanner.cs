@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
@@ -44,21 +44,28 @@ public partial class MainWindow
         _updShown = nova;
         var notas = d.At("notas").Str();
         if (notas.Length > 420) notas = notas[..420] + "…";
-        UpdateCard("#38BDF8", $"VERSÃO NOVA {nova}", string.IsNullOrWhiteSpace(notas) ? "Tem uma versão nova da Kira." : notas, async status =>
+        UpdateCard("#38BDF8", $"VERSÃO NOVA {nova}", string.IsNullOrWhiteSpace(notas) ? "Tem uma versão nova da Kira." : notas, async (status, bar) =>
         {
-            status.Text = "Baixando a atualização… a Kira vai fechar e abrir sozinha.";
+            status.Text = "Baixando a atualização…"; bar.Visibility = Visibility.Visible;
             await Api.Send("/api/update/apply", new { });
             for (var i = 0; i < 600; i++)
             {
                 await Task.Delay(1500);
                 var s = (await Api.Get("/api/update/status")).At("data");
                 if (s.At("erro").Str() is { Length: > 0 } err) { status.Text = "Não deu para atualizar agora: " + err + ". Tento de novo mais tarde."; return; }
-                if (s.At("progresso").Str() is { Length: > 0 } p) status.Text = p;
+                if (s.At("progresso").Str() is { Length: > 0 } p) status.Text = p; bar.Value = s.At("percent").Num();
             }
         });
     }
 
-    private void UpdateCard(string accent, string title, string text, Func<TextBlock, Task>? onUpdate)
+    /// <summary>Barra do download da versão nova (0 a 100).</summary>
+    public static ProgressBar UpdateBar() => new()
+    {
+        Height = 8, Minimum = 0, Maximum = 100, Margin = new Thickness(0, 10, 0, 6), Visibility = Visibility.Collapsed,
+        Foreground = new LinearGradientBrush(C("#38BDF8"), C("#A855F7"), 0), Background = BA("#FFFFFF", 0x18), BorderThickness = new Thickness(0),
+    };
+
+    private void UpdateCard(string accent, string title, string text, Func<TextBlock, ProgressBar, Task>? onUpdate)
     {
         if (_toasts is null) return;
         if (_updCard is not null) _toasts.Children.Remove(_updCard);
@@ -70,6 +77,7 @@ public partial class MainWindow
         col.Children.Add(body);
         var status = T("", 12, "#A99BD6");
         status.TextWrapping = TextWrapping.Wrap;
+        var bar = UpdateBar();
         var card = new Border
         {
             Child = col, Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 10), CornerRadius = new CornerRadius(16),
@@ -79,11 +87,12 @@ public partial class MainWindow
         var buttons = new WrapPanel();
         if (onUpdate is not null)
         {
-            buttons.Children.Add(K.Pill("Atualizar agora", accent, true, () => { buttons.Visibility = Visibility.Collapsed; _ = onUpdate(status); }));
+            buttons.Children.Add(K.Pill("Atualizar agora", accent, true, () => { buttons.Visibility = Visibility.Collapsed; _ = onUpdate(status, bar); }));
             buttons.Children.Add(K.Pill("Depois", accent, false, () => _toasts.Children.Remove(card)).Also2(p => p.Margin = new Thickness(8, 0, 0, 0)));
         }
         else buttons.Children.Add(K.Pill("Ok", accent, true, () => _toasts.Children.Remove(card)));
         col.Children.Add(buttons);
+        col.Children.Add(bar);
         col.Children.Add(status);
         _updCard = card;
         _toasts.Children.Insert(0, card);

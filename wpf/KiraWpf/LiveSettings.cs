@@ -160,14 +160,17 @@ public static partial class Views
             updText.Text = $"Tem a versão {u.At("nova").Str()}!";
             var go = Pill("Atualizar agora", "#38BDF8", true, async () =>
             {
-                updText.Text = "Baixando a atualização… a Kira vai fechar e abrir sozinha.";
+                updText.Text = "Baixando a atualização…";
+                var bar = MainWindow.UpdateBar();
+                bar.Visibility = Visibility.Visible;
+                h.Children.Insert(h.Children.IndexOf(updText), bar);
                 await Api.Send("/api/update/apply", new { });
                 for (var i = 0; i < 600; i++)
                 {
                     await Task.Delay(1500);
                     var s = (await Api.Get("/api/update/status")).At("data");
                     if (s.At("erro").Str() is { Length: > 0 } err) { updText.Text = "Não deu para atualizar: " + err; return; }
-                    if (s.At("progresso").Str() is { Length: > 0 } p) updText.Text = p;
+                    if (s.At("progresso").Str() is { Length: > 0 } p) updText.Text = p; bar.Value = s.At("percent").Num();
                 }
             });
             go.Margin = new Thickness(0, 8, 0, 0);

@@ -1,4 +1,4 @@
-# Aplica uma atualizacao da Kira (chamado pelo services/kira_updater.py, roda escondido).
+﻿# Aplica uma atualizacao da Kira (chamado pelo services/kira_updater.py, roda escondido).
 # 1) fecha a Kira desta pasta  2) guarda copia do que vai mudar  3) copia os arquivos novos e apaga os removidos
 # 4) abre a Kira  5) se ela nao ficar pronta em 5 minutos, volta tudo como estava e abre a versao antiga.
 param([string]$App, [string]$Preparo, [string]$Trabalho)
@@ -30,7 +30,9 @@ $nova = (Get-Content (Join-Path $Preparo 'VERSION') | Select-Object -First 1)
 $backup = Join-Path $Trabalho 'copia_anterior'
 Log "inicio $antiga -> $nova"
 Start-Sleep -Seconds 2   # deixa o servidor responder a WPF antes de fechar
+try { schtasks /Delete /TN KiraAtualizar /F *> $null } catch { }
 Fechar-Kira
+Log 'Kira fechada'
 
 $remover = @()
 try { $remover = Get-Content (Join-Path $Trabalho 'remover.json') -Raw | ConvertFrom-Json } catch { }
@@ -58,7 +60,7 @@ try {
     Log "erro ao copiar: $_"
 }
 
-Start-Process -FilePath (Join-Path $App 'Kira.exe') -WorkingDirectory $App
+try { Start-Process -FilePath (Join-Path $App 'Kira.exe') -WorkingDirectory $App; Log 'Kira.exe aberto' } catch { Log "erro ao abrir Kira.exe: $_" }
 if (Esperar-Pronta) {
     Log "ok: versao $nova pronta"
     Resultado $true "A Kira foi atualizada para a versao $nova." $nova

@@ -37,7 +37,10 @@ Name: "desktopicon"; Description: "Criar atalho na área de trabalho"
 Name: "autostart"; Description: "Abrir a Kira quando o Windows iniciar"; Flags: unchecked
 
 [Files]
-Source: "..\app\*"; DestDir: "{app}"; Excludes: "\launcher\*,*.pyc,__pycache__,\agent\tests\*,\tests\*,\scripts\test_*,\wpf\KiraWpf\bin\*,\wpf\KiraWpf\obj\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\app\*"; DestDir: "{app}"; Excludes: "\launcher\*,*.pyc,__pycache__,\agent\tests\*,\tests\*,\scripts\test_*,\wpf\KiraWpf\bin\*,\wpf\KiraWpf\obj\*,\configs\*,\agent\learning\data\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+; configurações padrão: só na primeira instalação (instalar por cima NÃO apaga as escolhas e o aprendizado do usuário)
+Source: "..\app\configs\*"; DestDir: "{app}\configs"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs
+Source: "..\app\agent\learning\data\*"; DestDir: "{app}\agent\learning\data"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs
 Source: "..\redist\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: PrecisaWebView2
 
 [Icons]
@@ -65,6 +68,16 @@ var v: String;
 begin
   Result := not (RegQueryStringValue(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', v) and (v <> '') and (v <> '0.0.0.0'))
     and not (RegQueryStringValue(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', v) and (v <> '') and (v <> '0.0.0.0'));
+end;
+
+// instalar por cima (atualizar): fecha a Kira desta pasta antes de trocar os arquivos
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var rc: Integer;
+begin
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -ExecutionPolicy Bypass -Command "$a=''' + ExpandConstant('{app}') + '''; Get-CimInstance Win32_Process | Where-Object { ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($a,[StringComparison]::OrdinalIgnoreCase)) -or ($_.CommandLine -and $_.CommandLine.IndexOf($a,[StringComparison]::OrdinalIgnoreCase) -ge 0 -and $_.Name -ne ''powershell.exe'') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 2"',
+    '', SW_HIDE, ewWaitUntilTerminated, rc);
+  Result := '';
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
