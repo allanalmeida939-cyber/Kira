@@ -15,7 +15,7 @@ const INPUT_SMOOTH_MS = 1200;
 const PLANES_EVERY_MS = 12000;
 const QUAKES_EVERY_MS = 5 * 60000;
 const IDLE_SPIN_AFTER_MS = 6000;
-const DEFAULT_FOCUS = { lat: -3.72, lon: -38.54, label: 'Fortaleza' };
+const DEFAULT_FOCUS = { lat: -23.55, lon: -46.63, label: 'São Paulo' };
 // Fotos do cartão do lugar: só destes servidores (satélite da Esri, Wikimedia Commons, Mapillary).
 const PLACE_PHOTO_HOSTS = ['https://server.arcgisonline.com/', 'https://upload.wikimedia.org/', 'https://scontent'];
 const GLOBE_REVEAL_MS = 700;
@@ -1169,11 +1169,11 @@ export function createGodsEye({ documentRef = globalThis.document, windowRef = g
       const requested = Array.isArray(cmd.layers) ? cmd.layers.filter((key) => key in LAYER_NAMES) : [];
       const result = api.open(cmd.action === 'abrir' && !requested.length ? undefined : []);
       if (!result.ok) return result;
-      // camadas pedidas valem também junto com 'focar' ("mostra apenas aviões e foca em Fortaleza"): ficam só elas
+      // camadas pedidas valem também junto com 'focar' ("mostra apenas aviões e foca em São Paulo"): ficam só elas
       if (cmd.action === 'camadas' || requested.length) Object.keys(data).forEach((key) => !requested.includes(key) && active.has(key) && toggle(key, false));
       requested.forEach((key) => (['avioes', 'navios', 'vento', 'mare', 'bicicletas', 'radios'].includes(key) && active.has(key) ? loadLayer(key) : !active.has(key) && toggle(key, true)));
       for (const key of ['avioes', 'navios', 'vento', 'mare', 'bicicletas', 'radios']) if (cmd.focus && active.has(key) && !requested.includes(key)) loadLayer(key).catch(() => {});
-      // "mostra as ruas de Fortaleza": viaja até lá e mergulha no mapa de satélite no zoom pedido
+      // "mostra as ruas de São Paulo": viaja até lá e mergulha no mapa de satélite no zoom pedido
       const trip = cmd.focus ? travel(focus, cmd.action === '3d' ? 0 : Math.min(18, Number(cmd.zoom) || 0)) : Promise.resolve();
       trip.catch(() => ui.hud.classList.remove('is-on'));
       // "mostra em 3D": prédios em volume girando em volta do ponto (depois da viagem, se pediram outro lugar)

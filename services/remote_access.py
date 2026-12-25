@@ -54,6 +54,7 @@ COOKIE = "kira_remote"
 SESSION_SECONDS = 30 * 24 * 3600
 # o celular continua entrando enquanto é usado: a sessão é renovada quando já passou um dia (30 dias sem uso: senha de novo)
 RENEW_AFTER = 24 * 3600
+KNOWN_DEVICE_COOKIE = "kira_aparelho"  # assinado: aparelho que já entrou com a senha certa
 LAST_PROFILE_COOKIE = "kira_perfil"  # só o id do último perfil que entrou neste aparelho (já vem marcado na tela de entrar)
 MIN_PASSWORD, MAX_PASSWORD = 8, 128
 IP_FAILS, IP_WINDOW = 5, 900.0
@@ -179,6 +180,20 @@ def session_data(token: str, secret: str, generation: int, now: float) -> dict[s
         return None
 
 
+def make_device(secret: str) -> str:
+    n = secrets.token_hex(12)
+    return f"{n}.{hmac.new(bytes.fromhex(secret), b'aparelho:' + n.encode(), hashlib.sha256).hexdigest()}"
+
+
+def known_device(token: str, secret: str) -> bool:
+    """2026-12-24: antes bastava mandar o cookie do último perfil, sem assinatura, para pular a trava geral de tentativas."""
+    n, _, sig = str(token or "").partition(".")
+    try:
+        return bool(n) and hmac.compare_digest(sig.encode(), hmac.new(bytes.fromhex(secret), b"aparelho:" + n.encode(), hashlib.sha256).hexdigest().encode())
+    except ValueError:
+        return False
+
+
 def check_session(token: str, secret: str, generation: int, now: float) -> bool:
     return session_data(token, secret, generation, now) is not None
 
@@ -203,7 +218,8 @@ class LoginGuard:
             fails.popleft()
         return IP_WINDOW - (now - fails[0]) if len(fails) >= IP_FAILS else 0.0
 
-    def failed(self, ip: str) -> None:
+    def failed(self, ip: str) -> bool:
+        """True quando esta senha errada travou a entrada."""
         now = self._clock()
         self._by_ip.setdefault(ip, deque()).append(now)
         self._all.append(now)
@@ -213,6 +229,8 @@ class LoginGuard:
             self._locked_until = now + LOCKOUT_SECONDS
             self._all.clear()
             logger.warning("REMOTE_LOGIN_LOCKED seconds=%d", int(LOCKOUT_SECONDS))
+            return True
+        return False
 
     def succeeded(self, ip: str) -> None:
         self._by_ip.pop(ip, None)
@@ -220,6 +238,8 @@ class LoginGuard:
 
 # ---------- configuração (configs/secure/remote_access.json) ----------
 class RemoteSettings:
+    avisar: Callable[[str], None] | None = None  # aviso de segurança ao dono (kira_app)
+
     def __init__(self, path: Path) -> None:
         self._path = Path(path)
         self._lock = threading.Lock()
@@ -389,30 +409,36 @@ def create_gateway_app(settings: RemoteSettings, *, backend_url: str = BACKEND_U
             return HTMLResponse(login_page(profiles=settings.profiles(), chosen=last), headers={**security, "X-Frame-Options": "DENY", "Cache-Control": "no-store"})
         ip = request.client.host if request.client else "?"
         if ip in {"127.0.0.1", "::1"}:  # atrás do Tailscale todos chegam como 127.0.0.1: usa o IP real repassado
-            ip = (request.headers.get("x-forwarded-for") or ip).split(",")[0].strip() or ip
-        wait = guard.wait_seconds(ip, known_device=bool(request.cookies.get(LAST_PROFILE_COOKIE)))
+            ip = (request.headers.get("x-forwarded-for") or ip).split(",")[-1].strip() or ip  # o último é o que o Tailscale viu
+        data = settings.load()
+        conhecido = known_device(request.cookies.get(KNOWN_DEVICE_COOKIE, ""), data["secret"])
+        wait = guard.wait_seconds(ip, known_device=conhecido)
         if wait > 0:
             minutes = max(1, int(wait // 60) + 1)
             return HTMLResponse(login_page(f"Muitas tentativas. Tente de novo em {minutes} min.", settings.profiles()), status_code=429,
                                 headers={**security, "X-Frame-Options": "DENY", "Cache-Control": "no-store"})
         form = await request.form()
         password = str(form.get("senha") or "")[:MAX_PASSWORD]
-        data = settings.load()
         profile = settings.profile(str(form.get("perfil") or OWNER_ID)) or settings.profile(OWNER_ID)
         ok = bool(data["enabled"] and data["password_hash"] and profile.get("password_hash")) and await asyncio.to_thread(
             verify_password, password, profile["password_hash"])
         if not ok:
-            guard.failed(ip)
-            logger.warning("REMOTE_LOGIN_FAILED")
+            travou = guard.failed(ip)
+            logger.warning("REMOTE_LOGIN_FAILED ip=%s", ip)
+            if travou and settings.avisar:
+                settings.avisar("Muita gente errando a senha da entrada pelo celular. Travei a entrada de aparelhos novos por uma hora.")
             return HTMLResponse(login_page("Senha errada.", settings.profiles(), profile["id"]), status_code=401,
                                 headers={**security, "X-Frame-Options": "DENY", "Cache-Control": "no-store"})
         guard.succeeded(ip)
-        logger.info("REMOTE_LOGIN_OK role=%s", profile["role"])
+        logger.info("REMOTE_LOGIN_OK role=%s ip=%s novo=%s", profile["role"], ip, not conhecido)
+        if not conhecido and settings.avisar:
+            settings.avisar(f"Um aparelho novo entrou na Kira com a senha (perfil {profile.get('name') or 'dono'}). Se não foi você, troque a senha e use 'sair de todos os aparelhos'.")
         response = RedirectResponse("/", status_code=303, headers=security)
         secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
         response.set_cookie(COOKIE, make_session(data["secret"], data["generation"], clock(), profile["id"], int(profile.get("gen") or 1)),
                             max_age=SESSION_SECONDS,
                             httponly=True, samesite="lax", secure=secure, path="/")
+        response.set_cookie(KNOWN_DEVICE_COOKIE, make_device(data["secret"]), max_age=365 * 24 * 3600, httponly=True, samesite="lax", secure=secure, path="/")
         response.set_cookie(LAST_PROFILE_COOKIE, profile["id"], max_age=365 * 24 * 3600, httponly=True, samesite="lax", secure=secure, path="/")
         return response
 

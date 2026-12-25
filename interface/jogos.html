@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Jogo com a Kira</title>
+<!-- 2026-12-24: mesa de jogos (services/jogos.py guarda as regras; aqui só desenha e manda o clique) -->
+<style>
+:root{--t:#ece8ff;--m:#a79fc9;--l:#ffffff1f;--v:#b48cff;--casa:#4a3a78;--clara:#d9cff2}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:transparent;color:var(--t);font:15px "Segoe UI",system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+body{display:flex;flex-direction:column;padding:8px 10px;gap:8px}
+header{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#pl{font-weight:600;font-variant-numeric:tabular-nums}#msg{color:var(--m);flex:1;min-width:120px}
+button,select{background:#ffffff14;color:var(--t);border:1px solid var(--l);border-radius:8px;padding:7px 12px;font:inherit;cursor:pointer}
+button:hover{background:#ffffff26}button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--v);outline-offset:1px}select option{background:#1a1330}
+main{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;container-type:size}
+.tab{display:grid;grid-template:repeat(8,1fr)/repeat(8,1fr);width:min(100cqw,100cqh);height:min(100cqw,100cqh);border-radius:6px;overflow:hidden}
+.c{position:relative;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;background:var(--clara);border:0;border-radius:0;padding:0;cursor:default}
+.c.e{background:var(--casa)}.c.pode{cursor:pointer}.c.u::after,.c.d::after,.c.sel::after{content:"";position:absolute;inset:0;pointer-events:none}
+.c.u::after{background:#ffd86640}.c.d::after{box-shadow:inset 0 0 0 4px #4ade80}.c.sel::after{box-shadow:inset 0 0 0 4px #ffd866}
+.c.alvo::before{content:"";position:absolute;width:28%;height:28%;border-radius:50%;background:#4ade80cc;z-index:2}
+.p{width:76%;height:76%;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:min(6cqw,6cqh);box-shadow:0 3px 5px #0008,inset 0 0 0 4px #0002}
+.p.a{background:#f7f3ff;color:#3a2a66}.p.k{background:#7c3aed;color:#fff}
+.x{font-size:min(10cqw,10cqh);line-height:1;font-family:"Segoe UI Symbol","Noto Sans Symbols2",sans-serif}.x.b{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 1px 3px #000}.x.n{color:#170b33;text-shadow:0 0 2px #fff9}
+.velha{display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);gap:8px;width:min(80cqw,92cqh);height:min(80cqw,92cqh)}
+.velha button{font-size:min(20cqw,22cqh);line-height:1;padding:0}.velha .a{color:#f7f3ff}.velha .k{color:var(--v)}.velha .u{background:#ffffff2b}
+.erros{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;align-items:center;width:100%;height:100%}
+.erros svg{border-radius:8px;cursor:crosshair;width:min(49cqw,calc(96cqh*4/3));aspect-ratio:4/3}
+@container (max-aspect-ratio:1/1){.erros svg{width:min(98cqw,calc(47cqh*4/3))}}
+.stop{width:100%;max-height:100%;overflow:auto;display:grid;gap:7px;max-width:560px}.stop h1{margin:0;font-size:44px;line-height:1}.stop .cab{display:flex;align-items:center;gap:16px;justify-content:space-between}
+.stop label{display:grid;grid-template-columns:170px 1fr;align-items:center;gap:10px}.stop input{background:#ffffff12;border:1px solid var(--l);border-radius:7px;color:var(--t);font:inherit;padding:8px;min-width:0}
+.stop table{border-collapse:collapse;width:100%}.stop td,.stop th{padding:6px;border-bottom:1px solid var(--l);text-align:left}
+.vazio{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:420px}
+@media(max-width:480px){.stop label{grid-template-columns:1fr;gap:2px}}
+</style></head><body>
+<header><span id="pl"></span><span id="msg" role="status"></span>
+<select id="nv" aria-label="Dificuldade"><option value="1">Fácil</option><option value="2">Médio</option><option value="3">Difícil</option></select>
+<button id="dica">Dica</button><button id="novo">Nova partida</button></header>
+<main id="m"></main>
+<script>
+const $=q=>document.querySelector(q),m=$('#m');let e={seq:-1},sel=null,passo=[],falta=0;
+const post=async(u,b={})=>{try{return await(await fetch('/api/jogos/'+u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})).json()}catch(_){return{ok:false,erro:'sem ligação com a Kira'}}};
+const NOM={damas:'Damas',xadrez:'Xadrez',velha:'Jogo da velha',stop:'Stop',erros:'7 erros'};
+const PEC={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};
+async function busca(){try{const n=await(await fetch('/api/jogos/estado',{cache:'no-store'})).json();const outro=n.seq!==e.seq||n.fim!==e.fim||n.vez!==e.vez;e=n;if(outro){sel=null;passo=[];desenha()}}catch(_){}}
+async function joga(b){const r=await post('jogar',b);if(!r.ok)diz(r.erro);sel=null;passo=[];await busca();if(!r.ok)desenha(r.erro);else if(r.achou===false)diz('Aí não. Cliques errados: '+e.cena.erradas+' de 12')}
+const diz=t=>$('#msg').textContent=t||'';
+function desenha(erro){
+  $('#pl').textContent=e.jogo?`Você ${e.placar.dono} x ${e.placar.kira} Kira`:'';$('#nv').value=e.nivel;
+  $('#nv').style.display=['damas','xadrez','velha'].includes(e.jogo)?'':'none';$('#dica').style.display=e.jogo&&!e.fim&&e.jogo!=='stop'?'':'none';$('#novo').style.display=e.jogo?'':'none';$('#novo').textContent=e.fim?'Revanche':'Nova partida';
+  diz(erro||e.msg||(e.jogo==='erros'?`Ache as diferenças: ${e.quantos} de 7`:e.jogo==='stop'?'':e.vez==='a'?'Sua vez':'Kira pensando…'));
+  ({damas,xadrez,velha,erros,stop}[e.jogo]||vazio)();
+}
+function vazio(){m.innerHTML='<div class="vazio"></div>';for(const k in NOM){const b=document.createElement('button');b.textContent=NOM[k];b.onclick=async()=>{await post('novo',{jogo:k});busca()};m.firstChild.append(b)}}
+function tabuleiro(peca,clica,marca,vira){const g=document.createElement('div');g.className='tab';for(let v=0;v<64;v++){const i=vira?63-v:v,c=document.createElement('button');c.className='c '+(((i%8)+(i>>3))%2?'e ':'')+marca(i);c.innerHTML=peca(i);c.setAttribute('aria-label','abcdefgh'[i%8]+(8-(i>>3)));c.onclick=()=>clica(i);g.append(c)}m.replaceChildren(g)}
+function damas(){
+  const comeca=l=>passo.every((x,k)=>l[k]===x),vale=e.lances.filter(comeca),alvos=new Set(passo.length?vale.map(l=>l[passo.length]):[]),saem=new Set(e.lances.map(l=>l[0]));
+  tabuleiro(i=>{let c=e.t[i];if(passo.length>1){if(i===passo[0])c='.';if(i===passo.at(-1))c=e.t[passo[0]]}return c==='.'?'':`<span class="p ${c.toLowerCase()}">${c<'a'?'♛':''}</span>`},
+    i=>{if(alvos.has(i)){passo.push(i);const f=e.lances.filter(l=>passo.every((x,k)=>l[k]===x));if(f.some(l=>l.length===passo.length))return joga({caminho:passo});return damas()}if(saem.has(i))passo=[i];else passo=[];damas()},
+    i=>(e.ultimo?.includes(i)?'u ':'')+(e.dica?.includes(i)&&e.vez==='a'?'d ':'')+(passo.at(-1)===i?'sel ':'')+(alvos.has(i)?'alvo pode ':saem.has(i)?'pode ':''));
+}
+function xadrez(){
+  // casa da tela (0 = a8) para casa do xadrez (0 = a1)
+  const q=i=>(7-(i>>3))*8+i%8,nome=s=>'abcdefgh'[s%8]+(1+(s>>3)),vale=sel===null?[]:e.lances.filter(l=>l.startsWith(nome(sel))),alvos=new Set(vale.map(l=>l.slice(2,4)));
+  tabuleiro(i=>{const p=e.pecas[q(i)];return p?`<span class="x ${p<'a'?'b':'n'}">${PEC[p.toLowerCase()]}</span>`:''},
+    i=>{const s=q(i),n=nome(s);if(alvos.has(n))return joga({lance:nome(sel)+n});sel=e.lances.some(l=>l.startsWith(n))?s:null;xadrez()},
+    i=>{const s=q(i);return(e.ultimo?.includes(s)?'u ':'')+(e.dica?.includes(s)&&e.vez==='a'?'d ':'')+(sel===s?'sel ':'')+(alvos.has(nome(s))?'alvo pode ':e.lances.some(l=>l.startsWith(nome(s)))?'pode ':'')},!e.brancas_dono);
+}
+function velha(){const g=document.createElement('div');g.className='velha';[...e.t].forEach((c,i)=>{const b=document.createElement('button');b.className=(c==='.'?'':c)+(e.ultimo?.includes(i)?' u':'');b.textContent=c==='a'?'✕':c==='k'?'◯':'';b.setAttribute('aria-label','casa '+(i+1));b.onclick=()=>c==='.'&&!e.fim&&e.vez==='a'&&joga({casa:i});g.append(b)});m.replaceChildren(g)}
+function forma(o){const t=`transform="translate(${o.x} ${o.y}) rotate(${o.r})"`,h=o.s/2;if(!o.s)return'';if(o.e)return`<text ${t} font-size="${o.s*.95}" text-anchor="middle" dominant-baseline="central">${o.e}</text>`;
+  if(o.f==='circulo')return`<circle ${t} r="${h}" fill="${o.c}"/>`;if(o.f==='quadrado')return`<rect ${t} x="${-h}" y="${-h}" width="${o.s}" height="${o.s}" rx="3" fill="${o.c}"/>`;
+  const n=o.f==='triangulo'?3:10,ps=[...Array(n)].map((_,k)=>{const a=-Math.PI/2+k*2*Math.PI/n,r=h*(n===10&&k%2?.45:1.1);return(Math.cos(a)*r).toFixed(1)+','+(Math.sin(a)*r).toFixed(1)});return`<polygon ${t} points="${ps.join(' ')}" fill="${o.c}"/>`}
+function erros(){const c=e.cena,q=document.createElement('div');q.className='erros';for(const lado of['a','b']){const d=document.createElement('div');d.innerHTML=`<svg viewBox="0 0 400 300" role="img" aria-label="cena ${lado==='a'?'1':'2'}"><rect width="400" height="300" fill="${c.ceu}"/><rect y="200" width="400" height="100" fill="${c.chao}"/>${c[lado].map(forma).join('')}${e.achados.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="27" fill="none" stroke="#e11d48" stroke-width="4"/>`).join('')}${e.dica&&!e.fim?`<circle cx="${e.dica[0]}" cy="${e.dica[1]}" r="62" fill="#fff5" stroke="#fff" stroke-width="2" stroke-dasharray="7 5"/>`:''}</svg>`;const s=d.firstChild;
+  s.onclick=ev=>{if(e.fim)return;const r=s.getBoundingClientRect();joga({x:(ev.clientX-r.left)/r.width*400,y:(ev.clientY-r.top)/r.height*300})};q.append(s)}m.replaceChildren(q)}
+function stop(){const r=e.resultado,d=document.createElement('div');d.className='stop';
+  if(r){d.innerHTML=`<table><tr><th>Letra ${e.letra}</th><th>Você</th><th></th><th>Kira</th><th></th></tr></table>`;const esc=t=>{const x=document.createElement('i');x.textContent=t||'—';return x.innerHTML};d.firstChild.insertAdjacentHTML('beforeend',e.categorias.map((c,i)=>`<tr><td>${c}</td><td>${esc(r.dono[i])}</td><td>${r.pa[i]}</td><td>${esc(r.kira[i])}</td><td>${r.pk[i]}</td></tr>`).join(''));m.replaceChildren(d);return}
+  falta=Date.now()+e.falta*1000;d.innerHTML=`<div class="cab"><h1>${e.letra}</h1><span id="rel"></span><button id="st">STOP!</button></div>`+e.categorias.map((c,i)=>`<label>${c}<input maxlength="40" autocomplete="off" data-i="${i}"></label>`).join('');m.replaceChildren(d);d.querySelector('input').focus();$('#st').onclick=manda}
+async function manda(){const b=$('#st');if(!b||b.disabled)return;b.disabled=true;diz('Conferindo as respostas…');await post('stop',{respostas:[...document.querySelectorAll('.stop input')].map(i=>i.value)});busca()}
+setInterval(()=>{const r=$('#rel');if(!r)return;const s=Math.max(0,Math.round((falta-Date.now())/1000));r.textContent=s+' s';if(!s)manda()},300);
+$('#novo').onclick=async()=>{await post('novo',{jogo:e.jogo,nivel:+$('#nv').value});busca()};$('#nv').onchange=()=>$('#novo').click();
+$('#dica').onclick=async()=>{const r=await post('dica');await busca();diz(r.dica||r.erro)};
+(async function laco(){if(!document.hidden)await busca();setTimeout(laco,e.vez==='k'&&!e.fim?500:1500)})();
+</script></body></html>

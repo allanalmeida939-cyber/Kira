@@ -148,6 +148,11 @@ class WhatsappOrchestrator:
             )
             WhatsappJobStore.transition(job.id, delivery_state=WAITING_CONTACT)
             logger.info("WHATSAPP_JOB_WAITING_CONTACT job=%s query=%s", job.id, normalized_contact)
+            options = list(getattr(self, "_ambiguous_names", []) or [])
+            self._ambiguous_names = []
+            if options:
+                return (f"AINDA NAO ENVIADO: tem mais de um contato que serve para '{normalized_contact}' ("
+                        + ", ".join(options) + "). Pergunte ao chefe qual deles; não escolha sozinha.")
             return f"Não encontrei {normalized_contact} nos contatos do WhatsApp, chefe. Qual é o nome certo?"
         normalized_contact = resolved_name
         problem = self._message_problem(normalized_contact, normalized_message, first_person)
@@ -305,7 +310,8 @@ class WhatsappOrchestrator:
     def _resolve_contact(self, query: str) -> tuple[bool, str, str]:
         """Resolve um nome de contato.
 
-        Retorna SEMPRE (True, nome, numero). O arquivo local de contatos
+        Retorna (False, ...) só quando o nome serve para MAIS DE UM contato da lista (a Kira pergunta qual;
+        2026-12-18: antes ia para o primeiro). Fora isso, (True, nome, numero). O arquivo local de contatos
         (_resolve_whatsapp_contact_for_send) e so um CACHE de apelidos/numeros: se
         achar, usa o nome/numero canonico; se NAO achar (ou der erro/ausente), NAO
         bloqueia — usa o proprio nome dito pelo usuario e deixa a BRIDGE do WhatsApp
@@ -320,9 +326,15 @@ class WhatsappOrchestrator:
             except Exception as exc:
                 logger.warning("WHATSAPP_CONTACT_RESOLVE_FAILED error=%s", exc)
                 resolved = None
+            if isinstance(resolved, dict) and resolved.get("reason") == "ambiguous":
+                # dois contatos diferentes servem: pergunta qual (nunca chuta o primeiro)
+                names = [str(m.get("name") or m.get("whatsapp_name") or "").strip() for m in resolved.get("matches") or []]
+                self._ambiguous_names = [n for n in names if n][:5]
+                logger.info("WHATSAPP_CONTACT_AMBIGUOUS query=%s options=%d", query, len(self._ambiguous_names))
+                return False, query, ""
             if isinstance(resolved, dict) and resolved.get("found"):
                 cdata = resolved.get("contact") if isinstance(resolved.get("contact"), dict) else {}
-                # pesquisa pelo nome salvo no celular ("Carla" está como "Sunshine"), não pelo jeito que o usuário chama
+                # pesquisa pelo nome salvo no celular ("Carla" está como "Sol"), não pelo jeito que o usuário chama
                 name = str(cdata.get("whatsapp_name") or cdata.get("name") or query).strip() or query
                 number = str(cdata.get("number") or cdata.get("phone") or "").strip()
                 logger.info("WHATSAPP_CONTACT_FOUND contact=%s", name)
@@ -340,6 +352,11 @@ class WhatsappOrchestrator:
         candidate = normalize_whatsapp_text(transcript) or transcript.strip()
         found, name, number = self._resolve_contact(candidate)
         if not found:
+            options = list(getattr(self, "_ambiguous_names", []) or [])
+            self._ambiguous_names = []
+            if options:  # ainda ambíguo: continua esperando o nome certo
+                return {"handled": True, "sent": False,
+                        "speak_text": "Ainda tem mais de um, chefe: " + ", ".join(options) + ". Qual deles?"}
             WhatsappJobStore.destroy(job.id)
             logger.info("WHATSAPP_WAITING_CONTACT_NOT_FOUND job=%s query=%s", job.id, candidate)
             return {

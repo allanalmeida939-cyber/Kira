@@ -312,8 +312,17 @@ def build_personality_response(
     should_speak: bool | None = None,
     **metadata: Any,
 ) -> PersonalityResponse:
-    _ = get_kira_style_rules("local_response")
+    local_style = get_kira_style_rules("local_response")
+    # Confirmações e comandos também são respostas reais: inclua a configuração
+    # atual para evitar que templates genéricos apaguem a personalidade escolhida.
+    try:
+        from services.kira_settings import personality_prompt
+        live_personality = personality_prompt()
+    except Exception:  # noqa: BLE001 - o construtor local deve continuar disponível
+        live_personality = ""
     normalized_type = str(response_type or "local_command_ack").strip().lower()
+    if live_personality and normalized_type in {"normal_chat", "startup_or_ready_message", "browser_ack"}:
+        metadata["personality_instructions"] = live_personality
     clean = _strip_duplicate_address(str(raw_text or ""))
     if not clean:
         clean = "feito"

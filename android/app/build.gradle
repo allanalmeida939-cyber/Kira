@@ -7,8 +7,8 @@ android {
         applicationId 'com.kira.app'
         minSdk 26
         targetSdk 35
-        versionCode 6
-        versionName '1.5'
+        versionCode 8
+        versionName '1.7'
         // endereço padrão da Kira (Tailscale); dá para trocar dentro do app
         buildConfigField 'String', 'KIRA_URL', "\"${project.findProperty('kiraUrl') ?: ''}\""
     }

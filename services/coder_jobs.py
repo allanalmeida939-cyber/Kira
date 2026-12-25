@@ -54,10 +54,10 @@ O Python da Kira é agent\\venv\\Scripts\\python.exe. Testes: rode só os arquiv
 APK_GUIDE = """O app Android da Kira fica em android/. Para gerar o APK:
 1. Aumente versionCode (+1) e versionName (+0.1) em android/app/build.gradle.
 2. Compile com Java 21 e o Gradle offline (PowerShell):
-   $env:JAVA_HOME='C:\\Program Files\\Android\\openjdk\\jdk-21.0.8'; $env:GRADLE_USER_HOME='E:/KiraAndroid/gradle-home';
-   E:/KiraAndroid/gradle-8.9/bin/gradle assembleRelease --offline   (rode na pasta android/)
-   O APK sai em E:/KiraAndroid/build/app/outputs/apk/release/app-release.apk
-3. Apague o APK velho da área de trabalho e copie o novo para C:\\Users\\User\\Desktop\\Kira.apk.
+   $env:JAVA_HOME='C:\\Program Files\\Android\\openjdk\\jdk-21.0.8'; $env:GRADLE_USER_HOME='D:/KiraAndroid/gradle-home';
+   D:/KiraAndroid/gradle-8.9/bin/gradle assembleRelease --offline   (rode na pasta android/)
+   O APK sai em D:/KiraAndroid/build/app/outputs/apk/release/app-release.apk
+3. Apague o APK velho da área de trabalho e copie o novo para %USERPROFILE%\\Desktop\\Kira.apk.
 Se o build falhar, leia o erro, corrija e tente de novo."""
 
 STYLE = f"""Regras de comunicação (importante):
@@ -68,7 +68,7 @@ STYLE = f"""Regras de comunicação (importante):
 - Trabalhe sozinho e decida o que for detalhe. SÓ pergunte quando a resposta do {kira_user_name()} muda de verdade o resultado (qual
   de duas coisas ele quer, algo que só ele sabe, algo arriscado). Para perguntar: pare, NÃO escreva RELATÓRIO nem RESUMO e
   termine com a linha "PERGUNTA: <uma pergunta curta e simples em pt-BR, como a Kira falaria>". A Kira pergunta para ele
-  por voz e a resposta dele chega aqui como "RESPOSTA DO ALAN:", e você continua de onde parou.
+  por voz e a resposta dele chega aqui como "RESPOSTA DO DONO:", e você continua de onde parou.
 - Se houver imagens listadas abaixo, olhe cada uma com a ferramenta Read antes de começar.
 - RESOLVA, não só avalie: quando ele aponta problemas num projeto, conserte no código do próprio projeto e teste. Se um
   ponto é pergunta/decisão (ex.: "dá pra usar tal serviço?", custo, lei), pesquise, responda no RELATÓRIO e implemente
@@ -348,7 +348,7 @@ def build_prompt(kind: str, request: str, folder: Path, images: list[str] | None
         parts.append(KIRA_GUIDE)
     if kind == "apk":
         parts.append(APK_GUIDE)
-    parts.append("PEDIDO DO ALAN:\n" + request.strip())
+    parts.append("PEDIDO DO DONO:\n" + request.strip())
     if images:
         parts.append("IMAGENS (olhe com Read):\n" + "\n".join(images))
     if kind in ("kira", "apk"):
@@ -561,7 +561,7 @@ class CoderJobs:
             if job.state in ("rodando", "na fila"):
                 return "Ainda estou no meio desse trabalho; espere terminar ou peça para parar."
             self.last_activity = time.time()
-            label = "RESPOSTA DO ALAN" if job.question else "PEDIDO SEGUINTE DO ALAN (mesmo trabalho)"
+            label = "RESPOSTA DO DONO" if job.question else "PEDIDO SEGUINTE DO DONO (mesmo trabalho)"
             job.followup = f"{label}:\n{text.strip()}"
             job.images = [p for p in (images or []) if p]
             job.add(f"Você: {_short(text, 140)}", "voce")
@@ -823,6 +823,35 @@ class CoderJobs:
         text = str(data.get("fala") or "Pronto, já apliquei as alterações. Dá uma olhada e me fala se ficou do jeito que você queria.")
         with self.lock:
             self.voice.append({"id": uuid.uuid4().hex[:10], "job": "", "texto": text, "acao": "", "t": time.time()})
+
+
+def status_text(jobs: "CoderJobs", historico: bool = False, now: float | None = None) -> str:
+    """Estado dos trabalhos de código para a Kira contar: rodando, esperando, fila e os últimos que acabaram."""
+    now = time.time() if now is None else now
+    with jobs.lock:
+        all_jobs = list(jobs.jobs.values())
+    parts: list[str] = []
+    for job in all_jobs:
+        if job.state == "esperando":
+            parts.append(f"O trabalho {job.title} está parado esperando a resposta dele: {job.question}")
+    running = [j for j in all_jobs if j.state == "rodando"]
+    for job in running:
+        last = job.lines[-1]["txt"] if job.lines else "começando"
+        parts.append(f"Estou fazendo {job.title} ({job.kind}, em {job.folder.name}) há {int((now - job.started) // 60)} min. Agora: {last}")
+    queued = [j.title for j in all_jobs if j.state == "na fila"]
+    if queued:
+        parts.append("Na fila: " + ", ".join(queued) + ".")
+    done = sorted((j for j in all_jobs if j.finished and j.state not in ("rodando", "na fila", "esperando")),
+                  key=lambda j: j.finished or 0, reverse=True)
+    for job in done[: (4 if historico else 1) if (historico or not parts) else 0]:
+        mins = int((now - (job.finished or now)) // 60)
+        if job.state == "erro":
+            parts.append(f"{job.title} deu erro há {mins} min: {job.error}")
+        elif job.state == "cancelado":
+            parts.append(f"{job.title} foi cancelado há {mins} min.")
+        else:
+            parts.append(f"{job.title} terminou há {mins} min: {job.summary or 'pronto'}")
+    return " ".join(parts) or "Não estou fazendo nenhum trabalho de código agora, e nenhum terminou desde que liguei."
 
 
 def write_after_restart(job: Job) -> None:

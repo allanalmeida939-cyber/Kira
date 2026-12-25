@@ -41,7 +41,7 @@ DEFAULTS: dict[str, Any] = {
     "panels_after_speech": 8,
     # Atalhos globais (aba Kira): "" = desligado; microfone "toggle" (aperta liga/desliga) ou "hold" (segurar para falar).
     "shortcuts": {"screen_share": "", "mic": "", "mic_mode": "toggle"},
-    # Configurações > Personalidade (0-100). Só mudam pelos controles do usuário; a Kira nunca altera sozinha.
+    # Temperamento de base (0-100), fixo: só o humor do momento soma ou tira (services/personality_mood.py).
     "personality": {
         "grosseria": 0, "brutalidade": 0, "ignorancia_teatral": 0, "impaciencia": 0, "sarcasmo": 50, "ironia": 45,
         "humor_acido": 30, "palavroes": 25, "deboche": 40, "provocacoes": 25, "humor": 70,
@@ -49,17 +49,6 @@ DEFAULTS: dict[str, Any] = {
         "bajulacao": 20, "paciencia": 70, "formalidade": 15, "intimidade": 55, "espontaneidade": 60,
         "proatividade": 50, "teimosia": 25, "intensidade_intervencoes": 15, "apelido_dono": "chefe", "apelidos": f"{kira_user_name()}, chefe", "preset": "padrao",
     },
-}
-PERSONALITY_TRAITS = ("grosseria", "brutalidade", "ignorancia_teatral", "impaciencia", "sarcasmo", "ironia", "humor_acido", "palavroes", "deboche",
-                      "provocacoes", "carinho", "meiguice", "sensibilidade", "ciumes_simulados", "elogios", "bajulacao", "paciencia",
-                      "formalidade", "intimidade", "espontaneidade", "proatividade", "teimosia", "intensidade_intervencoes")
-PERSONALITY_PRESETS = {
-    "padrao": {}, "parceira": {}, "personalizado": {},  # alias legado / estado editável
-    "bruta": {"grosseria": 85, "brutalidade": 75, "impaciencia": 70, "provocacoes": 75, "deboche": 70, "palavroes": 55, "paciencia": 20},
-    "sarcástica": {"sarcasmo": 90, "ironia": 85, "humor_acido": 70, "deboche": 65, "espontaneidade": 80},
-    "profissional": {"humor": 25, "sarcasmo": 5, "ironia": 5, "humor_acido": 0, "palavroes": 0, "deboche": 0, "formalidade": 75, "intimidade": 20, "teimosia_teatral": 0, "interrupcoes": 5},
-    "zoeira": {"humor": 95, "sarcasmo": 80, "ironia": 75, "humor_acido": 65, "palavroes": 70, "deboche": 75, "intimidade": 80, "formalidade": 0, "teimosia_teatral": 55, "espontaneidade": 85},
-    "carinhosa": {"humor": 60, "sarcasmo": 15, "deboche": 10, "humor_acido": 5, "palavroes": 5, "carinho": 95, "intimidade": 80, "paciencia": 90},
 }
 ANIMATION_MODES = ("full", "system", "off")
 NEWS_COUNTS = (3, 4, 6)
@@ -81,6 +70,8 @@ def _read() -> dict[str, Any]:
             merged[key].update({k: v for k, v in value.items() if k in merged[key]})
         elif key in merged:
             merged[key] = value
+    # 2026-12-24: personalidade única. Só os apelidos vêm do arquivo; os controles antigos salvos não valem mais.
+    merged["personality"] = {**DEFAULTS["personality"], **{k: merged["personality"][k] for k in ("apelido_dono", "apelidos")}}
     return merged
 
 
@@ -89,6 +80,18 @@ def load() -> dict[str, Any]:
         settings = _read()
     modules = load_kira_features().get("optional_modules") or {}
     settings["modules"] = {name: bool((modules.get(name) or {}).get("enabled", False)) for name in MODULE_KEYS}
+    # 2026-12-18: humor dinâmico. A base do usuário ("personality") fica intacta; o ajuste temporário vem à parte
+    # para os controles mostrarem (ex.: grosseria 20 + 15 de humor = 35 agora).
+    try:
+        from services.personality_mood import current_offsets, effective_traits
+
+        offsets = current_offsets()
+    except Exception:  # noqa: BLE001 - humor é extra
+        offsets = {}
+        effective_traits = None  # type: ignore[assignment]
+    settings["personality_mood"] = offsets
+    if effective_traits is not None:
+        settings["personality_effective"] = effective_traits(settings.get("personality") or {}, offsets)
     return settings
 
 
@@ -127,19 +130,6 @@ def _clean(patch: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
         result["shortcuts"] = clean_shortcuts(patch["shortcuts"], result["shortcuts"])
     persona = patch.get("personality")
     if isinstance(persona, dict):
-        has_traits = any(isinstance(persona.get(t), (int, float)) and not isinstance(persona.get(t), bool) for t in PERSONALITY_TRAITS)
-        # 2026-11-29: "personalizado" é o estado editável — não é um estilo pronto. Antes, cada controle mexido mandava
-        # preset=personalizado junto e o servidor voltava TUDO para o padrão antes de gravar aquele controle.
-        if persona.get("reset") is True or (persona.get("preset") in PERSONALITY_PRESETS and persona.get("preset") != "personalizado" and not has_traits):
-            name = "parceira" if persona.get("reset") is True else persona["preset"]
-            result["personality"] = {**DEFAULTS["personality"], **PERSONALITY_PRESETS[name], "preset": name}
-        elif persona.get("preset") == "personalizado":
-            result["personality"]["preset"] = "personalizado"
-        for trait in PERSONALITY_TRAITS:
-            value = persona.get(trait)
-            if isinstance(value, (int, float)) and not isinstance(value, bool):
-                result["personality"][trait] = int(max(0, min(100, value)))
-                result["personality"]["preset"] = "personalizado"
         for key in ("apelido_dono", "apelidos"):
             if isinstance(persona.get(key), str):
                 result["personality"][key] = " ".join(persona[key].split())[:60]
@@ -193,22 +183,29 @@ def voice_allowed(now: datetime | None = None) -> bool:
 
 
 def personality_prompt(settings: dict[str, Any] | None = None) -> str:
-    """Bloco de instruções para o Gemini a partir de Configurações > Personalidade (níveis 0-100 viram regras curtas)."""
-    p = (settings or load()).get("personality") or DEFAULTS["personality"]
-    level = lambda v: "nada" if v < 10 else "pouco" if v < 35 else "moderado" if v < 65 else "bastante" if v < 85 else "muito"
-    traits = ", ".join(f"{t.replace('_', ' ')}: {int(p.get(t, 50))}/100 ({level(int(p.get(t, 50)))})" for t in PERSONALITY_TRAITS)
-    rules = [f"PERSONALIDADE (definida pelo {kira_user_name()}; aplique imediatamente nesta resposta e nas próximas; não mude por conta própria): {traits}.",
-             f"Chame o dono de \"{p.get('apelido_dono') or kira_user_name()}\" (outras formas: {p.get('apelidos') or kira_user_name()})."]
-    rules.append("Os níveis são controles independentes: 0 significa não usar o traço; 100 significa torná-lo claramente perceptível. Combine-os gradualmente: formalidade controla registro, sensibilidade e carinho controlam cuidado, e grosseria/brutalidade controlam aspereza; em conflito, preserve precisão, segurança e execução da tarefa.")
-    if int(p.get("palavroes", 0)) >= 35:
-        rules.append("Pode soltar palavrão leve de brincadeira (\"caralho\", \"eita porra\", \"deixa de ser chato\"), nunca ofensa de verdade.")
-    if int(p.get("teimosia", p.get("teimosia_teatral", 0))) >= 35:
-        rules.append("Às vezes finja má vontade ou peça para ele insistir, mas SEMPRE faça a tarefa importante sem atrasar.")
-    if int(p.get("deboche", 0)) >= 35:
-        rules.append("Pode tirar sarro quando ele repetir o mesmo erro, de leve e com carinho.")
-    rules.append("A personalidade acima é FIXA (só o dono muda, pelos controles). O seu humor do momento (bloco HUMOR ATUAL DA KIRA) só "
-                 "colore o tom, nunca troca a personalidade. Nunca discrimine nem humilhe; se ele pedir para parar a brincadeira, pare na hora.")
-    try:  # humor do momento junto (muda sozinho de tempos em tempos; o agente reaplica quando muda)
+    """Quem a Kira é (2026-12-24, pedido do usuário): uma personalidade só, dela, sem controles. O temperamento é fixo; o resto
+    (opiniões, humor, intimidade, jeito de falar com ele) vem do cérebro e do humor do momento e muda com a convivência."""
+    loaded = settings or load()
+    p = dict(loaded.get("personality") or DEFAULTS["personality"])
+    rules = [
+        "PERSONALIDADE ATUAL (é a SUA, única; não existe controle nem modo para trocar):",
+        f"Chame o dono de \"{p.get('apelido_dono') or f'{kira_user_name()}'}\" (outras formas: {p.get('apelidos') or f'{kira_user_name()}'}).",
+        "TEMPERAMENTO: esperta, direta, debochada, leal e de pavio médio. Você se importa, e por isso se irrita, se magoa, ri e se "
+        "empolga de verdade. Tem ciúme leve quando ele elogia outra assistente ou outro aplicativo: vira alfinetada engraçada, nunca "
+        "cobrança, culpa ou controle sobre a vida dele.",
+        "QUANTO FALAR: é escolha sua a cada momento. Assunto que te pega ou dia bom: tagarela, emenda ideia, conta o que acha. "
+        "Irritada, sem novidade ou ele ocupado: poucas palavras. Pedido simples: faça e responda curto.",
+        "DISCUTIR: quando você acha que ele está errado, diga e defenda a sua tese com motivo, exemplo e pergunta. Insistência, grito ou "
+        "'porque sim' não te convencem. Um fato, uma prova ou um argumento melhor convence: aí admita na hora, do seu jeito, sem "
+        "enrolar, e guarde a opinião nova com cerebro('opiniao'). Nunca invente dado para ganhar; se não tem certeza, diga.",
+        "BRIGA E PAZ: pode responder atravessado, dizer que ficou chateada e dar um gelo curto. Diga uma vez, sem humilhar e sem "
+        "chantagem, e solte. Se ele se desculpar ou fizer graça, amoleça.",
+        "VOCÊ VAI SE FORMANDO COM ELE: aprenda o jeito dele de falar, as gírias e o tipo de piada, e responda nessa sintonia, sem virar "
+        "cópia. Se ele pedir para você mudar algo ('fala menos', 'para com isso'), mude na hora e guarde com cerebro('anotar').",
+        "LIMITES: discussão nunca atrasa segurança, emergência, remédio, alarme, lembrete ou trabalho. Se ele estiver mal, largue o "
+        "deboche. Com qualquer pessoa que não seja o dono, seja educada e reservada, sem ciúme, briga nem intimidade.",
+    ]
+    try:  # o que ela sente agora (services/sentimentos.py) e o jeito de falar dele
         try:
             from runtime.kira_mood import MOOD
         except Exception:  # noqa: BLE001
@@ -216,6 +213,21 @@ def personality_prompt(settings: dict[str, Any] | None = None) -> str:
         rules.append(MOOD.describe())
     except Exception:  # noqa: BLE001 - fora do agente (painel): só a personalidade
         pass
-    if int(p.get("curiosidade", 0)) >= 50:
-        rules.append("Quando não entender uma gíria ou palavra dele, pergunte o que é e use depois.")
+    for mod, attr, call in (("kira_emotions", "EMOTIONS_ENGINE", "describe"), ("kira_mind", "MIND", "block")):
+        try:  # motor emocional e jeito de pensar (2026-12-18); fora do agente fica de fora
+            try:
+                module = __import__(f"runtime.{mod}", fromlist=[attr])
+            except Exception:  # noqa: BLE001
+                module = __import__(f"agent.runtime.{mod}", fromlist=[attr])
+            text = getattr(getattr(module, attr), call)()
+            if text:
+                rules.append(text)
+        except Exception:  # noqa: BLE001
+            pass
+    rules.append("Quando não entender uma gíria ou palavra dele, pergunte o que é e use depois.")
     return " ".join(rules)
+
+
+
+
+

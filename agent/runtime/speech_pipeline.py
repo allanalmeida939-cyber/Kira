@@ -512,6 +512,16 @@ def _is_internal_visual_text(text: str) -> bool:
     return any(term in lowered for term in internal_terms)
 
 
+
+def _gemini_text_generation_completed_since(started_at: float) -> bool:
+    """True when core.realtime saw a Gemini generation finish with text after started_at."""
+    try:
+        from core import realtime as _rt
+
+        return float(getattr(_rt, "LAST_TEXT_GENERATION_COMPLETE_AT", 0.0) or 0.0) >= float(started_at)
+    except Exception:
+        return False
+
 class UnifiedVoiceLock:
     def __init__(self) -> None:
         self._lock = asyncio.Lock()
@@ -615,7 +625,7 @@ TASK_NOTICE_SOURCES = frozenset({"criacao", "download", "musica", "design"})
 # pegar a vez. Entrando por cima depois de 0,8 s, o fim da fala anterior era contado como fim do aviso (0 pedaços de
 # áudio) e virava alarme falso de "voz sem áudio", que calava todos os avisos seguintes (2026-10-25).
 NOTICE_WAIT_SOURCES = TASK_NOTICE_SOURCES | frozenset(
-    {"navegador", "lembrete", "alarme", "seguranca", "whatsapp", "proativo", "watcher", "pendencias"}
+    {"navegador", "lembrete", "alarme", "seguranca", "whatsapp", "proativo", "watcher", "pendencias", "missao"}
 )
 NOTICE_TURN_WAIT_SECONDS = max(float(os.getenv("KIRA_NOTICE_TURN_WAIT_SECONDS", "20")), 1.0)
 REMINDER_FALLBACK_LINES = (
@@ -3289,7 +3299,8 @@ Resposta:
 
         original = str(response_text or "")
         logger.info("VISION_REPLY_SANITIZE_BEGIN")
-        cleaned = extract_clean_speech(original)
+        # Titulos em negrito ("**Resumo tecnico**") saem antes: extract_clean_speech tira os ** e o titulo vazava na fala.
+        cleaned = extract_clean_speech(re.sub(r"\*\*([^*]+)\*\*", "", original))
         if _TECHNICAL_VISUAL_PREFIX_RE.search(cleaned):
             cleaned = _TECHNICAL_VISUAL_PREFIX_RE.sub("", cleaned).strip()
             logger.info("VISION_REPLY_SANITIZE_REMOVED_MONITOR_PREFIX")
@@ -4420,7 +4431,9 @@ Resposta:
                 normalized_chunk,
                 label="STREAMING",
                 add_to_chat_ctx=False,
-                allow_interruptions=True,
+                # Each streamed sentence is a continuation of the same reply; don't cut it
+                # off when the next chunk is queued. The active user turn still controls barge-in.
+                allow_interruptions=False,
             )
         except Exception as exc:
             logger.warning(
@@ -7394,6 +7407,10 @@ Resposta:
         if str(label or "").strip().lower() in {"ui_panel", "ui_panel_command", "panel_visibility", "panel_command"}:
             logger.info("UI_PANEL_VOICE_ROUTE_BLOCKED reason=ui_panel_is_text_only")
             return False
+        # Guarda do "papai chegou" antes da fila do gerenciador: senao a fala era enfileirada e dada como entregue.
+        if self._should_block_auxiliary_speech_for_papai_trigger(label=label):
+            logger.warning("[PAPAI_TRIGGER_FLOW] auxiliary_speech_blocked label=%s text=%s", label, _log_text_preview(message))
+            return False
         if await self._try_submit_voice_output_request(
             text=message,
             source=label_lc or "proactive",
@@ -7417,7 +7434,7 @@ Resposta:
         # Pausa de 12 s depois de uma resposta, para a Kira não emendar fala proativa; lembrete e alarme têm hora
         # marcada e não esperam essa pausa (antes falhavam várias vezes e eram cortados). Aviso de tarefa que o usuário
         # pediu (download, imagem, música) também não: caía na pausa e era descartado.
-        if time.monotonic() < self._proactive_suppressed_until and label_upper not in {"LEMBRETE", "ALARME", "DOWNLOAD", "CRIACAO", "MUSICA", "NAVEGADOR"}:
+        if time.monotonic() < self._proactive_suppressed_until and label_upper not in {"LEMBRETE", "ALARME", "DOWNLOAD", "CRIACAO", "MUSICA", "NAVEGADOR", "MISSAO"}:
             logger.info("PROACTIVE_SUPPRESSED reason=post_reply_cooldown")
             return False
         raw_text = _sanitize_text_for_voice_output(
@@ -8887,7 +8904,7 @@ Resposta:
             # ("Lembrete: beber água", "O navegador precisa de uma resposta...") não é o que ela disse e aparecia
             # duplicado na conversa; a transcrição real chega pelo Gemini.
             source_lc = str(req.source or "").strip().lower()
-            spoken_text = None if source_lc in {"lembrete", "navegador"} | TASK_NOTICE_SOURCES else req.text
+            spoken_text = None if source_lc in {"lembrete", "navegador", "missao", "proativo"} | TASK_NOTICE_SOURCES else req.text
             await self._publish_kira_transcript_on_reply_finish(reply_id=req.id, source=req.source, final_text=spoken_text)
             return True
 
@@ -10403,6 +10420,32 @@ Resposta:
         )
         return bool(ok)
 
+    async def _wait_warmup_first_chunk_or_text(self, speech_id: str, attempt_started_at: float) -> bool:
+        """Espera o 1o chunk de áudio, mas volta na hora se o Gemini já terminou com texto."""
+        wait_task = asyncio.ensure_future(
+            self._audio_confirmation.wait_for_first_chunk(
+                speech_id,
+                timeout_seconds=POST_RESTART_WARMUP_TIMEOUT_SECONDS,
+                source="post_restart_warmup",
+            )
+        )
+        try:
+            while True:
+                done, _pending = await asyncio.wait({wait_task}, timeout=0.2)
+                if done:
+                    return bool(wait_task.result())
+                if _gemini_text_generation_completed_since(attempt_started_at):
+                    # dá um instante para o áudio curto chegar; senão a sessão está viva mesmo assim
+                    done, _pending = await asyncio.wait({wait_task}, timeout=0.6)
+                    if done:
+                        return bool(wait_task.result())
+                    return False
+        finally:
+            if not wait_task.done():
+                wait_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await wait_task
+
     async def _run_post_restart_warmup(self, *, reason: str) -> bool:
         self._ensure_post_restart_warmup_attrs()
         lock = getattr(self, "_post_restart_warmup_lock", None)
@@ -10430,6 +10473,7 @@ Resposta:
             logger.warning("POST_RESTART_WARMUP_WATCHDOG_ARMED generation=%s", warmup_generation)
 
         logger.warning("GEMINI_POST_RESTART_WARMUP_BEGIN reason=%s", reason)
+        warmup_text_seen = False
         try:
             for attempt in range(1, POST_RESTART_WARMUP_MAX_ATTEMPTS + 1):
                 if (
@@ -10456,6 +10500,7 @@ Resposta:
                     speech_id,
                 )
                 try:
+                    attempt_started_at = time.monotonic()
                     self._audio_confirmation.start_tracking(
                         speech_id=speech_id,
                         source="post_restart_warmup",
@@ -10464,11 +10509,9 @@ Resposta:
                         instructions=self._build_post_restart_warmup_instructions(),
                         allow_interruptions=_resolve_realtime_allow_interruptions(False),
                     )
-                    first_chunk = await self._audio_confirmation.wait_for_first_chunk(
-                        speech_id,
-                        timeout_seconds=POST_RESTART_WARMUP_TIMEOUT_SECONDS,
-                        source="post_restart_warmup",
-                    )
+                    first_chunk = await self._wait_warmup_first_chunk_or_text(speech_id, attempt_started_at)
+                    if _gemini_text_generation_completed_since(attempt_started_at):
+                        warmup_text_seen = True
                     if (
                         int(getattr(self, "_post_restart_warmup_generation", 0) or 0) != warmup_generation
                         or not bool(getattr(self, "_post_restart_warmup_in_progress", False))
@@ -10479,6 +10522,25 @@ Resposta:
                             speech_id,
                         )
                         return False
+                    if not first_chunk and _gemini_text_generation_completed_since(attempt_started_at):
+                        # Gemini answered (text + turn_complete) but the reply was so short
+                        # that no audio chunk was tracked. The session is alive: release the
+                        # voice instead of leaving her mute (log 2026-12-18 01:06).
+                        self._post_restart_warmup_required = False
+                        self._post_restart_warmup_in_progress = False
+                        self._post_restart_warmup_ok = True
+                        self._post_restart_warmup_last_error = ""
+                        self._post_restart_warmup_started_at = 0.0
+                        self.clear_voice_degraded_mode(reason="post_restart_warmup_text_alive")
+                        self._clear_voice_health_suspect(reason="post_restart_warmup_text_alive", speech_id=speech_id)
+                        self._finish_post_restart_audio_check(
+                            ok=True,
+                            speech_id=speech_id,
+                            source="post_restart_warmup",
+                            detail="warmup_text_generation_alive",
+                        )
+                        logger.warning("GEMINI_POST_RESTART_WARMUP_OK_TEXT_ALIVE speech_id=%s", speech_id)
+                        return True
                     if not first_chunk:
                         self._post_restart_warmup_last_error = "first_chunk_timeout"
                         logger.error(
@@ -10562,6 +10624,11 @@ Resposta:
                 )
                 self._record_post_restart_warmup_failure(reason=failure_reason)
                 logger.warning("POST_RESTART_WARMUP_WATCHDOG_CLEARED_AFTER_FAILURE generation=%s", warmup_generation)
+                if not warmup_text_seen and self._warmup_failure_requires_deep_recovery(failure_reason):
+                    # Nem texto nem áudio: a sessão nova está morta. Força a recuperação profunda
+                    # (reinicia o Gemini) já, em vez de deixar a voz travada esperando 2 falhas.
+                    logger.error("POST_RESTART_WARMUP_SESSION_DEAD_FORCE_RECONNECT reason=%s", failure_reason)
+                    self._mark_voice_deep_recovery_required(reason=f"{failure_reason}:no_text_no_audio")
                 if (
                     bool(getattr(self, "_voice_deep_recovery_required", False))
                     and not bool(getattr(self, "_voice_deep_recovery_in_progress", False))
@@ -11827,6 +11894,8 @@ Resposta:
                         elif normalized_source == "navegador":
                             logger.info("BROWSER_NOTICE_SPEECH_REQUESTED text=%s", _log_text_preview(message))
                             instructions = self._build_native_audio_browser_notice_instructions(message)
+                        elif normalized_source in ("missao", "proativo"):
+                            instructions = self._build_native_audio_mission_proactive_instructions(message, normalized_source)
                         elif normalized_source == "browser_status":
                             instructions = self._build_native_audio_browser_status_instructions(message)
                         manager = get_voice_output_manager()
@@ -11949,6 +12018,24 @@ Resposta:
             f"<RESULTADO>{sanitized}</RESULTADO> "
             f"Conte isso ao {kira_user_name()} agora, em uma frase curta e natural, do seu jeito. Nao responda como se ele tivesse "
             "falado algo, nao mude de assunto e nao faca perguntas."
+        )
+
+    def _build_native_audio_mission_proactive_instructions(self, message: str, source: str) -> str:
+        # 2026-12-18: missão no PC (runtime/mission_executor.py) e assunto puxado por conta própria
+        # (runtime/proactive_topics.py). Lido cru, o Gemini repetia o texto de instrução ou respondia como se fosse o usuário.
+        sanitized, _ = sanitize_or_fallback_user_visible_output(str(message or "").strip())
+        if source == "missao":
+            return (
+                f"AVISO DO SISTEMA, nao e fala do {kira_user_name()}: andamento da missao que ele pediu no PC. "
+                f"<MISSAO>{sanitized}</MISSAO> "
+                "Conte em UMA frase curta e natural, do seu jeito. Se for uma pergunta ou pedido de confirmacao, faca a "
+                "pergunta e espere: a resposta dele vai com orientar_missao(texto). Nao chame outras ferramentas agora."
+            )
+        return (
+            f"AVISO DO SISTEMA, nao e fala do {kira_user_name()}: momento bom para voce puxar assunto por conta propria. "
+            f"<ASSUNTO>{sanitized}</ASSUNTO> "
+            "Fale UMA frase curta, natural e com a sua personalidade, como quem lembra de algo; nao leia o texto acima "
+            "literalmente, nao diga que e um aviso do sistema e nao chame ferramentas."
         )
 
     def _build_native_audio_browser_notice_instructions(self, message: str) -> str:
@@ -12310,6 +12397,11 @@ Resposta:
                 await _bus.send_transcription(text, source=source, final=True, extra={"speaker": "KIRA"})
             except Exception:
                 pass
+            # TTS em cooldown (quota): nao chama de novo, senao a quota estoura outra vez e o cooldown dobra.
+            if self._tts_circuit_breaker.should_skip():
+                self._tts_circuit_breaker.log_skip(logger=logger)
+                logger.info("EMERGENCY_CHANNEL_TTS_SKIPPED speech_id=%s reason=tts_cooldown", speech_id)
+                return
             await self._try_say_with_retries(text, add_to_chat_ctx=True, allow_interruptions=False)
             logger.info("EMERGENCY_CHANNEL_DONE speech_id=%s", speech_id)
         except Exception as exc:

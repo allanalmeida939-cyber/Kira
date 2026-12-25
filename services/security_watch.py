@@ -36,8 +36,18 @@ def lock_workstation() -> bool:
 
 
 def create_security_router(*, token_provider: Callable[[], str], run_js: Callable[[str], Any],
-                           lock: Callable[[], bool] = lock_workstation, folder: Path = RECORDINGS_DIR) -> APIRouter:
+                           lock: Callable[[], bool] = lock_workstation, folder: Path = RECORDINGS_DIR,
+                           avisar: Callable[[str], Any] | None = None) -> APIRouter:
     router = APIRouter()
+    avisos: set[asyncio.Task] = set()
+
+    async def avisa_dono(texto: str) -> None:
+        """2026-12-24: o LED da webcam acendeu e o usuário não sabia o motivo. Vai só para o celular: na tela o intruso veria."""
+        try:
+            r = await avisar(texto)
+            logger.info("SECURITY_OWNER_NOTIFIED sent=%s", bool((r or {}).get("sent")))
+        except Exception as exc:  # noqa: BLE001 - o aviso nunca atrapalha a gravação
+            logger.warning("SECURITY_OWNER_NOTIFY_FAILED reason=%s", type(exc).__name__)
 
     def require_token(token: str | None) -> None:
         expected = str(token_provider() or "")
@@ -81,6 +91,10 @@ def create_security_router(*, token_provider: Callable[[], str], run_js: Callabl
         action = "stop" if (payload or {}).get("action") == "stop" else "start"
         logger.info("SECURITY_CAMERA action=%s", action)
         ok = await call_ui(f"window.KiraSecurityCam && window.KiraSecurityCam.{action}(); true")
+        if ok and action == "start" and avisar is not None:
+            t = asyncio.create_task(avisa_dono("Liguei a webcam do PC por segurança: ouvi uma voz que não reconheci. O vídeo fica em Vídeos, Kira Segurança."))
+            avisos.add(t)
+            t.add_done_callback(avisos.discard)
         return {"ok": ok}
 
     @router.post("/api/security/lock")

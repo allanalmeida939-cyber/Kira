@@ -41,6 +41,7 @@ h3{font-size:13px;margin:0 0 8px;letter-spacing:.04em;text-transform:uppercase;c
 .kpi{background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:12px;padding:8px 12px;min-width:92px}
 .kpi .num{font-size:18px}.g{color:var(--new)}.p{color:#f87171}
 .ev.lost{border-left-color:#f87171}.ev.msg{border-left-color:var(--cyan)}
+.ig-direct-media{display:block;max-width:min(100%,420px);max-height:320px;margin-top:7px;border-radius:10px;object-fit:contain;background:#080612}.ig-direct-audio{display:block;width:min(100%,360px);margin-top:7px}.deleted-note{display:block;margin:4px 0;color:#fbbf24}.ig-direct-link{display:block;margin-top:6px;color:#67e8f9;word-break:break-all}.msg.deleted{border-left-color:#fbbf24!important;opacity:.92}.system-event{border-left-color:var(--lilac)!important}
 .ask{font-size:12px;color:var(--mute);margin-top:12px}.ask code{color:var(--lilac)}
 @media (prefers-reduced-motion:no-preference){.panel{animation:kin .22s ease-out}@keyframes kin{from{opacity:0;transform:translateY(6px)}}}
 /* tela inteira e compacta (2026-11-15): lista ocupa a altura da tela, rolagem fina com a cor da Kira */
@@ -58,7 +59,46 @@ html,body{overflow:hidden}
 ::-webkit-scrollbar-thumb:hover{background:linear-gradient(180deg,#a855f7,#72ddf7);background-clip:padding-box}
 ::-webkit-scrollbar-button{display:none;height:0}
 html[data-kira-motion="off"] *{animation:none!important;transition:none!important}
-@media (max-width:720px){.grid{grid-template-columns:1fr}.upd{position:static;display:block;margin-bottom:10px}.top{padding-right:0}.stats{margin-left:0}}
+/* ===== Celular (2026-12-24): uma coluna, UMA rolagem (#out) e o Direct em duas telas (lista -> conversa) ===== */
+@media (max-width:720px){
+*,*::before,*::after{box-sizing:border-box}
+.wrap{padding:0;gap:0}
+.tabs{padding:8px 56px 0 8px;flex:none}.tabs button{flex:1;padding:14px 4px 12px;font-size:14px;white-space:nowrap}
+#bar{padding:12px 12px 0;flex:none}#bar:empty{display:none}
+.chip{min-height:40px;font-size:14px;max-width:100%;overflow-wrap:anywhere}.chip .x{padding:6px 4px 6px 8px}
+.add{flex:1 1 100%}.add input{flex:1;min-width:0;width:auto;font-size:16px;min-height:42px}.add button{min-height:42px;padding:0 18px;font-size:14px}
+#out{display:block;overflow-y:auto;overflow-x:hidden;padding:12px 12px 28px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+#out>.panel{display:block;padding:14px;border-radius:18px;animation:none}
+.upd{position:static;display:block;margin-bottom:12px;font-size:13px}
+.top{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;padding:0}
+.av{width:60px;height:60px}.name{font-size:18px;overflow-wrap:anywhere}.handle{overflow-wrap:anywhere}
+.stats{grid-column:1/-1;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stats>div,.kpi{background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0}
+.num{font-size:21px}.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:8px 0 0}
+.kpi{grid-column:span 2;padding:10px}.kpi:nth-child(n+4){grid-column:span 3}.lbl{letter-spacing:.02em;line-height:1.3}
+.grid{display:block;margin-top:18px}.grid>div{display:block}.grid>div+div{margin-top:20px}
+.grid>.seg{display:grid;grid-template-columns:repeat(3,1fr)}.grid>.feed,.grid .feed{display:flex;flex-direction:column;gap:8px}.grid>.list+*{margin-top:8px}
+.list,.feed{overflow:visible;contain:none;height:auto!important}
+.list li{min-height:46px;padding:4px 2px}.list a{flex:1;padding:10px 0;font-size:15px;min-width:0;overflow-wrap:anywhere}
+.ev{font-size:14.5px;overflow-wrap:anywhere}.ev time{font-size:12px}
+.seg{gap:6px;margin-bottom:12px}.seg button{min-height:44px;font-size:13px;padding:4px;min-width:0}
+.search{font-size:16px;min-height:44px}.note,.ask{font-size:13px;line-height:1.45}
+.pend{margin-top:12px;padding:10px 12px;border:1px solid rgba(251,191,36,.35);border-radius:12px;color:var(--warn);font-size:13px;line-height:1.4}
+.pend i{display:block;height:4px;margin-top:8px;border-radius:4px;background:rgba(251,191,36,.18);overflow:hidden}.pend i::before{content:"";display:block;height:100%;width:var(--p);background:var(--warn)}
+.more{width:100%;min-height:44px;margin-top:8px;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--cyan);font:600 14px inherit}
+/* Direct */
+#out.dm{padding:0}
+.dm-row{display:grid;grid-template-columns:46px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;min-height:68px;padding:10px 14px;border:0;border-bottom:1px solid rgba(114,221,247,.08);background:none;color:var(--fg);font:14px inherit;text-align:left}
+.dm-row:active{background:rgba(114,221,247,.08)}.dm-av{width:46px;height:46px;border-radius:50%;object-fit:cover;background:#2a1f4d;display:grid;place-items:center;font-weight:700;font-size:16px;color:var(--lilac)}
+.dm-row b,.dm-row small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dm-row b{font-size:15.5px}.dm-row small,.dm-row time{color:var(--mute);font-size:13px;margin-top:2px}.dm-row time{align-self:start;font-size:12px}
+.dm-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;padding:6px 12px 6px 4px;background:#0b0718;border-bottom:1px solid var(--line)}
+.dm-head button{width:46px;height:46px;border:0;background:none;color:var(--cyan);font-size:26px;line-height:1}.dm-head .dm-av{width:36px;height:36px;font-size:13px;flex:none}.dm-head b{font-size:16px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dm-msgs{display:flex;flex-direction:column;gap:8px;padding:14px 12px 24px}
+.dm-msgs .ev{max-width:84%;align-self:flex-start;border-left:0!important;border-radius:18px 18px 18px 6px;background:#1c1536;padding:9px 13px}
+.dm-msgs .ev.mine{align-self:flex-end;border-radius:18px 18px 6px 18px;background:#3b2a78}.dm-msgs .ev.mine>b:first-child{display:none}
+.dm-msgs .ev>b:first-child{font-size:12px;color:var(--lilac)}.dm-msgs .system-event{align-self:center!important;background:none!important;text-align:center;color:var(--mute)}
+.ig-direct-media{max-width:100%;max-height:60vh}.ig-direct-audio{width:min(64vw,300px)}
+}
 </style></head><body><div class="wrap"><div class="tabs" id="tabs"><button data-t="meu" class="on">Meu Instagram</button><button data-t="vigia">Vigia</button></div><div id="bar" class="chips"></div><div id="out"><div class="empty">Carregando…</div></div></div>
 <script>
 try{if(parent.document.documentElement.dataset.kiraMotion==='off')document.documentElement.dataset.kiraMotion='off';}catch(_){}
@@ -81,7 +121,8 @@ function card(p){
   ${Object.entries(p.pendente||{}).map(([k,i])=>`<p class="note" style="color:var(--warn)">${k==='following'?'Seguindo':'Seguidores'} caiu de ${i.de} para ${i.para}: conferindo um por um quem saiu (${i.conferidos} de ${i.candidatos} conferidos)${i.saiu.length?` · já achei: ${i.saiu.map(n=>'@'+n).join(', ')}`:''}. Vai aos poucos para o Instagram não bloquear.</p>`).join('')}
   <p class="note">Próxima olhada perto de ${hm(p.proxima)} · ${p.checks} verificações feitas${p.bloqueado_ate&&p.bloqueado_ate*1000>Date.now()?` · <b style="color:var(--warn)">o Instagram limitou a leitura das listas por um tempo; a Kira tenta de novo às ${hm(p.bloqueado_ate)}</b> (a lista guardada não mudou)`:(p.ultimo_ok?'':' · a última leitura veio incompleta, a lista guardada foi mantida')}${p.ultimo_ok&&tot.followers&&p.followers.length<tot.followers*0.97?` · o Instagram só mostra os ${p.followers.length} seguidores e ${p.following.length} seguindo mais recentes de perfis que não são seus; quem entrar aparece no topo e é avisado`:''}</p></div>`;}
 let data=[];
-let tab = 'meu', sel = '', mine = null;  // 2026-11-15: abre direto no Instagram do Alan
+let tab = 'meu', sel = '', mine = null, directs = null, directThread = '';  // abre direto no Instagram do usuário
+document.querySelector('#tabs [data-t=vigia]').insertAdjacentHTML('beforebegin', '<button data-t="direct">Direct</button>');
 const bar = document.getElementById('bar');
 function drawBar() {
   bar.innerHTML = tab !== 'vigia' ? '' : data.map((p) => `<button class="chip ${p.perfil === sel ? 'on' : ''}" data-sel="${esc(p.perfil)}">@${esc(p.perfil)}<span class="x" data-stop="${esc(p.perfil)}" title="Parar de vigiar">✕</span></button>`).join('')
@@ -102,24 +143,107 @@ function meuCard(m) {
   <div class="stats"><div><div class="num">${m.totais.followers ?? '—'}</div><div class="lbl">seguidores</div></div><div><div class="num">${m.totais.following ?? '—'}</div><div class="lbl">seguindo</div></div></div></div>
   <div class="kpis"><div class="kpi"><div class="num g">+${m.novos.length}</div><div class="lbl">ganhou</div></div><div class="kpi"><div class="num p">−${m.perdidos.length}</div><div class="lbl">perdeu</div></div><div class="kpi"><div class="num" style="color:var(--cyan)">${m.nao_lidas.length}</div><div class="lbl">mensagens novas</div></div><div class="kpi"><div class="num" style="color:#fb7185">${a.curtida || 0}</div><div class="lbl">curtidas hoje</div></div><div class="kpi"><div class="num">${m.nao_seguem.length}</div><div class="lbl">não seguem de volta</div></div></div>
   <div class="grid"><div><h3>Novidades</h3><div class="feed">${evs.join('') || `<div class="empty">${m.primeira_vez ? 'Primeira leitura: daqui pra frente quem entrar ou sair aparece aqui.' : 'Nada novo desde a última olhada.'}</div>`}</div></div>
-  <div><h3>Quem não te segue de volta</h3><ul class="list" style="height:300px">${m.nao_seguem.map((u) => `<li><a href="https://www.instagram.com/${esc(u)}/" target="_blank">@${esc(u)}</a></li>`).join('') || '<li class="empty">Ninguém.</li>'}</ul></div></div>
+  <div><h3>Quem não te segue de volta</h3>${fone() ? listaFone(m.nao_seguem) : `<ul class="list" style="height:300px">${m.nao_seguem.map((u) => `<li><a href="https://www.instagram.com/${esc(u)}/" target="_blank">@${esc(u)}</a></li>`).join('') || '<li class="empty">Ninguém.</li>'}</ul>`}</div></div>
   <p class="ask">Pergunte: <code>Kira, quem deixou de me seguir?</code> · <code>tem mensagem no Instagram?</code></p></div>`;
+}
+// ---- celular ----
+const foneMq = matchMedia('(max-width:720px)');
+const fone = () => foneMq.matches;
+const PAGINA = 60, MSGS = 80;      // quantos aparecem antes do "Mostrar mais" (587 mensagens de uma vez travavam a rolagem)
+let limite = PAGINA, limiteMsg = MSGS, aberta = '';
+const ultima = (t) => (t.messages || [])[t.messages.length - 1];
+const resumo = (m) => !m ? '' : (m.mine ? 'Você: ' : '') + (m.text || { foto: 'Foto', video: 'Vídeo', audio: 'Áudio' }[m.media_kind] || (m.link ? 'Link' : 'Mensagem'));
+const quando = (t) => { if (!t) return ''; const d = new Date(t * 1000); return d.toDateString() === new Date().toDateString() ? hm(t) : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }); };
+const bolinha = (t) => t.avatar_url ? `<img class="dm-av" src="${esc(t.avatar_url)}" alt="" referrerpolicy="no-referrer" data-ini="${esc(String(t.name || '?').slice(0, 1).toUpperCase())}">` : `<span class="dm-av">${esc(String(t.name || '?').slice(0, 1).toUpperCase())}</span>`;
+function directFone() {
+  const threads = directs.threads || [];
+  const t = threads.find((x) => x.id === aberta);
+  if (!t) return threads.map((x) => { const u = ultima(x); return `<button class="dm-row" data-abrir="${esc(x.id)}">${bolinha(x)}<span><b>${esc(x.name)}</b><small>${esc(resumo(u))}</small></span><time>${quando(u?.timestamp)}</time></button>`; }).join('')
+    + (threads.length ? '' : '<p class="empty" style="padding:24px 16px">Nenhuma mensagem guardada ainda.</p>')
+    + `<p class="note" style="padding:0 16px 20px">Cópia guardada no PC desde ${fmt(directs.started_at)}, por até ${directs.retention_days || 30} dias. Mensagens apagadas continuam aqui. ${esc(directs.error || '')}</p>`;
+  const ms = t.messages || [];
+  return `<div class="dm-head"><button data-voltar aria-label="Voltar para as conversas">‹</button>${bolinha(t)}<b>${esc(t.name)}</b></div><div class="dm-msgs">`
+    + (ms.length > limiteMsg ? '<button class="more" data-mais-msg>Mostrar mensagens mais antigas</button>' : '')
+    + (ms.slice(-limiteMsg).map((m) => directMessage(m, t)).join('') || '<p class="empty">Sem mensagens disponíveis.</p>') + '</div>';
+}
+function listaFone(nomes, recent) {
+  return `<ul class="list">${nomes.slice(0, limite).map((u) => `<li><a href="https://www.instagram.com/${esc(u)}/" target="_blank">@${esc(u)}</a>${recent?.has(u) ? '<span class="tag">novo</span>' : ''}</li>`).join('') || '<li class="empty">Nada na lista.</li>'}</ul>`
+    + (nomes.length > limite ? `<button class="more" data-mais>Mostrar mais (${nomes.length - limite})</button>` : '');
+}
+function cardFone(p) {
+  const st = state[p.perfil] || (state[p.perfil] = { kind: 'following', q: '' });
+  const vista = st.vista || 'novidades', tot = p.totais || {};
+  const recent = new Set(); p.eventos.forEach((e) => (e.txt.match(/@[\w.]+/g) || []).forEach((u) => recent.add(u.slice(1).replace(/\.$/, ''))));
+  const seg = [['novidades', 'Novidades'], ['following', 'Seguindo'], ['followers', 'Seguidores']];
+  const corpo = vista === 'novidades'
+    ? `<div class="feed">${p.eventos.map((e) => `<div class="ev ${/deixou/.test(e.txt) ? 'lost' : ''}">${esc(e.txt).replace(/@[\w.]+/g, (m) => `<b>${m}</b>`)}<time>${fmt(e.t)}</time></div>`).join('') || '<div class="empty">Nenhuma novidade ainda.</div>'}</div>`
+    : `<input class="search" placeholder="Procurar @ na lista" value="${esc(st.q)}">` + listaFone(p[vista].filter((u) => u.includes(st.q)), recent)
+      + (tot[vista] > p[vista].length ? `<p class="note">O Instagram mostra só os ${p[vista].length} mais recentes de ${tot[vista]}. Quem entrar aparece no topo.</p>` : '');
+  const parado = p.bloqueado_ate && p.bloqueado_ate * 1000 > Date.now();
+  return `<div class="panel" data-u="${esc(p.perfil)}"><span class="upd"><span class="dot ${p.ultimo_ok ? '' : 'w'}"></span>Atualizado em <b>${fmt(p.checked)}</b></span>
+  <div class="top"><div class="av">${p.foto ? `<img src="${p.foto}" alt="">` : `<div>${esc(p.perfil.slice(0, 2).toUpperCase())}</div>`}</div><div><div class="name">${esc(p.nome || p.perfil)}</div><div class="handle">@${esc(p.perfil)}</div></div>
+  <div class="stats"><div><div class="num">${tot.followers ?? p.followers.length}</div><div class="lbl">seguidores</div></div><div><div class="num">${tot.following ?? p.following.length}</div><div class="lbl">seguindo</div></div></div></div>
+  ${Object.entries(p.pendente || {}).map(([k, i]) => `<div class="pend">${k === 'following' ? 'Seguindo' : 'Seguidores'}: ${i.de} → ${i.para}. Procurando quem saiu, ${i.conferidos} de ${i.candidatos}${i.saiu.length ? ` · já achei ${i.saiu.map((n) => '@' + esc(n)).join(', ')}` : ''}<i style="--p:${Math.round(100 * i.conferidos / Math.max(1, i.candidatos))}%"></i></div>`).join('')}
+  <div class="grid"><div class="seg">${seg.map(([k, n]) => `<button data-vista="${k}" class="${vista === k ? 'on' : ''}">${n}</button>`).join('')}</div>${corpo}</div>
+  <p class="note">${parado ? `<b style="color:var(--warn)">O Instagram limitou a leitura; a Kira tenta de novo às ${hm(p.bloqueado_ate)}.</b>` : `Próxima olhada perto de ${hm(p.proxima)}${p.ultimo_ok ? '' : ' · a última leitura veio incompleta'}`}</p></div>`;
+}
+/** Redesenha sem perder o lugar da rolagem (a página se atualiza sozinha a cada 20 s). */
+function pinta(html, chave) {
+  const mesma = pinta.chave === chave, y = out.scrollTop, fundo = out.scrollHeight - out.clientHeight - y < 40;
+  if (mesma && pinta.html === html) return;
+  out.classList.toggle('dm', fone() && tab === 'direct');
+  out.innerHTML = html; pinta.chave = chave; pinta.html = html;
+  if (!fone()) return;
+  out.scrollTop = chave.startsWith('conversa:') && (!mesma || fundo) ? out.scrollHeight : mesma ? y : 0;
+}
+out.addEventListener('error', (e) => { if (!e.target.matches?.('img.dm-av')) return; const s = document.createElement('span'); s.className = 'dm-av'; s.textContent = e.target.dataset.ini; e.target.replaceWith(s); }, true);
+foneMq.addEventListener('change', () => { pinta.chave = ''; render(); });
+function directMessage(m,t) {
+  const sender = m.mine ? 'Voc\u00ea' : esc((t.participants || []).find(u => String(u.pk || u.pk_id || u.id) === m.from)?.username || t.name);
+  const type = String(m.type || '');
+  // Instagram usa SlideMessageAdminText para eventos do sistema. Esse tipo, sozinho,
+  // não prova que uma mensagem foi removida e não deve receber o selo de apagada.
+  const systemEvent = m.system_event || /admintext/i.test(type);
+  const actualDeletion = Boolean(m.deleted && !/admintext/i.test(type));
+  const audio = m.audio_play_url || m.audio_url;
+  const isAudio = m.media_kind === 'audio' || /audio|voice/i.test(type);
+  const image = m.media_kind === 'foto' && m.media_play_url
+    ? `<img class="ig-direct-media" loading="lazy" src="${esc(m.media_play_url)}" alt="Foto preservada no Direct">` : '';
+  const video = m.media_kind === 'video' && m.media_play_url
+    ? `<video class="ig-direct-media" controls preload="metadata" src="${esc(m.media_play_url)}">Seu navegador n\u00e3o conseguiu abrir o v\u00eddeo.</video>` : '';
+  const audioPlayer = audio ? `<audio class="ig-direct-audio" controls preload="none" src="${esc(audio)}"></audio>`
+    : isAudio ? '<small>O Instagram n\u00e3o forneceu um arquivo de \u00e1udio acess\u00edvel.</small>' : '';
+  const backupLabel = actualDeletion
+    ? `<small class="deleted-note">${m.backup_available ? 'Mensagem removida; c\u00f3pia preservada' : 'Mensagem removida; conte\u00fado n\u00e3o capturado localmente'}</small>` : '';
+  const text = m.text || (systemEvent ? 'Evento do Instagram (o detalhe n\u00e3o foi fornecido)' : isAudio ? '\u00c1udio' : fone() && !m.link && !image && !video ? 'Mensagem sem texto (figurinha, reação ou mídia que o Instagram não mostrou)' : '');
+  const linkOk = /^https?:\/\//i.test(String(m.link || ''));
+  const link = linkOk ? `<a class="ig-direct-link" href="${esc(m.link)}" target="_blank" rel="noopener noreferrer">${esc(m.link_title || (/\/reel\//.test(m.link) ? 'Abrir reel' : /\/p\//.test(m.link) ? 'Abrir post' : m.link))}</a>` : '';
+  return `<div class="ev msg ${m.mine ? 'mine' : ''} ${systemEvent ? 'system-event' : ''} ${actualDeletion ? 'deleted' : ''}"><b>${sender}</b>${backupLabel}<div>${esc(text)}</div>${link}${image}${video}${audioPlayer}<time>${fmt(m.timestamp)}</time></div>`;
+}
+function directCard() {
+  if (!directs) return '<div class="panel empty">Carregando Direct\u2026</div>';
+  const threads = directs.threads || [];
+  if (!threads.some(t => t.id === directThread)) directThread = threads[0]?.id || '';
+  const t = threads.find(x => x.id === directThread);
+  return `<div class="panel"><div class="grid" style="grid-template-columns:minmax(180px,.7fr) 1.6fr"><div><h3>Conversas</h3><div class="feed">${threads.map(x => `<button class="chip ${x.id === directThread ? 'on' : ''}" data-thread="${esc(x.id)}">${esc(x.name)} \u00b7 ${x.messages.length}</button>`).join('') || '<div class="empty">Nenhuma mensagem capturada desde que a Kira iniciou o espelho.</div>'}</div></div><div><h3>${esc(t?.name || 'Direct')}</h3><div class="feed">${(t?.messages || []).map(m => directMessage(m,t)).join('') || '<div class="empty">Sem mensagens dispon\u00edveis.</div>'}</div></div></div><p class="note">C\u00f3pia local iniciada em ${fmt(directs.started_at)}. Mensagens e m\u00eddias ficam por at\u00e9 ${directs.retention_days || 30} dias; apagadas continuam aqui. ${esc(directs.error || '')}</p></div>`;
 }
 function render() {
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === tab));
   document.querySelector('#tabs [data-t=vigia]').textContent = `Vigia · ${data.length} perfi${data.length === 1 ? 'l' : 's'}`;
   if (!data.find((p) => p.perfil === sel)) sel = data[0]?.perfil || '';
   drawBar();
-  if (tab === 'meu') { out.innerHTML = meuCard(mine); return; }
+  if (tab === 'meu') { pinta(meuCard(mine), 'meu'); return; }
+  if (tab === 'direct') { pinta(fone() && directs ? directFone() : directCard(), fone() ? (aberta ? 'conversa:' + aberta : 'lista') : 'direct'); return; }
   const p = data.find((x) => x.perfil === sel);
-  out.innerHTML = p
-    ? card(p) + `<p class="ask">Pergunte: <code>Kira, o que mudou na @${esc(p.perfil)}?</code> · <code>fica de olho no @outro</code></p>`
-    : '<div class="panel empty">Nenhum perfil sendo vigiado. Escreva um @ acima ou diga: "Kira, fica de olho no @perfil".</div>';
+  pinta(p
+    ? fone() ? cardFone(p) : card(p) + `<p class="ask">Pergunte: <code>Kira, o que mudou na @${esc(p.perfil)}?</code> · <code>fica de olho no @outro</code></p>`
+    : '<div class="panel empty">Nenhum perfil sendo vigiado. Escreva um @ acima ou diga: "Kira, fica de olho no @perfil".</div>', 'vigia:' + (p?.perfil || '') + (state[p?.perfil]?.vista || ''));
 }
 document.getElementById('tabs').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  tab = b.dataset.t; render();
+  tab = b.dataset.t; limite = PAGINA; aberta = ''; render();
   if (tab === 'meu' && !mine) loadMine();
+  if (tab === 'direct') loadDirects();
 });
 bar.addEventListener('click', async (e) => {
   const x = e.target.closest('[data-stop]');
@@ -147,8 +271,17 @@ async function loadMine() {
   if (tab === 'meu') render();
 }
 
-out.addEventListener('click',e=>{const b=e.target.closest('.seg button');if(!b)return;state[b.closest('.panel').dataset.u].kind=b.dataset.k;render();});
+out.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.abrir) { aberta = b.dataset.abrir; limiteMsg = MSGS; render(); }
+  else if ('voltar' in b.dataset) { aberta = ''; render(); }
+  else if ('mais' in b.dataset) { limite += 200; render(); }
+  else if ('maisMsg' in b.dataset) { const resto = out.scrollHeight - out.scrollTop; limiteMsg += 150; render(); out.scrollTop = out.scrollHeight - resto; }
+  else if (b.dataset.vista) { state[b.closest('.panel').dataset.u].vista = b.dataset.vista; limite = PAGINA; render(); }
+});
+out.addEventListener('click',e=>{const th=e.target.closest('[data-thread]');if(th){directThread=th.dataset.thread;render();return;}const b=e.target.closest('.seg button');if(!b||!b.dataset.k)return;state[b.closest('.panel').dataset.u].kind=b.dataset.k;render();});
 out.addEventListener('input',e=>{if(!e.target.matches('.search'))return;const u=e.target.closest('.panel').dataset.u;state[u].q=e.target.value.toLowerCase().replace('@','');render();const i=out.querySelector(`.panel[data-u="${u}"] .search`);i.focus();i.setSelectionRange(i.value.length,i.value.length);});
 async function load(){try{const r=await fetch('/api/instagram/painel');const j=await r.json();const sig=JSON.stringify(j.perfis.map(p=>[p.checked,p.eventos.length]));if(sig!==load.sig){load.sig=sig;data=j.perfis;if(!document.activeElement?.matches?.('.search'))render();}}catch(e){}}
-loadMine();load();setInterval(()=>{if(!document.hidden)load();},20000);
+async function loadDirects(){try{directs=await(await fetch('/api/instagram/directs')).json();if(tab==='direct')render();}catch(_){}}
+loadMine();load();loadDirects();setInterval(()=>{if(!document.hidden){load();if(tab==='direct')loadDirects();}},20000);
 </script></body></html>

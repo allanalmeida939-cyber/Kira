@@ -273,6 +273,28 @@ async def list_files(contato: str, dias: int, tipo: str = "") -> tuple[list[dict
 
 class WhatsAppMediaToolsMixin:
     @function_tool(
+        name="diario_do_dia",
+        description=(
+            "Consulta o diário de HOJE que a Kira guarda só no PC: quem mandou mensagem no WhatsApp e sobre o quê, "
+            f"ligações, e o que o {kira_user_name()} anotou ou gravou em áudio na conversa dele consigo mesmo. Use quando ele "
+            "perguntar 'o que aconteceu hoje?', 'alguém me mandou mensagem?', 'o que eu anotei?', 'o que eu falei no "
+            "áudio?'. Responda curto, só o essencial. sensivel=true só se ele pedir explicitamente o conteúdo pessoal."
+        ),
+    )
+    async def diario_do_dia(self, sensivel: bool = False) -> str:
+        try:
+            from runtime.media_tools import _get_local
+        except ImportError:  # pragma: no cover
+            from agent.runtime.media_tools import _get_local
+        try:
+            body = await _get_local(f"/api/day-journal?sensivel={1 if sensivel else 0}", read_timeout=5.0)
+        except (httpx.HTTPError, asyncio.TimeoutError):
+            return "Não consegui abrir o diário de hoje agora."
+        text = str(body.get("resumo") or "").strip()
+        return ("Diário de hoje (resuma em poucas frases; não leia item sensível sem ele pedir):\n" + text) if text \
+            else "Hoje ainda não anotei nada no diário."
+
+    @function_tool(
         name="enviar_arquivo_whatsapp",
         description=(
             "Manda uma foto, vídeo, áudio ou arquivo do computador (inclusive .apk) para um contato do WhatsApp. Para a "

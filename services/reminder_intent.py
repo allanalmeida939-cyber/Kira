@@ -58,7 +58,7 @@ def find_matches(items: list[dict], query: str) -> list[dict]:
 def time_context(now: datetime) -> str:
     local = now.astimezone(LOCAL_TZ)
     return (
-        f"CONTEXTO DE TEMPO (America/Fortaleza, UTC-03:00): agora são {local:%H:%M} de {WEEKDAYS[local.weekday()]}, {local:%d/%m/%Y}. "
+        f"CONTEXTO DE TEMPO (UTC-03:00): agora são {local:%H:%M} de {WEEKDAYS[local.weekday()]}, {local:%d/%m/%Y}. "
         "Para lembretes e alarmes use SEMPRE a tool create_reminder: 'daqui a N minutos/horas' vira in_minutes; "
         "'às HH:MM' vira due_iso com offset -03:00 (hora sem data = hoje; se já passou, amanhã). "
         "NUNCA diga 'anotado', 'agendado' ou 'combinado' antes de a tool devolver sucesso; se falhar, diga que não conseguiu e o motivo. "

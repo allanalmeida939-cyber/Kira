@@ -18,6 +18,8 @@ class _ReusableThreadingHTTPServer(ThreadingHTTPServer):
 
 
 class GeminiEconomyControlServer:
+    _em_uso: dict[int, "GeminiEconomyControlServer"] = {}  # porta -> ponte da sessão atual
+
     def __init__(
         self,
         *,
@@ -46,6 +48,11 @@ class GeminiEconomyControlServer:
             return
 
         logger.info("GEMINI_ECONOMY_CONTROL_STARTING")
+        # Uma voz nova entrou no lugar da antiga: sem fechar a ponte velha, o Windows deixa as duas na mesma porta e o
+        # texto digitado ia para a sessão que já acabou.
+        antiga = self._em_uso.pop(self.port, None) if self.port else None
+        if antiga is not None and antiga is not self:
+            antiga.stop(reason="replaced_by_new_session")
         parent = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -129,6 +136,7 @@ class GeminiEconomyControlServer:
             logger.error("GEMINI_ECONOMY_CONTROL_START_FAILED reason=%s", exc)
             raise
         self.port = int(self._server.server_address[1])
+        self._em_uso[self.port] = self
         self._started_at = time.time()
         self._thread = threading.Thread(
             target=self._serve_forever,

@@ -5,6 +5,7 @@
 export const QUICK_REPLIES = Object.freeze(['Tô chegando', 'Já te ligo', 'Em reunião, falo depois', 'Ok! 👍', 'Bom dia!']);
 const REFRESH_MS = 15000;
 const CONFIRM_REMOVE_MS = 3000;
+const SEARCH_REFRESH_MS = 500;
 
 function el(doc, tag, className = '', text = '') {
   const node = doc.createElement(tag);
@@ -27,6 +28,30 @@ export function contactDigits(value) {
 }
 
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+const searchKey = (value) => String(value || '').toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+/** Mantém o trecho como texto e marca a ocorrência sem interpretar HTML vindo da mensagem. */
+function appendHighlighted(doc, node, value, query) {
+  const text = String(value || '');
+  const q = searchKey(query);
+  if (!q) { node.textContent = text; return; }
+  let index = -1;
+  let end = -1;
+  for (let start = 0; start < text.length; start += 1) {
+    let folded = '';
+    for (let stop = start; stop < text.length && folded.length < q.length; stop += 1) {
+      folded += searchKey(text[stop]);
+      if (folded === q) { index = start; end = stop + 1; break; }
+      if (!q.startsWith(folded)) break;
+    }
+    if (index >= 0) break;
+  }
+  if (index < 0) { node.textContent = text; return; }
+  if (typeof doc.createTextNode !== 'function') { node.textContent = text; return; }
+  node.append(doc.createTextNode(text.slice(0, index)));
+  const mark = el(doc, 'mark', '', text.slice(index, end));
+  node.append(mark, doc.createTextNode(text.slice(end)));
+}
 
 /** Linha da secretária (só com o modo ligado): com quem está falando e quantas respondeu hoje. null fora do modo. */
 export function secretaryLine(data = {}) {
@@ -49,6 +74,9 @@ export function createWhatsappTab({ documentRef = globalThis.document, windowRef
   const $ = (id) => doc.getElementById(id);
   let token = '';
   let timer = 0;
+  let overview = {};
+  let conversationSearchTimer = 0;
+  let searchRequest = 0;
 
   const post = async (path, body = null) => {
     const response = await windowRef.fetch(path, body
@@ -164,6 +192,7 @@ export function createWhatsappTab({ documentRef = globalThis.document, windowRef
   }
 
   function render(data = {}) {
+    overview = data;
     const off = !data.enabled;
     for (const [id, value] of [['wa-today-received', data.today?.received], ['wa-today-sent', data.today?.sent], ['wa-today-chats', data.today?.chats]]) {
       say(id, off ? '–' : String(Number(value) || 0));
@@ -184,6 +213,94 @@ export function createWhatsappTab({ documentRef = globalThis.document, windowRef
     // "Para quem?": contatos da Kira e quem falou com você hoje
     const recent = Array.isArray(data.recent) ? data.recent.map((item) => String(item?.contact || '')) : [];
     fillPeople([...new Set([...people.map((person) => person.name), ...recent].filter(Boolean))]);
+    renderConversationSearch();
+  }
+
+  function renderConversationSearch() {
+    const input = $('wa-conversation-search');
+    const results = $('wa-conversation-search-results');
+    if (!input || !results) return;
+    const query = String(input.value || '').trim();
+    const key = searchKey(query);
+    const matches = Array.isArray(overview.search_results) ? overview.search_results : [];
+    const recentChats = Array.isArray(overview.recent) ? overview.recent : [];
+    const shown = (key ? matches : recentChats).slice(0, 100);
+    results.replaceChildren(...shown.map((match) => {
+      const row = el(doc, 'button', 'wa-search-result');
+      row.type = 'button';
+      if (key) {
+        row.append(el(doc, 'b', '', match.contact));
+        const snippet = el(doc, 'span');
+        appendHighlighted(doc, snippet, `${match.mine ? 'Você: ' : ''}${match.text || 'Mídia'}`, query);
+        row.append(snippet, el(doc, 'small', '', [match.date, match.time].filter(Boolean).join(' · ')));
+        row.title = `${match.contact} · ${match.date} ${match.time}`;
+      } else {
+        const last = (match.mensagens || []).at(-1) || {};
+        row.append(el(doc, 'b', '', match.contact));
+        row.append(el(doc, 'span', '', `${last.eu ? 'Você: ' : ''}${last.texto || (last.midia ? '[mídia]' : 'Sem texto')}`));
+        row.append(el(doc, 'small', '', [match.last, `${(match.mensagens || []).length} mensagens`].filter(Boolean).join(' · ')));
+        row.title = `Abrir conversa com ${match.contact}`;
+      }
+      row.addEventListener('click', () => openConversation(match.contact));
+      return row;
+    }));
+    const statusNode = $('wa-conversation-search-status');
+    if (statusNode) {
+      const available = overview.search_available !== false && overview.search_available !== undefined;
+      statusNode.textContent = !available ? 'O histórico não está disponível agora.'
+        : key ? `${Number(overview.search_total ?? matches.length)} resultado${Number(overview.search_total ?? matches.length) === 1 ? '' : 's'} nas conversas recentes${Number(overview.search_total ?? matches.length) > shown.length ? ' · mostrando os 100 mais novos' : ''}.`
+          : `${recentChats.length} conversa${recentChats.length === 1 ? '' : 's'} recentes · selecione para ver mensagens enviadas e recebidas.`;
+    }
+  }
+
+  async function openConversation(contact) {
+    const results = $('wa-conversation-search-results');
+    const statusNode = $('wa-conversation-search-status');
+    if (statusNode) statusNode.textContent = `Abrindo ${contact}…`;
+    try {
+      const payload = await windowRef.fetch(`/api/whatsapp/overview?contact=${encodeURIComponent(contact)}`, { cache: 'no-store' }).then((r) => r.json());
+      const data = payload?.data ?? payload;
+      const chat = (Array.isArray(data?.recent) ? data.recent : []).find((entry) => entry.contact === contact) || data?.recent?.[0];
+      if (!chat) { if (statusNode) statusNode.textContent = `Não achei mensagens recentes para ${contact}.`; return; }
+      const rows = (chat.mensagens || []).map((message) => {
+        const row = el(doc, 'div', 'wa-search-result wa-conversation-message');
+        row.append(el(doc, 'b', '', `${message.eu ? 'Você' : contact} · ${message.dia || ''} ${message.hora || ''}`));
+        const text = el(doc, 'span');
+        text.textContent = String(message.texto || (message.midia ? '[mídia]' : ''));
+        row.append(text);
+        return row;
+      });
+      results.replaceChildren(...rows);
+      if (statusNode) statusNode.textContent = `${contact} · ${rows.length} mensagens recentes (até 7 dias). Digite outra palavra para voltar à busca.`;
+    } catch (_) {
+      if (statusNode) statusNode.textContent = 'Não consegui abrir a conversa agora.';
+    }
+  }
+
+  function searchConversationsSoon() {
+    if (conversationSearchTimer) windowRef.clearTimeout(conversationSearchTimer);
+    conversationSearchTimer = windowRef.setTimeout(() => {
+      conversationSearchTimer = 0;
+      const query = String($('wa-conversation-search')?.value || '').trim();
+      const requestId = ++searchRequest;
+      if (!query) { overview.search_results = []; overview.search_total = 0; renderConversationSearch(); return; }
+      const statusNode = $('wa-conversation-search-status');
+      if (statusNode) statusNode.textContent = 'Buscando…';
+      windowRef.fetch(`/api/whatsapp/search?q=${encodeURIComponent(query)}`, { cache: 'no-store' })
+        .then((r) => r.json()).then((payload) => {
+          if (requestId !== searchRequest) return;
+          const data = payload?.data ?? payload;
+          overview.search_results = Array.isArray(data?.results) ? data.results : [];
+          overview.search_total = Number(data?.total) || overview.search_results.length;
+          overview.search_available = data?.available !== false;
+          renderConversationSearch();
+        }).catch(() => {
+          if (requestId !== searchRequest) return;
+          overview.search_results = [];
+          overview.search_available = false;
+          renderConversationSearch();
+        });
+    }, SEARCH_REFRESH_MS);
   }
 
   async function refresh() {
@@ -234,7 +351,7 @@ export function createWhatsappTab({ documentRef = globalThis.document, windowRef
     }
     status('Preparando…');
     try {
-      // verbatim: sai do jeito que foi digitado, no nome do Alan (sem a pergunta de estilo dos pedidos por voz)
+      // verbatim: sai do jeito que foi digitado, no nome do usuário (sem a pergunta de estilo dos pedidos por voz)
       const result = await call('/api/whatsapp/prepare-message', { contact, message, raw_text: message, verbatim: true });
       if (result?.confirm_token) {
         token = result.confirm_token;
@@ -288,6 +405,7 @@ export function createWhatsappTab({ documentRef = globalThis.document, windowRef
   $('wa-quick-confirm-btn')?.addEventListener('click', confirm);
   $('wa-quick-cancel-btn')?.addEventListener('click', cancel);
   $('wa-contact-add')?.addEventListener('submit', addContact);
+  $('wa-conversation-search')?.addEventListener('input', searchConversationsSoon);
 
   // ⋮ = agenda do celular (2026-11-10, modelo A: lista com busca e + verde). No app lê direto do Android; no PC pede
   // ao app aberto no celular. Sem app: cai no formulário de antes ("Adicionar à mão").
@@ -397,7 +515,7 @@ export function createWhatsappTab({ documentRef = globalThis.document, windowRef
   };
   if (drawer && windowRef.MutationObserver) new windowRef.MutationObserver(sync).observe(drawer, { attributes: true, attributeFilter: ['class'] });
   sync();
-  return { refresh, render, prepare, confirm, cancel, addContact };
+  return { refresh, render, prepare, confirm, cancel, addContact, renderConversationSearch };
 }
 
 if (globalThis.document?.getElementById?.('whatsapp-drawer') && globalThis.window && !globalThis.window.KiraWhatsappTab) {

@@ -39,25 +39,32 @@ def _elapsed_text(delta_seconds: float) -> str:
 
 
 def build_greeting_context(*, now: datetime | None = None, last_contact: datetime | None = None) -> str:
-    """Fatos de tempo para a saudacao: o Gemini nao sabe a hora local, entao informamos."""
+    """Contexto de horario e intervalo para uma saudacao com tom natural, sem suposicoes."""
     current = ensure_brasilia(now) or now_brasilia()
     period = day_period(current.hour)
     lines = [
-        f"CONTEXTO DE TEMPO (America/Fortaleza): agora são {current:%H:%M} de {WEEKDAYS_PT[current.weekday()]}, período: {period}.",
-        f"Cumprimente pelo período ({period}). Nunca diga 'bom dia' fora da manhã; de madrugada prefira 'oi' ou 'boa madrugada'.",
+        f"CONTEXTO DE TEMPO (horario local): agora sao {current:%H:%M} de {WEEKDAYS_PT[current.weekday()]}, per\u00edodo: {period}.",
+        f"Cumprimente pelo periodo ({period}); nunca diga 'bom dia' fora da manh\u00e3; de madrugada prefira 'oi' ou 'boa madrugada'.",
     ]
     previous = ensure_brasilia(last_contact) if last_contact else None
     if previous and (current - previous) >= timedelta(minutes=5):
-        lines.append(f"O último contato foi há cerca de {_elapsed_text((current - previous).total_seconds())}.")
-        if (current - previous) >= timedelta(days=2):  # sumiu por dias: ela puxa assunto do jeito dela (2026-11-07)
+        elapsed = (current - previous).total_seconds()
+        lines.append(f"O ultimo contato conhecido foi h\u00e1 cerca de {_elapsed_text(elapsed)}.")
+        if elapsed >= 2 * 24 * 3600:
             lines.append(
-                "Faz DIAS que ninguém fala com você. Reaja a isso com a SUA personalidade atual (carinhosa: saudade; "
-                "sarcástica/bruta: provocação), como 'olha quem apareceu', 'lembrou de mim, foi?'. Se houver ÚLTIMA "
-                "CONVERSA no contexto, cite o assunto numa frase e pergunte como ficou. Até duas frases."
+                "Faz pelo menos dois dias desde o ultimo contato. Reconheca o intervalo de modo leve. "
+                "Use um assunto anterior somente se a memoria fornecida trouxer um detalhe concreto e claramente relevante; "
+                "se nao souber como foram esses dias, nao suponha trabalho, escola, compromissos ou motivos."
             )
-    # 2026-11-17 (o usuário): nada de "deu certo aquele teste mais cedo?"/"você tava me testando" — só a saudação
-    lines.append("Uma frase só de saudação, curta. NÃO pergunte nem comente nada do que aconteceu antes (testes, "
-                 "consertos, reinícios, a última conversa).")
+        else:
+            lines.append("O intervalo foi menor que dois dias; nao dramatize nem trate como se ele tivesse sumido por dias.")
+    else:
+        lines.append("Nao ha um intervalo longo confirmado; nao finja que ele esteve ausente por muito tempo.")
+    lines.append(
+        "Faca uma saudacao curta e pessoal, nao uma frase pronta. Retome um assunto real se estiver disponivel; "
+        "se nao houver contexto util, diga algo simples ou pergunte como ele esta somente se soar natural. "
+        "Nao force uma pergunta, curiosidade ou fato interessante no final."
+    )
     return " ".join(lines)
 
 

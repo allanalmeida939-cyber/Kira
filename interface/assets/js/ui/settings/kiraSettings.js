@@ -5,23 +5,6 @@
 const TOPICS = [['geral', 'Geral'], ['tecnologia', 'Tecnologia'], ['games', 'Games'], ['esportes', 'Esportes'], ['ciencia', 'Ciência'], ['economia', 'Economia']];
 const SECTIONS = [['clima', 'Clima'], ['agenda', 'Agenda'], ['noticias', 'Notícias'], ['cotacoes', 'Cotações'], ['historia', 'Hoje na história'], ['lembretes', 'Lembretes']];
 const NEWS_COUNTS = [[3, '3'], [4, '4'], [6, '6']];
-// Configurações > Personalidade (services/kira_settings.py valida 0-100 e monta as regras para o Gemini)
-const TRAIT_GROUPS = [
-  ['Comportamento e temperamento', [['grosseria', 'Grosseria'], ['brutalidade', 'Brutalidade'], ['ignorancia_teatral', 'Ignorância teatral'], ['impaciencia', 'Impaciência'], ['teimosia', 'Teimosia'], ['provocacoes', 'Provocações'], ['deboche', 'Deboche']]],
-  ['Humor', [['sarcasmo', 'Sarcasmo'], ['ironia', 'Ironia'], ['humor_acido', 'Humor ácido'], ['palavroes', 'Palavrões'], ['espontaneidade', 'Espontaneidade']]],
-  ['Afetividade', [['carinho', 'Carinho'], ['meiguice', 'Meiguice'], ['sensibilidade', 'Sensibilidade'], ['ciumes_simulados', 'Ciúmes simulados'], ['elogios', 'Elogios'], ['bajulacao', 'Bajulação'], ['intimidade', 'Intimidade']]],
-  ['Comunicação', [['formalidade', 'Formalidade'], ['paciencia', 'Paciência'], ['proatividade', 'Proatividade'], ['intensidade_intervencoes', 'Intensidade das intervenções']]],
-];
-const TRAITS = TRAIT_GROUPS.flatMap(([, traits]) => traits);
-/* Mantém uma lista única de controles: os grupos só organizam a apresentação. */
-/* eslint-disable-next-line no-unused-vars */
-const LEGACY_TRAIT_LABELS = [['grosseria', 'Grosseria'], ['brutalidade', 'Brutalidade'], ['ignorancia_teatral', 'Ignorância teatral'], ['sarcasmo', 'Sarcasmo'],
-  ['ironia', 'Ironia'], ['humor_acido', 'Humor ácido'], ['palavroes', 'Palavrões'], ['deboche', 'Deboche'], ['provocacoes', 'Provocações'],
-  ['carinho', 'Carinho'], ['meiguice', 'Meiguice'], ['sensibilidade', 'Sensibilidade'], ['ciumes_simulados', 'Ciúmes simulados'],
-  ['elogios', 'Elogios'], ['bajulacao', 'Bajulação'], ['paciencia', 'Paciência'], ['formalidade', 'Formalidade'], ['intimidade', 'Intimidade'],
-  ['espontaneidade', 'Espontaneidade'], ['proatividade', 'Proatividade'], ['teimosia', 'Teimosia']];
-const PRESETS = [['padrao', 'Padrão'], ['bruta', 'Bruta'], ['carinhosa', 'Carinhosa'], ['sarcástica', 'Sarcástica'], ['profissional', 'Profissional'], ['personalizado', 'Personalizada']];
-
 const NAMED_KEYS = { Space: 'Space', Insert: 'Insert', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', Pause: 'Pause', ScrollLock: 'ScrollLock', Backquote: 'Backquote' };
 const SHORTCUT_STATUS = { ok: 'Ativo', em_uso: 'Em uso por outro programa: escolha outra combinação', invalido: 'Combinação inválida', desligado: 'Desligado' };
 
@@ -109,9 +92,8 @@ const QB_BUTTONS = [['mic', 'Microfone'], ['screen', 'Compartilhar tela'], ['web
 const QB_COLORS = [['#a26bff', 'Roxo'], ['#4fd6ff', 'Azul'], ['#ff4fd8', 'Rosa'], ['#4fff8a', 'Verde'], ['#ffb84f', 'Laranja'], ['#ff4f6d', 'Vermelho']];
 
 export class KiraSettingsTab {
-  constructor({ root, personalityRoot = null, quickbarRoot = null, window: win = globalThis.window } = {}) {
+  constructor({ root, quickbarRoot = null, window: win = globalThis.window } = {}) {
     this.root = root;
-    this.personalityRoot = personalityRoot;
     this.quickbarRoot = quickbarRoot;
     this.window = win;
     this.document = root?.ownerDocument || win?.document;
@@ -414,7 +396,6 @@ export class KiraSettingsTab {
 
     // Três colunas fixas (antes o navegador distribuía e o cartão Sistema ia parar lá embaixo, fora da vista).
     const grid = el(doc, 'div', 'kira-settings-grid');
-    const personality = this.personalityCard();
     const columns = [[features.card, likes.card], [this.shortcutsCard(), voice.card, this.notifyCard()], [this.systemCard(), brief.card]];
     for (const cards of columns) {
       const column = el(doc, 'div', 'kira-settings-col');
@@ -426,47 +407,9 @@ export class KiraSettingsTab {
     const scroller = el(doc, 'div', 'kira-settings-scroll');
     scroller.append(grid);
     this.root.append(top, scroller, this.status);
-    if (this.personalityRoot) {
-      this.personalityRoot.replaceChildren(personality);
-    }
   }
 
   /** Avisos para fora: lista de destinos (nome e tipo), testar, remover e cadastrar um novo. */
-  personalityCard() {
-    const doc = this.document;
-    const p = this.state.personality || {};
-    const { card, body } = this.card('Personalidade', 'Aplicada imediatamente às respostas reais. Só muda pelos seus controles.', '#f472b6', 'sparkles');
-    const sliders = el(doc, 'div', 'kira-persona-sliders');
-    const draw = (values) => sliders.replaceChildren(...TRAIT_GROUPS.map(([group, traits]) => {
-      const section = el(doc, 'section', 'kira-persona-group');
-      section.append(el(doc, 'h4', 'kira-persona-group-title', group));
-      section.append(...traits.map(([key, label]) => {
-      const row = el(doc, 'label', 'kira-persona-row');
-      const input = el(doc, 'input');
-      Object.assign(input, { type: 'range', min: 0, max: 100, step: 5, value: values[key] ?? 50 });
-      const out = el(doc, 'b', '', String(input.value));
-      input.addEventListener('input', () => { out.textContent = input.value; });
-      input.addEventListener('change', () => this.save({ personality: { [key]: Number(input.value) } }));
-      row.append(el(doc, 'span', '', label), input, out);
-      return row;
-      }));
-      return section;
-    }));
-    const preset = async (value) => { await this.save({ personality: value === 'reset' ? { reset: true } : { preset: value } }); draw(this.state.personality || {}); };
-    const names = (key, placeholder) => {
-      const input = el(doc, 'input', 'kira-settings-field');
-      Object.assign(input, { value: p[key] || '', placeholder, maxLength: 60 });
-      input.addEventListener('change', () => this.save({ personality: { [key]: input.value } }));
-      return input;
-    };
-    const reset = el(doc, 'button', 'kira-settings-chip', 'Voltar ao padrão');
-    reset.type = 'button';
-    reset.addEventListener('click', () => preset('reset'));
-    body.append(this.choice(PRESETS, p.preset, preset), names('apelido_dono', 'Como ela te chama (ex.: chefe)'), names('apelidos', 'Outros apelidos'), sliders, reset);
-    draw(p);
-    return card;
-  }
-
   /** Aba "Barra rápida" (2026-11-16): tudo da faixa fina do PC num lugar só, aplicado na hora. */
   async renderQuickbar() {
     const root = this.quickbarRoot;

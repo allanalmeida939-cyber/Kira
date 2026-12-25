@@ -26,6 +26,13 @@ public static class Api
         }
     }
 
+    public static async Task<string?> GetText(string path)
+    {
+        if (!Live) return null;
+        try { return await Http.GetStringAsync(path); }
+        catch (Exception) { return null; }
+    }
+
     public static async Task<JsonElement?> Send(string path, object body, string method = "POST")
     {
         if (!Live) return null;

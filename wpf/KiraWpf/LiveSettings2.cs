@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -107,9 +107,10 @@ public static partial class Views
         if (people.Count == 0) e.Children.Add(Note("Nenhuma voz cadastrada: qualquer voz pode dar comandos."));
         e.Children.Add(Note($"Para cadastrar ou treinar de novo, diga: \"Kira, cadastra minha voz, sou o {KiraUser.Name}\"."));
         var mus = Card("#FB7185", Ic.Music, "Música e vídeos", "O player e o que acontece quando a Kira fala.", out var f);
-        f.Add(Slider(Pct("audio-music-volume", 1), "#FB7185", "%", v => Set("audio-music-volume", v)),
-            Row("Abaixar quando a Kira fala", "A música volta sozinha quando ela termina.", Toggle(d.At("audio-duck-toggle", "on").Bool(), "#FB7185", on => { Dom(new { call = new object[] { "kiraDuckToggle" } }); })),
-            T("Volume enquanto ela fala", 12.5, "#F3EFFF", FontWeights.SemiBold), Slider(Pct("audio-duck-volume", 0.15), "#FB7185", "%", v => Set("audio-duck-volume", v)));
+        // 2026-11-29: estes controles eram enfeite (mexiam na página web escondida); agora comandam o player da WPF
+        f.Add(Slider(KiraPlayer.Volume / 100.0, "#FB7185", "%", v => KiraPlayer.SetVolumeFromSettings((int)Math.Round(v * 100))),
+            Row("Abaixar quando a Kira fala", "A música volta sozinha quando ela termina.", Toggle(KiraPlayer.DuckOn, "#FB7185", on => KiraPlayer.SetDuck(on))),
+            T("Volume enquanto ela fala", 12.5, "#F3EFFF", FontWeights.SemiBold), Slider(KiraPlayer.DuckLevel / 100.0, "#FB7185", "%", v => KiraPlayer.SetDuckLevel((int)Math.Round(v * 100))));
         var avisos = Card("#FBBF24", Ic.Bell, "Avisos sonoros", "O som e a voz de lembretes e alarmes.", out var g);
         var tests = new WrapPanel();
         tests.Add(Pill("Testar lembrete", "#FBBF24", false, () => _ = Dom(new { call = new object[] { "kiraAlarmTest", "reminder" } })),

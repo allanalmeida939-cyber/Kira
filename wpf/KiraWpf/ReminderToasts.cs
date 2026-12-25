@@ -132,7 +132,10 @@ public partial class MainWindow
         var accent = type == "reminder_missed" ? "#FBBF24" : alarm ? "#F43F5E" : "#A855F7";
         var title = type == "reminder_missed" ? "AVISO PERDIDO" : alarm ? "ALARME DA KIRA" : "LEMBRETE DA KIRA";
         var id = item.At("id").Str();
-        if (type == "reminder_fired") _ = SpeakIfNoSession(alarm, item.At("text").Str(item.At("title").Str()));
+        // 2026-11-29: aviso de arquivo aprendido ("Guardei...") não usa a voz do Windows: sem sessão fica só o cartão
+        var spoken = item.At("text").Str(item.At("title").Str());
+        var fromDrop = spoken.StartsWith("Guardei ") || spoken.StartsWith("Não consegui guardar") || spoken.StartsWith("Não achei nada que eu consiga ler");
+        if (type == "reminder_fired" && !fromDrop) _ = SpeakIfNoSession(alarm, spoken);
         var col = new StackPanel();
         var head = new DockPanel();
         var when = DateTime.TryParse(item.At("due_at").Str(), out var d) ? d.ToString("HH:mm") : "";

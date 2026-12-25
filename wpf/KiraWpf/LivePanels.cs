@@ -17,7 +17,7 @@ namespace KiraWpf;
 /// </summary>
 public static partial class Views
 {
-    static Image? DataImage(string? dataUrl, double size)
+    static Image? DataImage(string? dataUrl, double size, bool circular = true)
     {
         if (string.IsNullOrEmpty(dataUrl)) return null;
         try
@@ -32,7 +32,7 @@ public static partial class Views
             img.DecodePixelWidth = (int)(size * 2);
             img.EndInit();
             var image = new Image { Source = img, Width = size, Height = size, Stretch = Stretch.UniformToFill };
-            image.Clip = new EllipseGeometry(new Point(size / 2, size / 2), size / 2, size / 2);
+            if (circular) image.Clip = new EllipseGeometry(new Point(size / 2, size / 2), size / 2, size / 2);
             return image;
         }
         catch (Exception)
@@ -46,25 +46,113 @@ public static partial class Views
     public static async Task<Border> WhatsAppLive(Action close)
     {
         var ov = (await Api.Get("/api/whatsapp/overview")).At("data");
+        var runtime = (await Api.Get("/api/whatsapp/status")).At("data");
         const string g = "#22C55E";
         var connected = ov.At("connected").Bool();
-        // instalador (passo 8): sem conta conectada, a aba mostra o QR e o passo a passo
-        if (!connected && ov.At("enabled").Bool(true)) return WhatsAppConnect(close);
+        var enabled = runtime.At("enabled").Bool(ov.At("enabled").Bool(true));
         var conta = Card(g, Ic.User, "Conta", "Conexão direta, sem navegador (fica salva).", out var cb);
         var acc = new Border { CornerRadius = new CornerRadius(12), Background = BA(g, 0x14), Padding = new Thickness(10), Margin = new Thickness(0, 0, 0, 8) };
         var ad = new StackPanel { Orientation = Orientation.Horizontal };
         var wa = new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(19), Background = B(connected ? g : "#6B7280"), Child = Glyph(Ic.Wa, Brushes.White, 18, 2) };
         var at = new StackPanel { Margin = new Thickness(10, 0, 0, 0) };
-        at.Add(T("Conectado como " + ov.At("account", "label").Str("—"), 12.5, "#FFFFFF", FontWeights.Bold), T(connected ? "CONECTADO" : "DESCONECTADO", 10.5, connected ? "#4ADE80" : "#FDA4AF", FontWeights.Bold, Orbitron));
+        var accountName = T(connected ? "Conectado como " + ov.At("account", "label").Str("WhatsApp") : "Conta do WhatsApp", 12.5, "#FFFFFF", FontWeights.Bold);
+        var accountState = T(connected ? "CONECTADO" : enabled ? "DESCONECTADO" : "SERVIÇO DESLIGADO", 10.5, connected ? "#4ADE80" : "#FDA4AF", FontWeights.Bold, Orbitron);
+        at.Add(accountName, accountState);
         ad.Add(wa, at);
         acc.Child = ad;
-        var service = Toggle(ov.At("enabled").Bool(true), g, on => _ = Api.Send("/api/whatsapp/enabled", new { enabled = on }));
-        cb.Add(acc, Note(connected ? "WhatsApp ativo e conectado." : "WhatsApp desconectado."), Row("Serviço", "Quando desligado, nada do WhatsApp carrega.", service));
+        var accountNote = Note(connected ? "WhatsApp ativo e conectado." : enabled ? "Aguardando a conexão com o WhatsApp." : "Ligue o serviço para conectar sua conta.");
+        var qrImage = new Image { Width = 196, Height = 196, Stretch = Stretch.Uniform, Visibility = Visibility.Collapsed };
+        var qrCopy = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        qrCopy.Children.Add(T("Conecte seu WhatsApp", 14, "#FFFFFF", FontWeights.Bold));
+        qrCopy.Children.Add(Note("No celular: WhatsApp > Aparelhos conectados > Conectar aparelho."));
+        var qrState = Note("Iniciando conexão segura…");
+        qrCopy.Children.Add(qrState);
+        var qrBody = new StackPanel { Orientation = Orientation.Vertical, HorizontalAlignment = HorizontalAlignment.Center };
+        qrBody.Children.Add(new Border { Width = 212, Height = 212, Padding = new Thickness(8), CornerRadius = new CornerRadius(14), Background = Brushes.White, Child = qrImage, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center });
+        qrBody.Children.Add(qrCopy);
+        var qrCard = new Border { Child = qrBody, CornerRadius = new CornerRadius(12), Padding = new Thickness(12), Margin = new Thickness(0, 0, 0, 8), Background = BA(g, 0x12), BorderBrush = BA(g, 0x35), BorderThickness = new Thickness(1), Visibility = Visibility.Collapsed };
+        var connectButton = Pill("Conectar WhatsApp", g, true);
+        connectButton.MouseLeftButtonUp += async (_, _) =>
+        {
+            qrState.Text = "Ativando o serviço do WhatsApp…";
+            var result = await Api.Send("/api/whatsapp/enabled", new { enabled = true });
+            if (result.At("success").Bool())
+            {
+                qrCard.Visibility = Visibility.Visible;
+                qrState.Text = "Aguardando o QR Code…";
+            }
+            else accountNote.Text = "Não foi possível iniciar o WhatsApp. Verifique se o serviço está ativo.";
+        };
+        connectButton.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+        cb.Add(acc, accountNote, Row("Serviço", "Quando desligado, nada do WhatsApp carrega.", Toggle(enabled, g, async on =>
+        {
+            var result = await Api.Send("/api/whatsapp/enabled", new { enabled = on });
+            qrCard.Visibility = on && !connected ? Visibility.Visible : Visibility.Collapsed;
+            connectButton.Visibility = on || connected ? Visibility.Collapsed : Visibility.Visible;
+            if (!on) accountNote.Text = "Serviço do WhatsApp desligado.";
+            else if (!result.At("success").Bool()) accountNote.Text = "O WhatsApp não conseguiu iniciar. Tente novamente.";
+            else accountNote.Text = "Procurando a conexão do WhatsApp…";
+        })), connectButton, qrCard);
+        if (enabled && !connected) qrCard.Visibility = Visibility.Visible;
+        var refreshAccount = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        var qrSeenLoaded = false;
+        refreshAccount.Tick += async (_, _) =>
+        {
+            // 2026-12-18: antes parava de olhar quando estava conectado; se deslogasse com a tela aberta o QR nunca aparecia.
+            // Agora só para quando o painel fecha; conectado, confere a cada 5 s.
+            if (qrCard.IsLoaded) qrSeenLoaded = true;
+            else if (qrSeenLoaded) { refreshAccount.Stop(); return; }
+            var fresh = await Api.Get("/api/whatsapp/status");
+            var state = fresh.At("data");
+            var nowConnected = state.At("connected").Bool();
+            var isEnabled = state.At("enabled").Bool(true);
+            var imageData = state.At("qr").Str();
+            if (!isEnabled)
+            {
+                qrCard.Visibility = Visibility.Collapsed;
+                connectButton.Visibility = Visibility.Visible;
+                accountState.Text = "SERVIÇO DESLIGADO";
+                accountState.Foreground = B("#FDA4AF");
+                accountNote.Text = "Ligue o serviço para conectar sua conta.";
+                return;
+            }
+            connectButton.Visibility = Visibility.Collapsed;
+            if (!nowConnected) refreshAccount.Interval = TimeSpan.FromSeconds(2);
+            qrCard.Visibility = nowConnected ? Visibility.Collapsed : Visibility.Visible;
+            accountState.Text = nowConnected ? "CONECTADO" : state.At("status_label").Str("AGUARDANDO QR");
+            accountState.Foreground = B(nowConnected ? "#4ADE80" : "#FCD34D");
+            if (nowConnected)
+            {
+                accountName.Text = "Conectado como " + state.At("me", "label").Str(ov.At("account", "label").Str("WhatsApp"));
+                accountNote.Text = "WhatsApp ativo e conectado. Instagram e Secretária podem enviar avisos nesta conversa.";
+                refreshAccount.Interval = TimeSpan.FromSeconds(5);
+                return;
+            }
+            if (imageData.StartsWith("data:image/", StringComparison.Ordinal))
+            {
+            var next = DataImage(imageData, 216, circular: false);
+                if (next is not null)
+                {
+                    qrImage.Source = next.Source;
+                    qrImage.Visibility = Visibility.Visible;
+                    qrState.Text = "Escaneie pelo WhatsApp no celular. O código é atualizado automaticamente.";
+                }
+            }
+            else
+            {
+                qrImage.Source = null;
+                qrImage.Visibility = Visibility.Collapsed;
+                qrState.Text = state.At("state").Str() == "error"
+                    ? "A ponte do WhatsApp não respondeu. Verifique os detalhes do serviço e tente novamente."
+                    : "Aguardando o QR Code… mantenha esta tela aberta.";
+            }
+        };
+        refreshAccount.Start();
         var hoje = Card(g, Ic.Chart, "Hoje", "Desde que a Kira abriu.", out var hb);
         hb.Children.Add(Cols(3, Stat(ov.At("today", "received").Str("0"), "recebidas", "#86EFAC"), Stat(ov.At("today", "sent").Str("0"), "enviadas", "#86EFAC"), Stat(ov.At("today", "chats").Str("0"), "conversas", "#86EFAC")));
         var modeIndex = ov.At("mode").Str("assistant") switch { "silent" => 0, "secretary" => 2, _ => 1 };
         var modo = Card(g, Ic.Target, "Modo da Kira", "Como ela cuida das mensagens.", out var mb);
-        var modeNotes = new[] { "Silenciosa: a Kira não lê nem responde nada.", "Assistente: por voz, a Kira lê, responde e manda mensagens quando você pede. Ela não responde ninguém sozinha.", "Secretária: a Kira responde sozinha, por escrito, quem está em Contatos da Kira." };
+        var modeNotes = new[] { "Silenciosa: a Kira não responde sozinha (só a quem usar /kira, se a chave abaixo estiver ligada).", "Assistente: responde os Contatos da Kira (ou só quem usar /kira, se a chave abaixo estiver ligada).", "Secretária: responde os Contatos da Kira e espera você responder quando está em casa (ou só quem usar /kira, se a chave abaixo estiver ligada)." };
         var modeNote = Note(modeNotes[modeIndex]);
         var chips = Chips(g, modeIndex, "Silencioso", "Assistente", "Secretária");
         for (var i = 0; i < chips.Children.Count; i++)
@@ -76,7 +164,20 @@ public static partial class Views
                 _ = Api.Send("/api/whatsapp/mode", new { mode = new[] { "silent", "assistant", "secretary" }[idx] });
             };
         }
-        mb.Add(chips, modeNote);
+        var policy = (await Api.Get("/api/whatsapp/reply-policy")).At("data");
+        var prefixOnly = policy.At("prefix_only").Bool(true);
+        var policyNote = Note(prefixOnly
+            ? "Ligada: qualquer conversa que começar com /kira recebe resposta (contatos salvos ou não, grupos e você mesmo), em qualquer modo. Sem /kira, ela não responde ninguém."
+            : "Desligada: nos modos Assistente e Secretária ela responde sozinha só os Contatos da Kira. Em grupos e com quem não está na lista, não responde.");
+        var policyToggle = Toggle(prefixOnly, g, async on =>
+        {
+            var saved = await Api.Send("/api/whatsapp/reply-policy", new { prefix_only = on });
+            if (!saved.At("success").Bool()) return;
+            policyNote.Text = on
+                ? "Ligada: qualquer conversa que começar com /kira recebe resposta (contatos salvos ou não, grupos e você mesmo), em qualquer modo. Sem /kira, ela não responde ninguém."
+                : "Desligada: nos modos Assistente e Secretária ela responde sozinha só os Contatos da Kira. Em grupos e com quem não está na lista, não responde.";
+        });
+        mb.Add(chips, modeNote, Row("Responder só com /kira", "Ela transcreve áudio, faz figurinha, manda foto e áudio.", policyToggle), policyNote);  // 2026-12-18: texto curto (o cartão ficava alto)
         var conversas = Card(g, Ic.Chat, "Conversas (últimos 7 dias)", null, out var vb);
         var list = new StackPanel();
         foreach (var c in ov.At("recent").Items())
@@ -115,26 +216,54 @@ public static partial class Views
             list.Children.Add(item);
         }
         if (list.Children.Count == 0) list.Children.Add(Note("Nenhuma conversa hoje."));
-        vb.Children.Add(new ScrollViewer { Content = list, MaxHeight = 320, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        // 2026-12-18: a lista ocupa toda a altura que sobra embaixo (antes parava em 320 px)
+        var convScroll = new ScrollViewer { Content = list, MaxHeight = 320, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        vb.Children.Add(convScroll);
         var contatos = Card(g, Ic.User, $"Contatos da Kira  {ov.At("contacts", "count").Str("0")}", "Ela entende \"manda pra Mãe\"; a Secretária só responde a eles.", out var kb);
+        var addContact = Pill("＋ Adicionar contato", g, true);
+        addContact.HorizontalAlignment = HorizontalAlignment.Stretch;
+        addContact.Margin = new Thickness(0, 0, 0, 8);
+        addContact.MouseLeftButtonUp += (_, _) => ShowContactEditor(null, "", g);
+        kb.Children.Add(addContact);
+        var contactList = new StackPanel();
         foreach (var c in ov.At("contacts", "items").Items())
         {
             var e = (JsonElement?)c;
             var name = e.At("name").Str("?");
+            var id = e.At("id").Str();
             var who = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
             var whoT = new StackPanel { Margin = new Thickness(10, 0, 0, 0) };
-            whoT.Add(T(name, 12.5, "#FFFFFF", FontWeights.Bold), T(e.At("phone_masked").Str(e.At("phone").Str("")), 10.5, "#A99BD6"));
+            whoT.Add(T(name, 12.5, "#FFFFFF", FontWeights.Bold), T(e.At("phone_masked").Str(e.At("number").Str("")), 10.5, "#A99BD6"));
             who.Add(Avatar(name.Length > 0 ? name[..1].ToUpperInvariant() : "?", "#16A34A", 32), whoT);
-            kb.Children.Add(new Border { Child = who, Padding = new Thickness(10, 8, 10, 4), CornerRadius = new CornerRadius(12), Background = BA("#FFFFFF", 0x0A), Margin = new Thickness(0, 0, 0, 6) });
+            var contactCard = new Border { Child = who, Padding = new Thickness(10, 8, 10, 4), CornerRadius = new CornerRadius(12), Background = BA("#FFFFFF", 0x0A), Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.Hand };
+            contactCard.MouseRightButtonUp += (_, ev) =>
+            {
+                ev.Handled = true;
+                NightMenu(contactCard,
+                    ("✎", "Editar contato", false, () => ShowContactEditor(e, id, g)),
+                    ("🗑", "Excluir contato", true, async () =>
+                    {
+                        var result = await Api.Send("/api/whatsapp/contacts/delete", new { id });
+                        WaToast(result.At("success").Bool() ? "Contato excluído." : result.At("error").Str("Não foi possível excluir."));
+                        if (result.At("success").Bool()) WaReload?.Invoke();
+                    }));
+            };
+            contactList.Children.Add(contactCard);
         }
+        var contactScroll = new ScrollViewer { Content = contactList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 320 };
+        kb.Children.Add(contactScroll);
         var grid = new System.Windows.Controls.Grid { Margin = new Thickness(18, 14, 18, 18) };
         for (var c = 0; c < 3; c++) grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition());
         void Put(FrameworkElement e, int r, int c, int span = 1) { e.Margin = new Thickness(c == 0 ? 0 : 7, r == 0 ? 0 : 14, c + span >= 3 ? 0 : 7, 0); System.Windows.Controls.Grid.SetRow(e, r); System.Windows.Controls.Grid.SetColumn(e, c); System.Windows.Controls.Grid.SetColumnSpan(e, span); grid.Children.Add(e); }
         Put(conta, 0, 0); Put(hoje, 0, 1); Put(modo, 0, 2); Put(conversas, 1, 0, 2); Put(contatos, 1, 2);
+        // 2026-12-18: cartões de cima do tamanho do conteúdo; o espaço que sobra vai para Conversas e Contatos
+        foreach (var top in new[] { conta, hoje, modo }) top.VerticalAlignment = VerticalAlignment.Top;
+        conversas.SizeChanged += (_, _) => convScroll.MaxHeight = Math.Max(120, conversas.ActualHeight - 76);
+        contatos.SizeChanged += (_, _) => contactScroll.MaxHeight = Math.Max(120, contatos.ActualHeight - 138);
         Stagger(new UIElement[] { conta, hoje, modo, conversas, contatos }, 260, 60);
-        return Chrome(Ic.Wa, "#22C55E", "#16A34A", "WhatsApp", "Contatos, modos e notificações da Kira", close, grid, 980, 630);
+        return Chrome(Ic.Wa, "#22C55E", "#16A34A", "WhatsApp", "Contatos, modos e notificações da Kira", close, grid, 980, 720);
     }
 
     // ---------------- Instagram ----------------
@@ -144,26 +273,56 @@ public static partial class Views
         var mine = await Api.Get("/api/instagram/meu");
         var watch = await Api.Get("/api/instagram/painel");
         var perfis = watch.At("perfis").Items().ToList();
+        JsonElement? directs = null;
         var root = new DockPanel { Margin = new Thickness(18, 10, 18, 18) };
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
         var t1 = TabText("Meu Instagram");
+        var td = TabText("Direct");
         var t2 = TabText($"Vigia · {perfis.Count} perfil" + (perfis.Count == 1 ? "" : "s"));
-        tabs.Add(t1, t2);
+        var activeTab = 0;
+        var directActivation = 0;
+        tabs.Add(t1, td, t2);
         var head = new StackPanel();
         head.Add(tabs, new Border { Height = 1, Background = BA("#A78BFA", 0x30), Margin = new Thickness(0, 0, 0, 14) });
         DockPanel.SetDock(head, Dock.Top);
         var host = new ContentControl();
         root.Add(head, host);
-        void Show(int i)
+        void Show(int i, JsonElement? archive = null)
         {
+            activeTab = i;
             t1.Foreground = B(i == 0 ? "#FFFFFF" : "#A99BD6");
-            t2.Foreground = B(i == 1 ? "#FFFFFF" : "#A99BD6");
-            var view = i == 0 ? MineView(mine) : WatchView(perfis.Count > 0 ? perfis[0] : null);
+            td.Foreground = B(i == 1 ? "#FFFFFF" : "#A99BD6");
+            t2.Foreground = B(i == 2 ? "#FFFFFF" : "#A99BD6");
+            var view = i == 0 ? MineView(mine) : i == 1 ? DirectView(archive ?? directs) : WatchView(perfis.Count > 0 ? perfis[0] : null);
             host.Content = view;
             RouteIn(view);
         }
+        async Task RefreshDirectAfterCapture(int activation, double capturedAt)
+        {
+            for (var attempt = 0; attempt < 8; attempt++)
+            {
+                await Task.Delay(2500);
+                if (activeTab != 1 || activation != directActivation) return;
+                var latest = await Api.Get("/api/instagram/directs");
+                var latestCapture = latest.At("last_capture_at").Num();
+                if (latestCapture > capturedAt)
+                {
+                    directs = latest;
+                    Show(1, directs);
+                    return;
+                }
+            }
+        }
         t1.MouseLeftButtonUp += (_, _) => Show(0);
-        t2.MouseLeftButtonUp += (_, _) => Show(1);
+        td.MouseLeftButtonUp += async (_, _) =>
+        {
+            var latest = await Api.Get("/api/instagram/directs");
+            directs = latest ?? directs;
+            Show(1, directs);
+            var activation = ++directActivation;
+            _ = RefreshDirectAfterCapture(activation, directs.At("last_capture_at").Num());
+        };
+        t2.MouseLeftButtonUp += (_, _) => Show(2);
         Show(0);
         return Backdrop(root);
     }
@@ -230,6 +389,8 @@ public static partial class Views
         Stagger(tiles.Children.Cast<UIElement>().ToArray(), 160, 50);
         return card;
     }
+
+    // DirectView e DirectConversation ficam em DirectView.cs (2026-12-18).
 
     static FrameworkElement WatchView(JsonElement? p)
     {
@@ -362,6 +523,35 @@ public static partial class Views
     /// <summary>Recarrega a aba WhatsApp aberta (contato novo aparece em Contatos da Kira).</summary>
     public static Action? WaReload;
 
+    static void ShowContactEditor(JsonElement? contact, string id, string accent)
+    {
+        var name = new TextBox { Text = contact.At("name").Str(), Height = 36, Margin = new Thickness(0, 4, 0, 10), Padding = new Thickness(10, 7, 10, 7) };
+        var number = new TextBox { Text = contact.At("number").Str(), Height = 36, Margin = new Thickness(0, 4, 0, 10), Padding = new Thickness(10, 7, 10, 7) };
+        var waName = new TextBox { Text = contact.At("whatsapp_name").Str(), Height = 36, Margin = new Thickness(0, 4, 0, 10), Padding = new Thickness(10, 7, 10, 7) };
+        var body = new StackPanel { Margin = new Thickness(18) };
+        body.Add(T(id.Length == 0 ? "Adicionar contato da Kira" : "Editar contato da Kira", 16, "#FFFFFF", FontWeights.Bold),
+            T("Nome que você usa", 11, "#A99BD6"), name,
+            T("Número com DDD e código do país", 11, "#A99BD6"), number,
+            T("Nome no WhatsApp (opcional se houver número)", 11, "#A99BD6"), waName);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var cancel = Pill("Cancelar", "#A99BD6");
+        var save = Pill("Salvar", accent, true);
+        cancel.Margin = save.Margin = new Thickness(5);
+        actions.Add(cancel, save);
+        body.Children.Add(actions);
+        var win = new Window { Title = "Contato da Kira", Width = 420, Height = 360, WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.NoResize, WindowStyle = WindowStyle.ToolWindow, Background = B("#100B1D"), Foreground = Brushes.White, Content = body };
+        cancel.MouseLeftButtonUp += (_, _) => win.Close();
+        save.MouseLeftButtonUp += async (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(name.Text)) { WaToast("Informe o nome do contato."); return; }
+            var payload = new { id = id.Length == 0 ? null : id, name = name.Text.Trim(), number = number.Text.Trim(), whatsapp_name = waName.Text.Trim() };
+            var result = await Api.Send("/api/whatsapp/contacts", payload);
+            if (result.At("success").Bool()) { win.Close(); WaToast(result.At("data", "message").Str("Contato salvo.")); WaReload?.Invoke(); }
+            else WaToast(result.At("error").Str("Não foi possível salvar o contato."));
+        };
+        win.ShowDialog();
+    }
+
     static void WaToast(string text)
     {
         var tip = new System.Windows.Controls.Primitives.Popup { Placement = System.Windows.Controls.Primitives.PlacementMode.Mouse, AllowsTransparency = true, StaysOpen = true, PopupAnimation = System.Windows.Controls.Primitives.PopupAnimation.Fade };
@@ -376,6 +566,10 @@ public static partial class Views
     {
         var msgs = new StackPanel();
         var scroll = new ScrollViewer { Content = msgs, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 360 };
+        var search = new TextBox { Height = 34, FontSize = 12.5, Padding = new Thickness(12, 6, 12, 6), Foreground = Brushes.White, CaretBrush = Brushes.White, Background = BA("#FFFFFF", 0x0F), BorderBrush = BA(g, 0x55), Margin = new Thickness(0, 0, 0, 5), ToolTip = "Buscar palavra ou frase nesta conversa (ignora acentos)" };
+        search.Text = "";
+        search.Resources.Add(typeof(Border), new Style(typeof(Border)) { Setters = { new Setter(Border.CornerRadiusProperty, new CornerRadius(9)) } });
+        var searchStatus = Note("Buscar nesta conversa…");
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
         // 2026-11-26: janela solta, arrastável para qualquer lugar da tela (antes ficava presa no meio do painel)
         Border pop = null!;
@@ -395,26 +589,65 @@ public static partial class Views
         var col = new DockPanel();
         DockPanel.SetDock(head, Dock.Top);
         col.Children.Add(head);
+        var searchPanel = new StackPanel();
+        searchPanel.Children.Add(search);
+        searchPanel.Children.Add(searchStatus);
+        DockPanel.SetDock(searchPanel, Dock.Top);
+        col.Children.Add(searchPanel);
         col.Children.Add(scroll);
-        pop = new Border { Width = 380, Child = col, Padding = new Thickness(14), CornerRadius = new CornerRadius(16), Background = BA("#0B1A12", 0xF8), BorderBrush = BA(g, 0x88), BorderThickness = new Thickness(1.2), Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 28, ShadowDepth = 6, Opacity = 0.6 } };
+        pop = new Border { Width = 400, Child = col, Padding = new Thickness(14), CornerRadius = new CornerRadius(16), Background = BA("#0B1A12", 0xF8), BorderBrush = BA(g, 0x88), BorderThickness = new Thickness(1.2), Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 28, ShadowDepth = 6, Opacity = 0.6 } };
         var last = "";
+        var lastQuery = "\0";
+        msgs.Children.Add(Note("Carregando conversa…"));
         var player = new MediaPlayer();
         var playing = "";
+        var videos = new List<MediaElement>();
         TextBlock? playingLabel = null;
         player.MediaEnded += (_, _) => { playing = ""; if (playingLabel != null) playingLabel.Text = "▶  Ouvir áudio"; };
         player.MediaFailed += (_, _) => { playing = ""; if (playingLabel != null) playingLabel.Text = "Áudio indisponível"; };
         async Task Fill()
         {
-            var ov = (await Api.Get("/api/whatsapp/overview?contact=" + Uri.EscapeDataString(contact))).At("data");
+            var response = await Api.Get("/api/whatsapp/overview?contact=" + Uri.EscapeDataString(contact));
+            if (response is null)
+            {
+                if (last != "load-error") { msgs.Children.Clear(); msgs.Children.Add(Note("Não foi possível carregar agora. Tentando novamente…")); last = "load-error"; }
+                return;
+            }
+            var ov = response.At("data");
+            if (ov is null || !ov.At("messages_available").Bool())
+            {
+                if (last != "bridge-error") { msgs.Children.Clear(); msgs.Children.Add(Note("A conexão local do WhatsApp não respondeu. Tentando novamente…")); last = "bridge-error"; }
+                return;
+            }
             var entry = ov.At("recent").Items().Select(e => (JsonElement?)e).FirstOrDefault(e => e.At("contact").Str() == contact);
+            if (entry is null)
+            {
+                const string emptyKey = "empty-conversation";
+                if (last != emptyKey)
+                {
+                    msgs.Children.Clear();
+                    var message = ov.At("connected").Bool()
+                        ? "Nenhuma mensagem encontrada na cópia local dos últimos 7 dias."
+                        : "Sem cópia local dos últimos 7 dias. Conecte o WhatsApp para capturar novas mensagens.";
+                    msgs.Children.Add(Note(message));
+                    last = emptyKey;
+                }
+                return;
+            }
             var key = entry?.GetRawText() ?? "";
-            if (key == last) return;
+            var query = FoldWhatsAppSearch(search.Text.Trim());
+            if (key == last && query == lastQuery) return;
             last = key;
+            lastQuery = query;
+            foreach (var video in videos) video.Stop();
+            videos.Clear();
             msgs.Children.Clear();
             var dia = "";
-            foreach (var m in entry.At("mensagens").Items())
+            var allMessages = entry.At("mensagens").Items().Select(m => (JsonElement?)m).ToList();
+            var filteredMessages = string.IsNullOrEmpty(query) ? allMessages : allMessages.Where(mx => FoldWhatsAppSearch(mx.At("texto").Str()).Contains(query, StringComparison.Ordinal)).ToList();
+            searchStatus.Text = string.IsNullOrEmpty(query) ? $"{allMessages.Count} mensagens recentes" : $"{filteredMessages.Count} resultado(s) de {allMessages.Count} mensagens";
+            foreach (var mx in filteredMessages)
             {
-                var mx = (JsonElement?)m;
                 var d = mx.At("dia").Str();
                 if (d != "" && d != dia)
                 {
@@ -464,19 +697,56 @@ public static partial class Views
                     };
                     bubble.Children.Add(btn);
                 }
-                if (tipo != "audio" || !txt.Text.StartsWith("[áudio]") || txt.Text.Length > 8) bubble.Children.Add(txt);
+                else if (tipo == "video")
+                {
+                    // Vídeos recebidos ficam no arquivo local de sete dias e só tocam quando a pessoa apertar.
+                    var video = new MediaElement { Source = new Uri(murl), LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Close, Width = 240, Height = 150, Stretch = Stretch.Uniform, Volume = .9 };
+                    var play = T("▶  Reproduzir vídeo", 12.5, "#FFFFFF", FontWeights.SemiBold);
+                    var btn = new Border { Child = play, Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 2, 0, 4), CornerRadius = new CornerRadius(10), Background = BA(g, 0x66), Cursor = System.Windows.Input.Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Left };
+                    var isPlaying = false;
+                    btn.MouseLeftButtonUp += (_, _) =>
+                    {
+                        if (isPlaying)
+                        {
+                            video.Stop();
+                            isPlaying = false;
+                            play.Text = "▶  Reproduzir vídeo";
+                            return;
+                        }
+                        video.Position = TimeSpan.Zero;
+                        video.Play();
+                        isPlaying = true;
+                        play.Text = "■  Parar vídeo";
+                    };
+                    video.MediaEnded += (_, _) => { isPlaying = false; play.Text = "▶  Reproduzir vídeo"; };
+                    video.MediaFailed += (_, _) => { isPlaying = false; play.Text = "Vídeo indisponível neste dispositivo"; };
+                    videos.Add(video);
+                    bubble.Children.Add(video);
+                    bubble.Children.Add(btn);
+                }
+                if (tipo != "audio" || !txt.Text.StartsWith("[áudio]") || txt.Text.Length > 8)
+                {
+                    if (tipo != "video" || !txt.Text.StartsWith("[vídeo]", StringComparison.OrdinalIgnoreCase) || txt.Text.Length > 7) bubble.Children.Add(txt);
+                }
                 bubble.Children.Add(T(mx.At("hora").Str(), 9.5, "#A7F3D0"));
                 msgs.Children.Add(new Border { Child = bubble, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(me ? 50 : 0, 0, me ? 0 : 50, 6), CornerRadius = new CornerRadius(12), Background = me ? BA(g, 0x55) : BA("#FFFFFF", 0x16), HorizontalAlignment = me ? HorizontalAlignment.Right : HorizontalAlignment.Left });
             }
-            if (msgs.Children.Count == 0) msgs.Children.Add(Note("Sem mensagens nos últimos 7 dias."));
+            if (filteredMessages.Count == 0) msgs.Children.Add(Note(string.IsNullOrEmpty(query) ? "Nenhuma mensagem encontrada na cópia local dos últimos 7 dias." : "Nenhuma mensagem corresponde à busca."));
             scroll.ScrollToEnd();
         }
-        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        search.TextChanged += async (_, _) => await Fill();
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
         timer.Tick += async (_, _) => await Fill();
-        closeChat = () => { timer.Stop(); player.Stop(); player.Close(); FloatPanels.Close(pop); };
+        closeChat = () => { timer.Stop(); player.Stop(); player.Close(); foreach (var video in videos) video.Stop(); videos.Clear(); FloatPanels.Close(pop); };
         FloatPanels.Show(pop, head, 120, 90); // painel dentro da Kira, arrastável pelo topo
         _ = Fill();
         timer.Start();
+    }
+
+    static string FoldWhatsAppSearch(string value)
+    {
+        var normalized = value.Normalize(System.Text.NormalizationForm.FormD).ToLowerInvariant();
+        return new string(normalized.Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray());
     }
 
     public static Task<Border> MusicaLive(Action close)

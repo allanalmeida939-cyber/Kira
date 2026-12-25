@@ -251,7 +251,7 @@ class BrowserInstagramApi:
                     if resp.status in (301, 302, 401, 403, 429) and kind:
                         blocked.add(kind)  # o IG redirecionou/negou a lista: leitura limitada, não insistir
                     return
-                logger.info("INSTAGRAM_FRIENDSHIP status=%s users=%d next=%s", resp.status, len(data.get("users") or []), bool(data.get("next_max_id")))
+                logger.debug("INSTAGRAM_FRIENDSHIP status=%s users=%d next=%s", resp.status, len(data.get("users") or []), bool(data.get("next_max_id")))
                 for u in data.get("users") or []:
                     name = str(u.get("username") or "")
                     if name and name not in got[kind]:
@@ -388,6 +388,91 @@ class BrowserInstagramApi:
 
         return await self._run_page(work, 60.0 + 7.0 * len(names))
 
+    FOLLOWING_METHODS = ("paginas_grandes", "app", "busca_letras", "paginas_pequenas", "graphql")
+
+    async def following_multi(self, username: str, uid: str, methods: tuple[str, ...] = FOLLOWING_METHODS) -> dict[str, Any]:
+        """2026-11-29 (o usuário): 5 formas DIFERENTES de ler o "seguindo", todas de dentro da aba logada (as de fora, por
+        httpx, falhavam sempre com "api 200": o Instagram devolvia a página de login). O Instagram esconde partes
+        diferentes da lista em cada caminho; juntando as 5 a lista fica completa (ou quase). Para tudo no primeiro
+        302/429 (o Instagram limitou): melhor ler menos do que ser bloqueado.
+        Devolve {"por_forma": {forma: [nomes na ordem]}, "bloqueado": bool}."""
+
+        async def work(page: Any) -> dict[str, Any]:
+            await page.goto(f"https://www.instagram.com/{username}/", wait_until="domcontentloaded")
+            await page.wait_for_timeout(2000 + int(random.random() * 1500))
+            if "/accounts/login" in page.url:
+                raise InstagramError("O Instagram pediu login de novo no navegador da Kira.")
+            out: dict[str, list[str]] = {}
+            blocked = False
+            for method in methods:
+                res = await page.evaluate("""async ([uid, method]) => {
+                    const csrf = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || '';
+                    const H = { 'X-IG-App-ID': '936619743392459', 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest', 'X-ASBD-ID': '129477' };
+                    const sleep = (ms) => new Promise(ok => setTimeout(ok, ms + Math.random() * ms * 0.6));
+                    const names = [];
+                    const add = (list) => { for (const n of list) { const u = String(n || '').toLowerCase(); if (u && !names.includes(u)) names.push(u); } };
+                    async function get(url) {
+                        const r = await fetch(url, { credentials: 'include', redirect: 'manual', headers: H });
+                        if (!r.ok) return { status: r.status || 302 };
+                        try { return { status: 200, json: await r.json() }; } catch (e) { return { status: 0 }; }
+                    }
+                    async function pages(count, surface) {
+                        let maxId = '';
+                        for (let i = 0; i < 40; i++) {
+                            const q = new URLSearchParams({ count: String(count) });
+                            if (surface) q.set('search_surface', surface);
+                            if (maxId) q.set('max_id', maxId);
+                            const r = await get(`/api/v1/friendships/${uid}/following/?${q}`);
+                            if (r.status !== 200) return r.status;
+                            add((r.json.users || []).map(u => u.username));
+                            maxId = r.json.next_max_id || '';
+                            if (!maxId) return 200;
+                            await sleep(1400);
+                        }
+                        return 200;
+                    }
+                    let status = 200;
+                    try {
+                        if (method === 'paginas_grandes') status = await pages(50, 'follow_list_page');
+                        else if (method === 'paginas_pequenas') status = await pages(12, 'follow_list_page');
+                        else if (method === 'app') status = await pages(100, '');
+                        else if (method === 'graphql') {
+                            let after = '';
+                            for (let i = 0; i < 40; i++) {
+                                const v = { id: uid, include_reel: false, fetch_mutual: false, first: 50 };
+                                if (after) v.after = after;
+                                const r = await get(`/graphql/query/?query_hash=d04b0a864b4b54837c0d870b0e77e076&variables=${encodeURIComponent(JSON.stringify(v))}`);
+                                if (r.status !== 200) { status = r.status; break; }
+                                const e = (((r.json.data || {}).user || {}).edge_follow) || {};
+                                add((e.edges || []).map(x => (x.node || {}).username));
+                                if (!(e.page_info || {}).has_next_page) break;
+                                after = (e.page_info || {}).end_cursor || '';
+                                await sleep(1600);
+                            }
+                        } else if (method === 'busca_letras') {
+                            // a busca dentro da lista acha contas que a lista rolada esconde
+                            for (const ch of 'aeiosrnmltcdubgphfvjkqzxwy0123456789_.') {
+                                const q = new URLSearchParams({ count: '50', query: ch, search_surface: 'follow_list_page' });
+                                const r = await get(`/api/v1/friendships/${uid}/following/?${q}`);
+                                if (r.status !== 200) { status = r.status; break; }
+                                add((r.json.users || []).map(u => u.username));
+                                await sleep(1700);
+                            }
+                        }
+                    } catch (e) { status = 0; }
+                    return { status, names };
+                }""", [uid, method])
+                out[method] = list(res.get("names") or [])
+                logger.info("INSTAGRAM_FOLLOWING_FORMA via=%s status=%s leu=%d", method, res.get("status"), len(out[method]))
+                # GraphQL do site responde 302 desde 2026-11 (caminho desativado, não é bloqueio): só pula essa forma
+                if res.get("status") in (301, 302, 401, 403, 429) and not (method == "graphql" and res.get("status") in (301, 302)):
+                    blocked = True
+                    break
+                await page.wait_for_timeout(3000 + int(random.random() * 3000))
+            return {"por_forma": out, "bloqueado": blocked}
+
+        return await self._run_page(work, 900.0)
+
     @staticmethod
     async def _continue_pages(page: Any, uid: str, kind: str, got: set[str], max_id: str, target: int, order: list[str] | None = None) -> str:
         """A rolagem parou antes do fim: pede as páginas seguintes de dentro da aba logada, devagar (2026-11-15)."""
@@ -499,8 +584,52 @@ class InstagramWatch:
         total = int((lists.get("totais") or {}).get("following") or (info.get("totais") or {}).get("following") or 0)
         have = set(lists.get("following") or set())
         uid = str(lists.get("id") or info.get("id") or "")
-        if not uid or not self.extra_following or (total and len(have) >= total):
+        if not uid or (total and len(have) >= total):
             return lists
+        # 2026-11-29: as 5 formas de dentro da aba logada. Rodam quando a lista está incompleta, no máximo a cada
+        # 40 min (ou 15 min se o total subiu e ainda não se sabe quem entrou), para o Instagram não bloquear.
+        multi = getattr(self._api, "following_multi", None)
+        credit_n = int(((info.get("credito") or {}).get("following") or {}).get("n") or 0)
+        gap = 900.0 if credit_n > 0 else 2400.0
+        if multi is not None and self._clock() - float(info.get("multi_at") or 0) >= gap:
+            info["multi_at"] = self._clock()
+            saved = self._load()  # info é uma cópia: o horário vai direto para o arquivo (o registro salvo é lido depois)
+            if user in saved:
+                saved[user]["multi_at"] = info["multi_at"]
+                self._save(saved)
+            try:
+                res = await multi(user, uid)
+            except Exception as exc:  # noqa: BLE001
+                logger.info("INSTAGRAM_FOLLOWING_MULTI_FAILED reason=%s", str(exc)[:80])
+                res = {}
+            por_forma = res.get("por_forma") or {}
+            if res.get("bloqueado"):  # o Instagram limitou: as 5 formas descansam 2 h (insistir prolonga o bloqueio)
+                saved = self._load()
+                if user in saved:
+                    saved[user]["multi_at"] = self._clock() + 7200.0
+                    self._save(saved)
+            before_n = len(have)
+            order = list((lists.get("ordem") or {}).get("following") or [])
+            for forma, names in por_forma.items():
+                new_here = [n for n in names if n not in have]
+                have |= set(names)
+                logger.info("INSTAGRAM_FOLLOWING_FORMA_JUNTOU via=%s leu=%d novos=%d juntos=%d/%s", forma, len(names), len(new_here), len(have), total)
+            saved = self._load()
+            if user in saved:
+                saved[user]["formas"] = {f: len(n) for f, n in por_forma.items()}
+                self._save(saved)
+            # ordem: a principal manda; o que as outras formas acharam entra logo depois do topo (é o mais provável
+            # de ser recente, já que a lista rolada mostra os antigos)
+            extra = [n for f in ("paginas_grandes", "app", "paginas_pequenas", "graphql", "busca_letras") for n in por_forma.get(f) or [] if n not in order]
+            extra = list(dict.fromkeys(extra))
+            if extra:
+                lists = {**lists, "ordem": {**(lists.get("ordem") or {}), "following": order[:TOP_WINDOW] + extra + order[TOP_WINDOW:]}}
+            logger.info("INSTAGRAM_FOLLOWING_MULTI juntos=%d/%s (+%d) bloqueado=%s", len(have), total, len(have) - before_n, res.get("bloqueado"))
+        if not self.extra_following or (total and len(have) >= total):
+            fim = dict(lists.get("fim") or {})
+            if total and len(have) >= int(total * 0.97):
+                fim["following"] = True
+            return {**lists, "following": have, "fim": fim}
         readers = list(self.extra_following)
         if int(info.get("checks") or 0) % 2:
             readers.reverse()
@@ -719,6 +848,7 @@ class InstagramWatch:
                     known = set(before.get("following") or []) | set(before.get("ever_following") or [])
                     fresh = [u for u in top if u not in known]
                     news = self._not_repeated(before, self._gained(user, before, {"following": fresh})) if before.get("checks", 0) > 2 else []
+                    news += self._not_repeated(before, self._credit_expired(user, before))
                     before["checks"] = int(before.get("checks") or 0) + 1
                     if fresh:
                         before["following"] = sorted(set(before.get("following") or []) | set(fresh))
@@ -758,8 +888,8 @@ class InstagramWatch:
                         return True
                     if n >= 0.97 * tot:
                         return True
-                    if janela.get(k):
-                        return n >= 0.9 * janela[k]
+                    if janela.get(k):  # 2026-12-22: janela nunca maior que o total (ficou 812 com 557 e nada comparava)
+                        return n >= 0.9 * min(int(janela[k]), tot)
                     return bool(fim.get(k)) and n > 0
 
                 complete = all(valid(k) for k in ("followers", "following"))
@@ -776,16 +906,34 @@ class InstagramWatch:
                 news = self._gained(user, before, {k: [u for u in self._by_order(lists, k) if u in seen[k]]
                                                    for k in ("followers", "following") if k in kinds}) if ready else []
                 news = self._not_repeated(before, news)
+                news += self._not_repeated(before, self._credit_expired(user, before))
+                if before.get("ok_read"):  # 2026-11-29: nome novo que entrou sem aviso fica guardado como "visto" (o crédito usa depois)
+                    announced = " ".join(news)
+                    for k in ("followers", "following"):
+                        if k not in kinds:
+                            continue
+                        known_k = set(before.get(k) or []) | set(before.get(f"ever_{k}") or [])
+                        seen_k = dict(before.get(f"vistos_sem_aviso_{k}") or {})
+                        for u in set(lists[k]) - known_k:
+                            if f"@{u} " not in announced and f"@{u}." not in announced:
+                                seen_k.setdefault(u, self._clock())
+                        before[f"vistos_sem_aviso_{k}"] = seen_k
                 if complete:
                     self._prioritize_pending(before, lists, kinds)
                 if not complete:  # leitura ruim: a base boa fica como está (nunca troca lista boa por lista pela metade)
                     lists = {**lists, "followers": set(before.get("followers") or []) | (lists["followers"] if not before.get("ok_read") else set()),
                              "following": set(before.get("following") or []) | (lists["following"] if not before.get("ok_read") else set()),
                              "ordem": before.get("ordem") or {}}
-                else:
-                    for k in ("followers", "following"):
-                        janela[k] = max(int(janela.get(k) or 0), len(lists[k]))
-                    before["janela"] = janela
+                for k in ("followers", "following"):
+                    # 2026-12-22: a janela segue o que o IG entrega de verdade: sobe com leitura boa, desce 3% por leitura
+                    # (antes só subia e passava do total; a leitura normal da conta virava "pela metade" para sempre)
+                    if k not in kinds:
+                        continue
+                    tot_k = int(totals.get(k) or 0)
+                    n_k = len(lists[k]) if complete else 0
+                    jan = max(n_k, int(int(janela.get(k) or 0) * 0.97))
+                    janela[k] = min(jan, tot_k) if tot_k else jan
+                before["janela"] = janela
                 before["ok_read"] = bool(complete or before.get("ok_read"))
                 logger.info("INSTAGRAM_WATCH_READ complete=%s followers=%d/%s following=%d/%s", complete,
                             len(lists["followers"]), totals.get("followers"), len(lists["following"]), totals.get("following"))
@@ -853,9 +1001,25 @@ class InstagramWatch:
                 new = [u for u in new if u in top]
                 logger.info("INSTAGRAM_WATCH_BASE_INCOMPLETE kind=%s base=%d total=%d: so o topo (%d)", k, len(set(before.get(k) or [])), total_k, len(new))
             picked[k] = new[:n]
-            credit[k] = {"n": n - len(picked[k]), "t": c.get("t", 0)}
+            # 2026-11-29: o Instagram mostra o nome novo ANTES de subir o número. Antes esse nome era guardado em
+            # silêncio e, quando o total subia (horas depois), o crédito não achava ninguém e vencia sem aviso
+            # (163 -> 166 sem saber quem). Agora o nome fica em "vistos sem aviso" e o crédito usa esses primeiro.
+            seen = dict(before.get(f"vistos_sem_aviso_{k}") or {})
+            if len(picked[k]) < n:
+                recent = sorted((u for u, t in seen.items() if self._clock() - float(t) < CREDIT_TTL_S and u not in picked[k]),
+                                key=lambda u: -float(seen[u]))
+                picked[k] += recent[: n - len(picked[k])]
+            for u in picked[k]:
+                seen.pop(u, None)
+            for u in new:
+                if u not in picked[k]:
+                    seen.setdefault(u, self._clock())
+            before[f"vistos_sem_aviso_{k}"] = {u: t for u, t in seen.items() if self._clock() - float(t) < 2 * CREDIT_TTL_S}
+            if self._clock() - float(c.get("t") or 0) < CREDIT_TTL_S:
+                credit[k] = {**c, "n": n - len(picked[k]), "t": c.get("t", 0)}
+            # vencido: fica como está para _credit_expired avisar "não deu para saber quem"
             if len(new) > len(picked[k]):
-                logger.info("INSTAGRAM_WATCH_IGNORED_REAPPEAR kind=%s n=%d", k, len(new) - len(picked[k]))
+                logger.info("INSTAGRAM_WATCH_IGNORED_REAPPEAR kind=%s n=%d (guardados como vistos sem aviso)", k, len(new) - len(picked[k]))
         before["credito"] = credit
         g, f = picked.get("following") or [], picked.get("followers") or []
         old_f = known["followers"]
@@ -866,6 +1030,24 @@ class InstagramWatch:
             if y in f:
                 continue
             out.append(f"@{user} começou a seguir @{y}" + (f" (@{y} já seguia @{user})." if y in old_f else "."))
+        return out
+
+    def _credit_expired(self, user: str, before: dict[str, Any]) -> list[str]:
+        """2026-11-29: o total subiu e em 24 h não deu para saber QUEM entrou: avisa assim mesmo (antes ficava em
+        silêncio e o usuário só via o número mudado no painel)."""
+        credit = dict(before.get("credito") or {})
+        out = []
+        for k, label in (("following", "seguindo"), ("followers", "seguidores")):
+            c = credit.get(k) or {}
+            n = int(c.get("n") or 0)
+            if n > 0 and self._clock() - float(c.get("t") or 0) >= CREDIT_TTL_S:
+                de, para = c.get("de"), c.get("para")
+                nums = f" foi de {de} para {para}" if de and para else f" aumentou {n}"
+                quem = "conta(s) nova(s)" if k == "following" else "seguidor(es) novo(s)"
+                out.append(f"@{user}: {label}{nums}; {n} {quem} que o Instagram esconde da lista — não deu para saber quem.")
+                credit[k] = {"n": 0, "t": 0}
+                logger.info("INSTAGRAM_WATCH_CREDIT_EXPIRED kind=%s n=%d", k, n)
+        before["credito"] = credit
         return out
 
     def _prioritize_pending(self, before: dict[str, Any], lists: dict[str, Any], kinds: tuple[str, ...]) -> None:
@@ -905,8 +1087,9 @@ class InstagramWatch:
                         pend.pop(k)
                     continue
                 c = credit.get(k) or {}
-                fresh = self._clock() - float(c.get("t") or 0) < CREDIT_TTL_S
-                credit[k] = {"n": (int(c.get("n") or 0) if fresh else 0) + (b - a), "t": self._clock()}
+                fresh = self._clock() - float(c.get("t") or 0) < CREDIT_TTL_S and int(c.get("n") or 0) > 0
+                credit[k] = {"n": (int(c.get("n") or 0) if fresh else 0) + (b - a), "t": self._clock(),
+                             "de": int(c.get("de") or a) if fresh else a, "para": b}
                 continue
             if item:
                 item["falta"] = int(item.get("falta") or 0) + (a - b)
@@ -979,6 +1162,9 @@ class InstagramWatch:
                 lines = self._not_repeated(before, lines)
                 if gone:
                     before[k] = [n for n in before.get(k) or [] if n not in gone]
+                    # 2026-11-29: quem saiu deixa de ser "conhecido": se ela voltar a seguir, vira aviso
+                    # (dois perfis voltaram e ninguém avisou, porque ficavam marcados para sempre)
+                    before[f"ever_{k}"] = [n for n in before.get(f"ever_{k}") or [] if n not in gone]
                     ordem = dict(before.get("ordem") or {})
                     ordem[k] = [n for n in ordem.get(k) or [] if n not in gone]
                     before["ordem"] = ordem

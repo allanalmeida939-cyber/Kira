@@ -12,7 +12,16 @@ import asyncio
 import os
 import time
 
-import cv2
+class _Cv2Tardio:  # 2026-12-23: OpenCV (~80 MB) só carrega quando a Kira olha a tela/câmera de verdade
+    def __getattr__(self, nome):
+        import cv2 as _modulo
+        import logging as _lg, traceback as _tb
+        _lg.getLogger(__name__).info("CV2_CARREGADO_POR %s", " <- ".join(f"{f.name}:{f.lineno}" for f in _tb.extract_stack(limit=6)[:-1]))
+        globals()["cv2"] = _modulo
+        return getattr(_modulo, nome)
+
+
+cv2 = _Cv2Tardio()
 import numpy as np
 
 MIN_INTERVAL_SECONDS = max(float(os.getenv("KIRA_SCREEN_FEED_INTERVAL_SECONDS", "4") or 4), 2.0)

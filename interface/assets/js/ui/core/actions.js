@@ -16,7 +16,7 @@
 export const KIRA_STATES = Object.freeze(['idle', 'listening', 'thinking', 'searching', 'speaking']);
 export const PANEL_KINDS = Object.freeze([
   'transcript', 'apis', 'gallery', 'video', 'article', 'search-log', 'scoreboard', 'viewer', 'election', 'info', 'download', 'creation',
-  'notifications', 'whatsapp', 'music', 'memory', 'logs', 'tutor', 'reminders', 'smart_home', 'quadro',
+  'notifications', 'whatsapp', 'music', 'memory', 'logs', 'tutor', 'reminders', 'smart_home', 'quadro', 'jogo',
 ]);
 export const VIEW_IDS = Object.freeze(['main', 'chat']);
 export const ACTION_TYPES = Object.freeze([

@@ -1,4 +1,4 @@
-"""Clima: entende "vai chover amanhã em Fortaleza?", resolve a cidade e monta o painel com os dados exatos.
+"""Clima: entende "vai chover amanhã em São Paulo?", resolve a cidade e monta o painel com os dados exatos.
 
 O Gemini recebe só números e condições normalizados (para narrar); o painel mostra a previsão completa.
 Sem cidade dita nem localização autorizada salva, a Kira pergunta a cidade em vez de adivinhar.

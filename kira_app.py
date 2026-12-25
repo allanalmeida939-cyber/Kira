@@ -11,6 +11,11 @@ Rodar:
 """
 from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
+import os as _os_mem
+# 2026-12-22 memória: a biblioteca de cálculo (OpenBLAS do numpy/scipy) reservava ~100 MB por cópia para usar os
+# 4 núcleos; as contas da Kira são pequenas (áudio, visão) e 1 núcleo basta — economiza 200+ MB por processo.
+for _k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    _os_mem.environ.setdefault(_k, "1")
 import asyncio
 import ctypes
 import os
@@ -3510,7 +3515,7 @@ def _augment_runtime_state(state: dict | None) -> dict:
     ready_debug_signature = (backend_ready, agent_ok, livekit_status, token_status, debug_room_prepared, debug_token_ready, pre_start_ready, can_start_session)
     global _last_ready_debug_signature, _last_ready_debug_log_at
     now_mono = time.monotonic()
-    if ready_debug_signature != _last_ready_debug_signature or (now_mono - _last_ready_debug_log_at) >= 5.0:
+    if ready_debug_signature != _last_ready_debug_signature or (now_mono - _last_ready_debug_log_at) >= 60.0:
         _last_ready_debug_signature = ready_debug_signature
         _last_ready_debug_log_at = now_mono
         logger.info(
@@ -3897,11 +3902,13 @@ def _build_boot_state_payload() -> dict[str, object]:
         )
 
     if final_can_start:
-        logger.info(
+        _rate_limited_log(
+            f"boot_ready:{final_show_start_button}:{final_phase}",
             "[BOOT_STATE_PAYLOAD_READY] can_start_session=%s show_start_button=%s phase=%s",
             final_can_start,
             final_show_start_button,
             final_phase,
+            interval_s=60.0,
         )
 
     final_state = {
@@ -4084,6 +4091,17 @@ def _degraded_runtime_ready_unlocked() -> bool:
 
 def _build_text_only_backend_prompt(user_text: str, memory_context: str = "") -> str:
     normalized = str(user_text or "").strip()
+    # Prompt global pode ter sido criado antes de o usuário editar os sliders.
+    # Releia o perfil em cada turno para a próxima mensagem já usar os valores novos.
+    try:
+        from services.kira_settings import personality_prompt
+        live_personality = personality_prompt()
+    except Exception as exc:  # noqa: BLE001 - mantenha o fallback estável se o arquivo estiver indisponível
+        live_personality = ""
+        logger.warning("TEXT_PERSONALITY_REFRESH_FAILED reason=%s", type(exc).__name__)
+    base_prompt = TEXT_ONLY_SYSTEM_PROMPT
+    if live_personality:
+        base_prompt = f"{base_prompt}\n\n{live_personality}"
     memory_block = str(memory_context or "").strip()
     memory_instruction = ""
     if memory_block:
@@ -4096,7 +4114,7 @@ def _build_text_only_backend_prompt(user_text: str, memory_context: str = "") ->
         history = list(_text_only_chat_history[-TEXT_ONLY_MAX_HISTORY_MESSAGES:])
     if not history:
         return (
-            f"{TEXT_ONLY_SYSTEM_PROMPT}\n\n"
+            f"{base_prompt}\n\n"
             f"{memory_instruction}"
             f"Usuario: {normalized}\n"
             "Kira:"
@@ -4110,7 +4128,7 @@ def _build_text_only_backend_prompt(user_text: str, memory_context: str = "") ->
             history_lines.append(f"{label}: {content}")
     transcript = "\n".join(history_lines[-TEXT_ONLY_MAX_HISTORY_MESSAGES:])
     return (
-        f"{TEXT_ONLY_SYSTEM_PROMPT}\n\n"
+        f"{base_prompt}\n\n"
         f"{memory_instruction}"
         f"Contexto recente:\n{transcript}\n\n"
         f"Usuario: {normalized}\n"
@@ -4354,7 +4372,7 @@ def _text_extras(user_text: str) -> str:
     extra.append(f"[Agora é {dias[now.weekday()]}, {now:%d/%m/%Y}, {now:%H:%M}. Use esta hora se perguntarem.]")
     if re.search(r"\b(clima|tempo|temperatura|chover|chuva|calor|frio|previs[aã]o)\b", user_text or "", re.IGNORECASE):
         cm = re.search(r"\bem (?P<c>[A-Za-zÀ-ú][A-Za-zÀ-ú ]{1,40}?)(?:\s+(?:agora|hoje|amanh[aã]))?\s*[?.!]*$", user_text or "")
-        city = cm.group("c").strip() if cm else "Fortaleza"
+        city = cm.group("c").strip() if cm else "São Paulo"
         try:
             import httpx as _hx
             w = _hx.get(f"http://127.0.0.1:{PORT}/api/ui/widgets/weather", params={"city": city}, timeout=8.0).json()
@@ -5213,6 +5231,7 @@ def _default_whatsapp_runtime_config() -> dict:
     return {
         "enabled": True,
         "mode": "assistant",
+        "prefix_only": True,
         "last_error": None,
         "updated_at": _now_iso(),
     }
@@ -5222,6 +5241,8 @@ def save_whatsapp_runtime_config(cfg: dict) -> dict:
     payload = _default_whatsapp_runtime_config()
     payload["enabled"] = bool(cfg.get("enabled", payload["enabled"]))
     payload["mode"] = str(cfg.get("mode", payload["mode"]) or "assistant").strip().lower() or "assistant"
+    payload["prefix_only"] = bool(cfg.get("prefix_only", payload["prefix_only"]))
+    payload["secretary_audio"] = bool(cfg.get("secretary_audio", True))
     payload["last_error"] = cfg.get("last_error")
     payload["updated_at"] = _now_iso()
     CONFIGS_DIR.mkdir(parents=True, exist_ok=True)
@@ -5247,6 +5268,8 @@ def load_whatsapp_runtime_config() -> dict:
     cfg = _default_whatsapp_runtime_config()
     cfg["enabled"] = bool(raw.get("enabled", cfg["enabled"]))
     cfg["mode"] = str(raw.get("mode", cfg["mode"]) or "assistant").strip().lower() or "assistant"
+    cfg["prefix_only"] = bool(raw.get("prefix_only", cfg["prefix_only"]))
+    cfg["secretary_audio"] = bool(raw.get("secretary_audio", True))
     cfg["last_error"] = raw.get("last_error")
     cfg["updated_at"] = str(raw.get("updated_at") or _now_iso())
     return cfg
@@ -5568,7 +5591,8 @@ def _whatsapp_healthcheck_loop() -> None:
                 # bridge no meio da auth e nunca conecta).
                 if not bool((bridge_status or {}).get("connected")):
                     bridge_state_name = str((bridge_status or {}).get("state") or "").strip().lower()
-                    if bridge_state_name in {"waiting_qr", "authenticating", "auth_required"}:
+                    # logged_out = QR novo a caminho: reiniciar a ponte aqui só atrasava o QR
+                    if bridge_state_name in {"waiting_qr", "authenticating", "auth_required", "logged_out"}:
                         not_connected_streak = 0
                         logger.info(
                             "WHATSAPP_HEALTHCHECK_AUTH_STATE state=%s action=no_restart",
@@ -6011,6 +6035,36 @@ async def _prepare_selfhost_room_for_agent(
             _runtime_log("SELFHOST_DISPATCH_UNSUPPORTED", room=room_name, reason=str(exc))
         logger.warning("[SESSION_START][SELFHOST] dispatch_error room=%s error=%s", room_name, exc)
     return result
+
+
+_room_lost_attempts: dict[str, list[float]] = {}
+
+
+def _redispatch_after_room_lost(room_name: str) -> bool:
+    """A voz caiu da sala (PC lento, rede): chama outra para a MESMA sala, no máximo 3 vezes a cada 10 min."""
+    room = str(room_name or "").strip()
+    if not room or room != _active_room_name_for_recovery():
+        logger.info("AGENT_ROOM_LOST_IGNORED room=%s reason=not_active_room", room or "<none>")
+        return False
+    recentes = [t for t in _room_lost_attempts.get(room, []) if time.monotonic() - t < 600]
+    if len(recentes) >= 3:
+        logger.warning("AGENT_ROOM_LOST_LIMIT room=%s", room)
+        return False
+    _room_lost_attempts[room] = [*recentes, time.monotonic()]
+
+    def _runner() -> None:
+        time.sleep(1.5)  # a voz antiga termina de sair
+        if room != _active_room_name_for_recovery():
+            return
+        try:
+            info = asyncio.run(_ensure_agent_dispatch(room, _resolve_livekit_credential_for_room(room), replace_stale=True))
+            _update_session_debug(dispatch_info=info, last_event="AGENT_ROOM_LOST_REDISPATCH")
+            logger.info("AGENT_ROOM_LOST_REDISPATCH_OK room=%s attempt=%s dispatch_id=%s", room, len(recentes) + 1, (info or {}).get("id"))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("AGENT_ROOM_LOST_REDISPATCH_FAILED room=%s error=%s", room, exc)
+
+    threading.Thread(target=_runner, name="room-lost-redispatch", daemon=True).start()
+    return True
 
 
 def _dispatch_agent_for_room_background(room_name: str, *, reason: str = "ui_room_connected") -> None:
@@ -6916,6 +6970,15 @@ def build_app():
                        allow_methods=["*"], allow_headers=["*"])
     INTERFACE_ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     app.mount("/assets", StaticFiles(directory=str(INTERFACE_ASSETS_DIR)), name="assets")
+    # 2026-12-23: cena 3D (orbe novo + humanoide) também no celular
+    app.mount("/cena", StaticFiles(directory=str(INTERFACE_DIR / "cena")), name="cena")
+
+    @app.get("/api/kira/forma-atual")
+    async def kira_form_public():
+        """Só leitura (orb/humanoide) para o celular; sem dados pessoais."""
+        from services.kira_form import get_form
+        f = get_form()
+        return {"ok": True, "forma": f["forma"], "seq": f["seq"]}
 
     from services.reminders_service import ReminderService
     from services.ui_reminders_api import create_internal_reminders_router, router as reminders_router
@@ -6991,6 +7054,11 @@ def build_app():
         threading.Thread(target=run, name="kira-device-active", daemon=True).start()
 
     app.state.devices = DeviceTracker(on_change=_tell_pc_device)
+    # 2026-12-24: o rastreador começa sempre no PC, mas o arquivo guardava o "celular" da vez anterior: a WPF escondia a transcrição
+    try:
+        (PROJECT_ROOT / "runtime" / "kira_active_device").write_text(app.state.devices.active, encoding="utf-8")
+    except OSError:
+        pass
 
     def _phone_media_route(command: str, value: object) -> bool:
         # "toca no computador" vai para o PC mesmo com o usuário no celular; "no celular" vai para o celular mesmo do PC;
@@ -7706,6 +7774,7 @@ def build_app():
         if not file.is_file() or file.stat().st_size > 16 * 1024 * 1024:
             return ""
         mime = {".webp": "image/webp", ".mp4": "video/mp4", ".png": "image/png", ".ogg": "audio/ogg"}.get(file.suffix.lower(), "image/jpeg")
+        mime = {".opus": "audio/opus", ".oga": "audio/ogg", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".wav": "audio/wav"}.get(file.suffix.lower(), mime)
         is_audio = mime.startswith("audio/")
         key, _ = activate_current_gemini_api_key(logger_override=logger, reason="whatsapp_media", key_type="text", update_env=False)
         client = genai.Client(api_key=key, http_options=genai_types.HttpOptions(timeout=20000))
@@ -7720,6 +7789,94 @@ def build_app():
 
     async def _secretary_see(path: str) -> str:
         return await asyncio.to_thread(_secretary_see_sync, path)
+
+    async def _secretary_transcribe(jid: str, event: dict) -> str:
+        """Transcreve um áudio citado (ou o enviado junto com o comando) a partir da cópia local da ponte."""
+        import httpx
+        media_dir = (BASE_DIR / "whatsapp_bridge" / "data" / "media_in").resolve()
+        wanted_id = str(event.get("quotedMessageId") or event.get("id") or "")
+        audio_extensions = {".ogg", ".opus", ".oga", ".mp3", ".m4a", ".aac", ".wav"}
+        # 2026-12-18: a ponte já baixa o áudio citado (ou, sem citação, o último áudio da conversa) em quotedMedia;
+        # antes, sem citar, procurava pelo id do próprio "/kira" e nunca achava áudio.
+        candidate = None
+        for key in ("quotedMedia", "media"):
+            value = str(event.get(key) or "")
+            if value and Path(value).suffix.lower() in audio_extensions:
+                candidate = Path(value)
+                break
+        if candidate is None and event.get("quotedMessageId") and event.get("quotedMessageKind") != "audio":
+            return ""
+        if candidate is None or not candidate.is_file():
+            try:
+                async with httpx.AsyncClient(timeout=8.0) as client:
+                    response = await client.get("http://127.0.0.1:5050/messages/recent", params={"all": 1}, headers=_whatsapp_bridge_headers())
+                recent_items = response.json().get("messages", []) if response.status_code == 200 else []
+            except Exception:
+                recent_items = []
+            audio = next((entry for entry in reversed(recent_items)
+                          if str(entry.get("jid") or "") == jid and str(entry.get("id") or "") == wanted_id
+                          and str(entry.get("media") or "").lower().endswith((".ogg", ".opus", ".oga", ".mp3", ".m4a", ".aac", ".wav"))), None)
+            if audio:
+                candidate = media_dir / Path(str(audio["media"])).name
+        if (candidate is None or not candidate.is_file()) and wanted_id:
+            try:
+                media_dir.mkdir(parents=True, exist_ok=True)
+                async with httpx.AsyncClient(timeout=20.0) as client:
+                    response = await client.post("http://127.0.0.1:5050/media/download", json={"id": wanted_id, "dir": str(media_dir), "name": f"{wanted_id}.ogg"}, headers=_whatsapp_bridge_headers())
+                if response.status_code == 200 and response.json().get("success") and response.json().get("item", {}).get("kind") == "áudio":
+                    candidate = Path(str(response.json().get("path") or ""))
+            except Exception:
+                candidate = None
+        if candidate is None or not candidate.is_file():
+            return ""
+        try:
+            resolved = candidate.resolve()
+            if media_dir not in resolved.parents or resolved.stat().st_size > 16 * 1024 * 1024:
+                return ""
+            if resolved.suffix.lower() not in audio_extensions:
+                return ""
+            return await _secretary_see(str(resolved))
+        except (OSError, RuntimeError):
+            return ""
+
+    async def _secretary_reply_media(jid: str, file: str, kind: str, caption: str = "") -> bool:
+        try:
+            import httpx
+
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                resp = await client.post("http://127.0.0.1:5050/reply", json={"jid": jid, "media": file, "kind": kind, "message": caption},
+                                         headers=_whatsapp_bridge_headers())
+            return resp.status_code == 200 and bool(resp.json().get("success"))
+        except Exception:
+            return False
+
+    def _secretary_sticker_sync(source: str) -> str:
+        """Foto -> figurinha do WhatsApp (WebP 512x512, fundo transparente, proporção mantida)."""
+        from PIL import Image
+        media_dir = (BASE_DIR / "whatsapp_bridge" / "data" / "media_in").resolve()
+        src = Path(source).resolve()
+        if media_dir not in src.parents or not src.is_file():
+            return ""
+        with Image.open(src) as img:
+            img = img.convert("RGBA")
+            img.thumbnail((512, 512))
+            canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+            canvas.paste(img, ((512 - img.width) // 2, (512 - img.height) // 2), img)
+        out = media_dir / f"figurinha_{int(time.time() * 1000)}.webp"
+        canvas.save(out, "WEBP", quality=80)
+        return str(out)
+
+    async def _secretary_sticker(source: str) -> str:
+        return await asyncio.to_thread(_secretary_sticker_sync, source)
+
+    async def _secretary_photo(asked: str) -> str:
+        """'/kira manda uma foto de um gato': cria a imagem (mesmo serviço do Criar imagem) e devolve o caminho."""
+        import re as _re
+        prompt = _re.sub(r"^.*?\b(foto|imagem|desenho)\b\s*(de|do|da|dos|das|com)?\s*", "", str(asked or ""), flags=_re.IGNORECASE | _re.DOTALL).strip()
+        if not prompt:
+            return ""
+        result = await app.state.image_creator.create(prompt, title=prompt[:40])
+        return str(result.get("path") or "") if result.get("ok") else ""
 
     def _emergency_config() -> dict:
         """configs/emergencia.json (Configurações > Emergência): folgas, turno, horário de sono, contatos de emergência."""
@@ -7793,7 +7950,7 @@ def build_app():
         for tentativa in range(3):  # chama, espera, chama de novo
             if reminders is not None:
                 try:
-                    reminders.create(f"ALAN, ACORDA! Emergência: {name} disse no WhatsApp: {said[:160]}. Responde pra ela!",
+                    reminders.create(f"ACORDA! Emergência: {name} disse no WhatsApp: {said[:160]}. Responde pra ela!",
                                      datetime.now().isoformat(timespec="seconds"), "reminder", "none")
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("WHATSAPP_EMERGENCY_CALL_FAILED reason=%s", type(exc).__name__)
@@ -7954,7 +8111,13 @@ def build_app():
         voice=_secretary_voice,
         presence=_secretary_presence,
         place=_secretary_place, announce=_secretary_home_call, memory=True, self_command=_secretary_self_command,
-        active=lambda: is_whatsapp_enabled() and get_whatsapp_mode() == "secretary" and _is_whatsapp_process_running(),
+        response_policy=lambda: (get_whatsapp_mode(), bool(load_whatsapp_runtime_config().get("prefix_only", True))),
+        transcribe=_secretary_transcribe,
+        reply_media=_secretary_reply_media, sticker=_secretary_sticker, photo=_secretary_photo,
+        journal=lambda kind, who, text: __import__("services.day_journal", fromlist=["add"]).add(kind, who, text),
+        # com "Responder só com /kira" ligada ela atende /kira até no modo Silencioso (2026-12-18: antes nem rodava)
+        active=lambda: is_whatsapp_enabled() and _is_whatsapp_process_running() and (
+            get_whatsapp_mode() in {"assistant", "secretary"} or bool(load_whatsapp_runtime_config().get("prefix_only", True))),
     )
     app.state.whatsapp_secretary_stop = asyncio.Event()
     app.state.whatsapp_secretary_task = None
@@ -8137,7 +8300,22 @@ def build_app():
         except Exception:  # noqa: BLE001
             pass
 
-    app.state.instagram_watch = InstagramWatch(BrowserInstagramApi(lambda work, timeout=240.0: app.state.live_browser.with_hidden_page(work, timeout)), _ig_notify)
+    async def _ig_hidden_page(work, timeout=240.0):
+        # 2026-12-22: o navegador faz uma coisa por vez; o vigia lendo seguidores (até 4 min) travava a tarefa que o usuário
+        # pediu (criar conta no Google parou 90 s no meio). Com tarefa ativa, o vigia espera ela acabar (até 15 min).
+        t0 = time.time()
+        while time.time() - t0 < 900:
+            tasks = getattr(app.state, "browser_tasks", None)
+            try:
+                ativa = bool(tasks and tasks.status().get("active"))
+            except Exception:  # noqa: BLE001
+                ativa = False
+            if not ativa:
+                break
+            await asyncio.sleep(5)
+        return await app.state.live_browser.with_hidden_page(work, timeout)
+
+    app.state.instagram_watch = InstagramWatch(BrowserInstagramApi(_ig_hidden_page), _ig_notify)
     _TEXT_REFS["instagram_watch"] = app.state.instagram_watch
 
     async def _ig_totals(user: str) -> dict:
@@ -8175,30 +8353,18 @@ def build_app():
             got = await app.state.instagram_watch._api.lists(perfil, kinds=("following",))
             return {"ok": True, "seguindo": len(got["following"]), "total": (got.get("totais") or {}).get("following"),
                     "primeiros": got.get("ordem", {}).get("following", [])[:5], "segundos": round(time.time() - started, 1)}
-        if acao == "testar_metodos":  # manutenção: as 3 formas de ler o "seguindo", sem gravar
-            from services.instagram_watch import following_via_api, following_via_api_slow
-
+        if acao == "testar_metodos":  # manutenção (2026-11-29): as 5 formas de ler o "seguindo" (de dentro da aba logada), sem gravar
             info = watch._load().get(watch.clean(perfil)) or {}
             uid = str(info.get("id") or payload.get("uid") or "")
-            cookies = lambda: app.state.live_browser.cookies("https://www.instagram.com")  # noqa: E731
-            out: dict = {"id": uid}
-            got_all: dict = {}
-            for name, fn in (("api", following_via_api), ("devagar", following_via_api_slow)):
-                started = time.time()
-                try:
-                    got = await fn(cookies, uid)
-                    got_all[name] = set(got)
-                    out[name] = {"n": len(got), "s": round(time.time() - started, 1), "primeiros": got[:3]}
-                except Exception as exc:  # noqa: BLE001
-                    out[name] = {"erro": str(exc)[:120]}
-            try:
-                page = await watch._api.lists(watch.clean(perfil), kinds=("following",))
-                got_all["aba"] = set(page["following"])
-                out["aba"] = {"n": len(page["following"]), "total": (page.get("totais") or {}).get("following")}
-            except Exception as exc:  # noqa: BLE001
-                out["aba"] = {"erro": str(exc)[:120]}
-            out["juntas"] = len(set().union(*got_all.values())) if got_all else 0
-            return {"ok": True, **out}
+            started = time.time()
+            res = await watch._api.following_multi(watch.clean(perfil), uid)
+            por = res.get("por_forma") or {}
+            known = set(info.get("following") or []) | set(info.get("ever_following") or [])
+            todos = set().union(*[set(v) for v in por.values()]) if por else set()
+            return {"ok": True, "id": uid, "total": (info.get("totais") or {}).get("following"), "guardados": len(set(info.get("following") or [])),
+                    "formas": {k: len(v) for k, v in por.items()}, "juntas": len(todos), "bloqueado": res.get("bloqueado"),
+                    "fora_da_lista_guardada": sorted(todos - known), "topo_por_forma": {k: v[:15] for k, v in por.items()}, "vistos_sem_aviso": info.get("vistos_sem_aviso_following") or {},
+                    "segundos": round(time.time() - started, 1)}
         if acao == "testar_conferencia":  # manutenção: busca por nome dentro da lista (a que confirma quem saiu), sem gravar
             info = watch._load().get(watch.clean(perfil)) or {}
             names = [str(n) for n in (payload.get("nomes") or [])][:6]
@@ -8264,6 +8430,63 @@ def build_app():
         _ig_mine_cache["v"] = (time.time(), data)
         return data
 
+    @app.get("/api/instagram/directs")
+    async def instagram_directs() -> dict:
+        """Devolve o espelho local sem bloquear a aba e agenda uma captura se estiver desatualizado."""
+        last_capture = float(app.state.instagram._direct_state.get("last_capture_at") or 0)
+        requested_capture = getattr(app.state, "instagram_direct_request_task", None)
+        if time.time() - last_capture >= 30 and (requested_capture is None or requested_capture.done()):
+            async def refresh_directs() -> None:
+                try:
+                    await app.state.instagram.capture_directs()
+                except Exception as exc:  # noqa: BLE001
+                    logger.info("INSTAGRAM_DIRECT_ON_DEMAND_SKIPPED reason=%s", type(exc).__name__)
+            app.state.instagram_direct_request_task = asyncio.create_task(refresh_directs())
+        return app.state.instagram.direct_archive()
+
+    @app.get("/api/instagram/directs/avatar/{thread_id}")
+    async def instagram_direct_avatar(thread_id: str):
+        """Foto de perfil da conversa do Direct (baixada do Instagram uma vez e guardada no PC)."""
+        from fastapi.responses import FileResponse
+        avatar = await app.state.instagram.direct_avatar_path(thread_id)
+        if avatar is None:
+            raise HTTPException(status_code=404, detail="sem_foto")
+        return FileResponse(avatar, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+
+    @app.get("/api/instagram/directs/{message_id}/audio")
+    async def instagram_direct_audio(message_id: str):
+        import mimetypes
+        from fastapi.responses import FileResponse
+        audio = app.state.instagram.direct_audio_path(message_id)
+        if audio is None:
+            raise HTTPException(status_code=404, detail="midia_local_nao_encontrada")
+        return FileResponse(audio, media_type=mimetypes.guess_type(audio.name)[0] or "application/octet-stream")
+
+    @app.get("/api/instagram/directs/{message_id}/media")
+    async def instagram_direct_media(message_id: str):
+        import mimetypes
+        from fastapi.responses import FileResponse
+        found = app.state.instagram.direct_media_info(message_id)
+        if found is None:
+            raise HTTPException(status_code=404, detail="midia_local_nao_encontrada")
+        media, _kind = found
+        return FileResponse(media, media_type=mimetypes.guess_type(media.name)[0] or "application/octet-stream")
+
+    @app.post("/api/instagram/login")
+    async def instagram_direct_login(request: Request) -> dict:
+        if (request.client.host if request.client else "") not in ("127.0.0.1", "::1"):
+            raise HTTPException(status_code=403, detail="so neste PC")
+        await _instagram_open_login()
+        return {"ok": True}
+
+    async def _instagram_direct_capture_loop() -> None:
+        while True:
+            try:
+                await app.state.instagram.capture_directs()
+            except Exception as exc:  # noqa: BLE001
+                logger.info("INSTAGRAM_DIRECT_CAPTURE_SKIPPED reason=%s detail=%s", type(exc).__name__, str(exc)[:180])
+            await asyncio.sleep(DIRECT_POLL_INTERVAL_S)
+
     @app.post("/api/instagram/painel/vigiar")
     async def instagram_panel_watch(request: Request, payload: dict = Body(default={})) -> dict:
         """Botões do painel (só deste PC): vigiar outro perfil ou parar de vigiar."""
@@ -8274,11 +8497,11 @@ def build_app():
         return watch.remove(perfil) if str(payload.get("acao") or "") == "parar" else await watch.add(perfil)
 
     @app.post("/api/manutencao/enviar_apk")
-    async def maintenance_send_apk(request: Request) -> dict:
+    async def maintenance_send_apk(request: Request, payload: dict = Body(default={})) -> dict:
         """Só deste PC: a Kira manda o APK novo do app na conversa do próprio o usuário (WhatsApp dela)."""
         if (request.client.host if request.client else "") not in ("127.0.0.1", "::1"):
             raise HTTPException(status_code=403, detail="so neste PC")
-        apk = Path("E:/KiraAndroid/build/app/outputs/apk/release/app-release.apk")
+        apk = Path("D:/KiraAndroid/build/app/outputs/apk/release/app-release.apk")
         if not apk.is_file():
             return {"ok": False, "message": "APK não encontrado."}
         import httpx as _httpx
@@ -8293,7 +8516,7 @@ def build_app():
                     pass
                 await asyncio.sleep(2)
             r = await client.post("http://127.0.0.1:5050/send-media", headers={"X-Kira-Internal": KIRA_INTERNAL_TOKEN},
-                                  json={"contact": "comigo mesmo", "path": str(apk), "caption": "Kira 1.5: barra de notificação com microfone, câmera, foto e tela (ligue em Ajustes > Avisos). Instale por cima do anterior."})
+                                  json={"contact": "comigo mesmo", "path": str(apk), "caption": str(payload.get("legenda") or "Kira: versão nova do app. Instale por cima do anterior.")[:500]})
         return r.json() if r.content else {"ok": False}
 
     @app.get("/instagram")
@@ -8353,6 +8576,24 @@ def build_app():
                         restart=lambda: request_full_restart(reason="coder_update"), send_apk=_coder_send_apk, send_file=_coder_send_file,
                         undo=lambda: app.state.claude_coder.undo())
 
+    # 2026-12-22: missões no PC (a Kira vê a tela e age até terminar; processo próprio só durante a missão)
+    from services import missao_api as _missao_api
+    _missao_m = _missao_api.register(app, only_kira=lambda r: _only_kira(r) or _coder_local(r), token=KIRA_INTERNAL_TOKEN)
+
+    def _missao_avisar(texto: str) -> None:
+        # chamado de dentro da rota (laço do servidor): agenda o envio sem esperar
+        async def _envia() -> None:
+            try:
+                await _whatsapp_text("meu numero", texto)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("MISSAO_AVISO_WHATSAPP_FALHOU reason=%s", exc)
+        try:
+            asyncio.get_running_loop().create_task(_envia())
+        except RuntimeError:
+            pass
+
+    _missao_m.avisar = _missao_avisar
+
     app.state.screen_watch = ScreenWatch(_watch_judge, _watch_done)
     app.include_router(create_screen_watch_router(app.state.screen_watch, _only_kira))
 
@@ -8362,6 +8603,8 @@ def build_app():
         app.state.screen_watch_task = asyncio.create_task(app.state.screen_watch.run_forever())
         app.state.routines_task = asyncio.create_task(app.state.routines.run_forever())
         app.state.instagram_watch_task = asyncio.create_task(app.state.instagram_watch.run_forever())
+        app.state.instagram_direct_audio_migration_task = asyncio.create_task(app.state.instagram.migrate_legacy_direct_audio())
+        app.state.instagram_direct_task = asyncio.create_task(_instagram_direct_capture_loop())
     from services.browser_task import NOTES_FILE as BROWSER_NOTES_FILE, BrowserTasks
     from services.live_browser import LiveBrowser
     from services.live_browser_api import control as live_browser_control, create_live_browser_router
@@ -8391,8 +8634,21 @@ def build_app():
         )
 
     app.state.browser_tasks = BrowserTasks(browser=app.state.live_browser, generate=_browser_task_generate, notes_file=BROWSER_NOTES_FILE)
+
+    def _browser_task_notify(texto: str) -> None:
+        async def _envia() -> None:
+            try:
+                await _whatsapp_text("meu numero", texto)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("BROWSER_TASK_AVISO_WHATSAPP_FALHOU reason=%s", exc)
+        try:
+            asyncio.get_running_loop().create_task(_envia())
+        except RuntimeError:
+            pass
+
+    app.state.browser_tasks.notify = _browser_task_notify
     app.include_router(create_live_browser_router(app.state.live_browser, app.state.browser_tasks, token_provider=lambda: KIRA_INTERNAL_TOKEN))
-    from services.instagram import Instagram
+    from services.instagram import DIRECT_POLL_INTERVAL_S, Instagram
     from services.instagram_api import LOGIN_URL as _INSTAGRAM_LOGIN_URL, create_instagram_router
 
     # Instagram pela sessão do navegador da Kira (login feito pelo o usuário na aba Internet; o Instagram recusa login automático)
@@ -8400,6 +8656,7 @@ def build_app():
         get=lambda url, headers: app.state.live_browser.session_get(url, headers),
         user_id=lambda: app.state.live_browser.session_cookie("www.instagram.com", "ds_user_id"),
         state_path=BASE_DIR / "memory" / "local" / "instagram.json",
+        graphql=lambda doc_id, variables, friendly: app.state.live_browser.instagram_graphql(doc_id, variables, friendly),
     )
 
     async def _instagram_open_login() -> None:
@@ -8573,6 +8830,14 @@ def build_app():
     # Acesso pelo celular: portão com senha na porta 3100 (a senha, só o hash, fica em configs/secure, fora do git).
     app.state.remote_settings = RemoteSettings(CONFIGS_DIR / "secure" / "remote_access.json")
     app.state.remote_gateway = RemoteGateway(app.state.remote_settings)
+    # aparelho novo ou muitas senhas erradas: aviso no celular (o portão roda no próprio laço dele, por isso a thread)
+    app.state.remote_settings.avisar = lambda t: threading.Thread(target=lambda: _vida_celular_aviso(t), daemon=True).start()
+
+    def _vida_celular_aviso(texto: str) -> None:
+        try:
+            asyncio.run_coroutine_threadsafe(app.state.notifier.send(texto, title="Kira: segurança", to="celular"), app.state.vida_loop).result(30)
+        except Exception as exc:  # noqa: BLE001
+            logger.info("REMOTE_ALERT_FAILED reason=%s", type(exc).__name__)
     # Perfis comuns do celular (até 3 com o do usuário): conversa por texto com memória separada (services/guest_chat.py)
     from services.controllers.weather import LocationStore as _GuestCity
     from services.guest_api import create_guest_router
@@ -8842,7 +9107,8 @@ def build_app():
 
     # 2026-11-10: "bloquear" nunca mais é o Win+L; o guarda de voz (nível 4) também usa o bloqueio da Kira
     app.include_router(create_security_router(token_provider=lambda: KIRA_INTERNAL_TOKEN, run_js=_evaluate_js_json,
-                                              lock=lambda: _kira_lock_now()))
+                                              lock=lambda: _kira_lock_now(),
+                                              avisar=lambda t: app.state.notifier.send(t, title="Kira: segurança", to="celular")))
     from services.kira_lock import KiraLock, create_lock_router  # tela de bloqueio da Kira (Fase 5)
     from services.kira_lock_guard import LockGuard  # bloqueio forte (Fase 1C): teclado/mouse presos, outros monitores
 
@@ -9082,9 +9348,97 @@ def build_app():
     from services.brain_api import create_brain_router
 
     app.state.brain = Brain()
+    from services import vida as _vida
+
+    def _vida_celular(texto: str) -> bool:
+        # chamado de outra thread (ela vive fora do laço do servidor)
+        try:
+            r = asyncio.run_coroutine_threadsafe(app.state.notifier.send(texto, title="Kira", to="celular"), app.state.vida_loop).result(30)
+            return bool(r.get("sent"))
+        except Exception as exc:  # noqa: BLE001
+            logger.info("VIDA_AVISO_CELULAR_FALHOU reason=%s", type(exc).__name__)
+            return False
+
+    _vida.register(app, only_kira=lambda r: _only_kira(r) or _coder_local(r),
+                   vida=_vida.Vida(app.state.brain, app.state.missoes, avisar_celular=_vida_celular))
+    # 2026-12-24: objetos 3D no lugar do orbe, jogos com o usuário e o que ela faz sozinha com isso
+    from services import jogos as _jogos, modelo3d as _modelo3d
+
+    _so_kira = lambda r: _only_kira(r) or _coder_local(r)
+    _v = app.state.vida
+    _v.modelos = _modelo3d.register(app, only_kira=_so_kira, modelos=_modelo3d.Modelos3D(dizer=_v.dizer))
+    _v.mesa = _jogos.register(app, only_kira=_so_kira, mesa=_jogos.Mesa(dizer=lambda t: _v.dizer(t, 25)), publish=app.state.panel_registry.publish)
+
+    def _vida_musica(busca: str) -> dict:
+        async def _acha() -> dict:
+            await asyncio.to_thread(_ensure_music_components, "vida")
+            achou = await asyncio.to_thread(_music_service.search_music, busca, 1)
+            if not achou:
+                return {"erro": "não achei"}
+            som = await _youtube_audio().resolve(achou[0].get("videoId"))
+            return {"titulo": str(achou[0].get("title") or som.get("title") or busca)[:120], "url": som["url"]}
+        try:
+            return asyncio.run_coroutine_threadsafe(_acha(), _v_loop()).result(60)
+        except Exception as exc:  # noqa: BLE001
+            logger.info("VIDA_MUSICA_FALHOU reason=%s", type(exc).__name__)
+            return {"erro": "o YouTube não abriu"}
+
+    def _v_loop():
+        return app.state.vida_loop
+
+    _v.musica = _vida_musica
+    _v.tocar = lambda busca: bool(asyncio.run_coroutine_threadsafe(_post_self("/api/music/play-runtime", {"query": busca}), _v_loop()).result(60).get("success"))
     app.include_router(create_brain_router(app.state.brain, token_provider=lambda: KIRA_INTERNAL_TOKEN))
+    def _vida_olho() -> dict:
+        """Ela quis olhar a sala: reconhecimento só no PC; a imagem é apagada em seguida."""
+        if _ui_state_now().get("camera_enabled"):
+            return {"ok": False, "erro": "a webcam já está ligada na conversa"}
+        try:
+            f = asyncio.run_coroutine_threadsafe(app.state.camera.look(), _v_loop()).result(45)
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "erro": type(exc).__name__}
+        if (img := app.state.camera.image_path(f.get("imagem") or "")) is not None:
+            img.unlink(missing_ok=True)
+        return f
+
+    from services.sentimentos import CORACAO as _coracao
+
+    def _vida_sente(texto: str, obra: str = "") -> dict:
+        t, falas = _v._ultima_conversa()
+        return _coracao.acontecimento(texto, conversa=falas[-6:] if time.time() - t < 1800 else [], fonte="vida", obra=obra)
+
+    def _vida_exibe(obra: Path) -> bool:
+        """Abre uma criação dela no painel Criação (cópia em Imagens\\Kira, então 'manda no WhatsApp' também funciona)."""
+        import shutil
+
+        from services.image_creation import PANEL_ID, slug
+        c = app.state.image_creator
+        c.folder.mkdir(parents=True, exist_ok=True)
+        nome = f"{slug(obra.stem)}-{int(obra.stat().st_mtime)}{'.jpg' if obra.suffix.lower() == '.jpeg' else obra.suffix.lower()}"
+        shutil.copyfile(obra, c.folder / nome)
+        c.last = {"name": nome, "prompt": "", "title": obra.stem, "shape": "quadrado", "path": str(c.folder / nome)}
+        asyncio.run_coroutine_threadsafe(app.state.panel_registry.publish({
+            "type": "open_panel", "kind": "creation", "id": PANEL_ID, "title": "Criação", "focus": True,
+            "props": {"title": obra.stem, "imageUrl": f"/api/ui/creation/file/{nome}", "name": nome, "prompt": ""}}), _v_loop()).result(10)
+        return True
+
+    _v.olho, _v.sentiu, _v.exibir = _vida_olho, _vida_sente, _vida_exibe
+    _v.mesa.sentiu = _vida_sente
     app.state.camera = CameraWatch(BASE_DIR / "cache" / "vision", RECORDINGS_DIR, on_alert=_camera_alert, on_gesture=_camera_gesture)
     app.include_router(create_camera_router(app.state.camera, publish=app.state.panel_registry.publish, token_provider=lambda: KIRA_INTERNAL_TOKEN))
+
+    if os.getenv("KIRA_TRACEMALLOC") == "1":  # 2026-12-23: diagnóstico de memória (desligado por padrão)
+        import tracemalloc as _tm
+        _tm.start(8)
+
+        @app.get("/api/debug/mem")
+        async def _debug_mem(request: Request):
+            if not _only_kira(request):
+                raise HTTPException(status_code=403)
+            snap = _tm.take_snapshot()
+            top = snap.statistics("traceback")[:12]
+            return {"total_mb": round(sum(x.size for x in snap.statistics("filename")) / 1048576, 1),
+                    "top": [{"mb": round(x.size / 1048576, 2), "n": x.count, "onde": x.traceback.format()[-6:]} for x in top]}
 
     @app.middleware("http")
     async def log_api_requests(request: Request, call_next):
@@ -9098,10 +9452,13 @@ def build_app():
             "/api/whatsapp/status",
             # 2026-11-22: consultas repetidas da interface WPF e da barra rápida (várias por segundo)
             "/api/quickbar/voz", "/api/kira-ui/state", "/api/lock/state", "/api/reminders/events", "/api/coder/voice-pending",
-            "/api/reminders/voice-pending", "/api/economy/pending-ui-reconnect", "/api/music/status", "/api/quickbar/config",
+            "/api/reminders/voice-pending", "/api/missao/voice-pending", "/api/missao/comandos", "/api/missao/evento", "/api/kira/forma", "/api/economy/pending-ui-reconnect", "/api/music/status", "/api/quickbar/config",
             "/api/tv/status", "/api/browser/state", "/api/session/mic-health", "/api/ui/system-stats",
+            # 2026-12-23: as mais frequentes do registro (5 h = 160 mil linhas, 2/s só do coder)
+            "/api/3d/estado", "/api/jogos/estado", "/api/vida/voice-pending", "/api/coder/current", "/api/ui/notices", "/api/ui/windows", "/api/agent/heartbeat", "/api/agent/telemetry",
         } or request.url.path.startswith("/api/wpf/")
-        quiet_any_method = request.url.path.startswith("/api/wpf/") or request.url.path == "/api/session/mic-health"
+        quiet_any_method = (request.url.path.startswith("/api/wpf/")
+                            or request.url.path in {"/api/session/mic-health", "/api/agent/heartbeat", "/api/agent/telemetry"})
         if request.url.path.startswith("/api"):
             if status_poll_path and (request.method == "GET" or quiet_any_method):
                 _rate_limited_log(
@@ -9293,6 +9650,14 @@ def build_app():
         from services.brain_api import index_loop
 
         app.state.brain_index_task = asyncio.create_task(index_loop(app.state.brain), name="kira-brain-index")
+        # 2026-12-23: reflexão autônoma — o cérebro dela pensa sozinho quando ocioso e tira reflexões/opiniões/vontades
+        # próprias da conversa (complementa o daily_learning, que só pega fatos do usuário). Vai pro mesmo cérebro.
+        from services.brain_reflect import reflect_loop
+
+        app.state.brain_reflect_task = asyncio.create_task(reflect_loop(app.state.brain), name="kira-brain-reflect")
+        # 2026-12-24: vida própria: ela percebe, escolhe, faz, sente e marca o próprio despertar (services/vida.py)
+        app.state.vida_loop = asyncio.get_running_loop()
+        app.state.vida_task = asyncio.create_task(app.state.vida.viver_para_sempre(), name="kira-vida")
         # 2026-11-29: aprende sozinha com a conversa do dia (fatos, pessoas, preferências, passo a passo), de 20 em 20 min
         from services.daily_learning import loop as _daily_learning_loop
 
@@ -9347,6 +9712,26 @@ def build_app():
                            lock=_kira_lock_now)
     global _quickbar_placer
     _quickbar_placer = app.state.quickbar_place
+
+    # 2026-12-23: KiraSky (missão no PC) mostra o progresso na barra rápida; se ela estava desligada, abre só durante
+    _sky_barra = {"abriu": False}
+
+    def _sky_barra_fn(ligar: bool) -> None:
+        def run() -> None:
+            try:
+                if ligar and _quickbar_win is None:
+                    _sky_barra["abriu"] = True
+                    _open_quickbar_window()
+                elif not ligar and _sky_barra["abriu"]:
+                    _sky_barra["abriu"] = False
+                    time.sleep(4)  # deixa ver o fim
+                    _close_quickbar_window()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("SKY_BARRA_FALHOU reason=%s", exc)
+        threading.Thread(target=run, name="kira-sky-barra", daemon=True).start()
+
+    if getattr(app.state, "missoes", None) is not None:
+        app.state.missoes.barra = _sky_barra_fn
 
     @app.get("/", response_class=HTMLResponse)
     async def index(request: Request):
@@ -11012,6 +11397,12 @@ def build_app():
         logger.info("UI_ROOM_CONNECTED_AGENT_ROOM_READY_PENDING room=%s", effective_room_name)
         return {"status": "ok", "state": _runtime_state_snapshot(), "debug": _session_debug_snapshot()}
 
+    @app.post("/api/agent/room-lost")
+    async def agent_room_lost(payload: dict = Body(default={})):
+        room = str(payload.get("room_name") or "").strip()
+        logger.warning("AGENT_ROOM_LOST room=%s job_id=%s", room or "<none>", payload.get("job_id") or "<none>")
+        return {"status": "ok", "redispatch": _redispatch_after_room_lost(room)}
+
     @app.post("/api/agent/error")
     async def agent_error(payload: dict = Body(default={})):
         error_text = str(
@@ -11085,7 +11476,7 @@ def build_app():
                 _AGENT_TOOLS_STATE["at"] = now_ts
             except Exception:
                 pass
-        logger.info("AGENT_HEARTBEAT_OK stage=%s pid=%s", stage, payload.get("pid", ""))
+        _rate_limited_log(f"agent_hb:{stage}", "AGENT_HEARTBEAT_OK stage=%s pid=%s", stage, payload.get("pid", ""), interval_s=60.0)
         if stage == "runtime_alive":  # agente rodando a sessão de verdade (o vigia da sala não derruba)
             _AGENT_RUNTIME_ALIVE_AT[0] = now_ts
         if recovering_from_stale:
@@ -11148,6 +11539,11 @@ def build_app():
         request_id = str(payload.get("request_id") or "").strip()
         turn_id = str(payload.get("turn_id") or "").strip()
         tool_ack = bool(payload.get("tool_ack", False))
+        # 2026-12-23: fala REAL da Kira (com transcrição) marca a hora — o orb só brilha "falando" se houver fala
+        # recente; sem som e sem transcrição (resposta vazia/bloqueada) o orb não fica aceso à toa (orb fantasma).
+        if text and not tool_ack and (speaker == "kira" or role == "assistant"):
+            global _last_assistant_voice_at
+            _last_assistant_voice_at = time.monotonic()
         if final and text and (speaker in {"user", "voce", "você"} or role == "user"):
             coder = getattr(app.state, "coder_jobs", None)  # pedido de código sem trabalho começado: começa sozinho
             if coder is not None:
@@ -12897,39 +13293,49 @@ def build_app():
             # FASE 1/4 — UM único caminho de browser por texto (mesmo dispatcher de voz).
             # Substitui os 3 handlers legados (followup/agent_command/command) que importavam
             # módulos removidos na Fase 0 e abriam caminhos paralelos conflitantes.
-            browser_result = await _chat_send_handle_browser(text, turn_id=turn_id)
-            if browser_result is not None:
-                return browser_result
-            panel_result = await _chat_send_handle_panel_command(text, turn_id=turn_id)
-            if panel_result is not None:
-                return panel_result
-            volume_result = await _chat_send_handle_volume_command(text, turn_id=turn_id)
-            if volume_result is not None:
-                return volume_result
-            local_file_result = await _chat_send_handle_local_file_command(text, turn_id=turn_id)
-            if local_file_result is not None:
-                return local_file_result
-            artifact_result = await _chat_send_handle_artifact_command(text, turn_id=turn_id)
-            if artifact_result is not None:
-                return artifact_result
-            creation_result = await _chat_send_handle_creation_task_command(text, turn_id=turn_id)
-            if creation_result is not None:
-                return creation_result
-            memory_result = await _chat_send_handle_memory_command(text, turn_id=turn_id)
-            if memory_result is not None:
-                return memory_result
-            whatsapp_result = await _chat_send_handle_whatsapp_command(text, turn_id=turn_id)
-            if whatsapp_result is not None:
-                return whatsapp_result
-            # 2026-11-21: com a sessão ligada, a Kira da voz já tem a memória; não desvia para o cérebro só de texto
-            memory_contextual_result = None
-            if not (voice_usable and os.getenv("KIRA_TEXT_TO_LIVE", "1") != "0"):
-                memory_contextual_result = await _chat_send_handle_memory_contextual_reply(text, turn_id=turn_id)
-            if memory_contextual_result is not None:
-                return memory_contextual_result
-            local_result = await _chat_send_handle_local_command(text, turn_id=turn_id)
-            if local_result is not None:
-                return local_result
+            # 2026-12-22: missão / tarefa de várias etapas vai direto para a Kira da voz (fazer_missao); os atalhos locais
+            # pegavam só um pedaço ("abre o Bloco de Notas", "salva o arquivo", "memória") e o resto se perdia
+            try:
+                from agent.core.local_command_gate import _is_multi_step_task, normalize_local_command_text
+                _missao_txt = _is_multi_step_task(normalize_local_command_text(text), text)
+            except Exception:
+                _missao_txt = False
+            if _missao_txt:
+                logger.info("CHAT_SEND_MULTI_STEP_TO_LIVE turn_id=%s", turn_id)
+            if not _missao_txt:
+                browser_result = await _chat_send_handle_browser(text, turn_id=turn_id)
+                if browser_result is not None:
+                    return browser_result
+                panel_result = await _chat_send_handle_panel_command(text, turn_id=turn_id)
+                if panel_result is not None:
+                    return panel_result
+                volume_result = await _chat_send_handle_volume_command(text, turn_id=turn_id)
+                if volume_result is not None:
+                    return volume_result
+                local_file_result = await _chat_send_handle_local_file_command(text, turn_id=turn_id)
+                if local_file_result is not None:
+                    return local_file_result
+                artifact_result = await _chat_send_handle_artifact_command(text, turn_id=turn_id)
+                if artifact_result is not None:
+                    return artifact_result
+                creation_result = await _chat_send_handle_creation_task_command(text, turn_id=turn_id)
+                if creation_result is not None:
+                    return creation_result
+                memory_result = await _chat_send_handle_memory_command(text, turn_id=turn_id)
+                if memory_result is not None:
+                    return memory_result
+                whatsapp_result = await _chat_send_handle_whatsapp_command(text, turn_id=turn_id)
+                if whatsapp_result is not None:
+                    return whatsapp_result
+                # 2026-11-21: com a sessão ligada, a Kira da voz já tem a memória; não desvia para o cérebro só de texto
+                memory_contextual_result = None
+                if not (voice_usable and os.getenv("KIRA_TEXT_TO_LIVE", "1") != "0"):
+                    memory_contextual_result = await _chat_send_handle_memory_contextual_reply(text, turn_id=turn_id)
+                if memory_contextual_result is not None:
+                    return memory_contextual_result
+                local_result = await _chat_send_handle_local_command(text, turn_id=turn_id)
+                if local_result is not None:
+                    return local_result
         except HTTPException:
             raise
         except Exception as exc:
@@ -13741,6 +14147,23 @@ def build_app():
         logger.info("WHATSAPP_MODE_ACTIVE mode=%s", saved)
         return {"success": True, "data": {"mode": saved}, "error": None}
 
+    @app.get("/api/whatsapp/reply-policy")
+    async def wa_reply_policy_get(request: Request):
+        from services.local_request import is_local_request
+        if not is_local_request(request):
+            raise HTTPException(status_code=403, detail="só no PC")
+        return {"success": True, "data": {"prefix_only": bool(load_whatsapp_runtime_config().get("prefix_only", True))}, "error": None}
+
+    @app.post("/api/whatsapp/reply-policy")
+    async def wa_reply_policy_set(request: Request, payload: dict = Body(default={} )):
+        from services.local_request import is_local_request
+        if not is_local_request(request):
+            raise HTTPException(status_code=403, detail="só no PC")
+        cfg = load_whatsapp_runtime_config()
+        cfg["prefix_only"] = bool((payload or {}).get("prefix_only", True))
+        saved = save_whatsapp_runtime_config(cfg)
+        return {"success": True, "data": {"prefix_only": saved["prefix_only"]}, "error": None}
+
     @app.get("/api/whatsapp/runtime-state")
     async def wa_runtime_state():
         if not is_optional_enabled("whatsapp"):
@@ -13960,24 +14383,59 @@ def build_app():
             return {"success": True, "data": {"enabled": False}, "error": None}
         status = await asyncio.to_thread(_read_whatsapp_bridge_status)
         messages: list = []
-        if status.get("connected"):
-            try:
-                import httpx
+        messages_available = False
+        contact_filter = str(request.query_params.get("contact") or "").strip()
+        search_query = str(request.query_params.get("q") or "").strip()[:120]
+        try:
+            import httpx
 
-                async with httpx.AsyncClient(timeout=3.0) as client:
-                    resp = await client.get("http://127.0.0.1:5050/messages/recent", params={"all": 1}, headers=_whatsapp_bridge_headers())
-                    if resp.status_code == 200:
-                        messages = resp.json().get("messages") or []
-            except Exception:
-                messages = []
+            params = {"contact": contact_filter, "limit": 200} if contact_filter else {"all": 1}
+            async with httpx.AsyncClient(timeout=7.0) as client:
+                resp = await client.get("http://127.0.0.1:5050/messages/recent", params=params, headers=_whatsapp_bridge_headers())
+            if resp.status_code == 200:
+                messages = resp.json().get("messages") or []
+                messages_available = True
+            else:
+                logger.info("WHATSAPP_OVERVIEW_MESSAGES_UNAVAILABLE status=%d contact_filter=%s", resp.status_code, bool(contact_filter))
+        except Exception as exc:
+            logger.info("WHATSAPP_OVERVIEW_MESSAGES_FAILED reason=%s contact_filter=%s", type(exc).__name__, bool(contact_filter))
         contacts = load_whatsapp_contacts().get("contacts") or []
-        overview = build_overview(status, messages, contacts, mode=get_whatsapp_mode(), now=datetime.now().astimezone(), full_contact=str(request.query_params.get("contact") or ""))
+        overview = build_overview(status, messages, contacts, mode=get_whatsapp_mode(), now=datetime.now().astimezone(), full_contact=contact_filter, search_query=search_query)
+        overview["messages_available"] = messages_available
         overview["secretary"] = app.state.whatsapp_secretary.status()  # quantas respondeu hoje e com quem (sem o texto)
         return {"success": True, "data": {"enabled": True, **overview}, "error": None}
 
+    @app.get("/api/whatsapp/search")
+    async def wa_search(request: Request):
+        """Pesquisa local, somente leitura, no histórico recente da ponte do WhatsApp."""
+        from services.local_request import is_local_request
+        from services.whatsapp_overview import build_overview
+
+        if not is_local_request(request):
+            raise HTTPException(status_code=403, detail="origem nao autorizada")
+        query = str(request.query_params.get("q") or "").strip()[:120]
+        if len(query) < 2:
+            return {"success": True, "data": {"available": True, "results": [], "total": 0}, "error": None}
+        if not is_optional_enabled("whatsapp") or not is_whatsapp_enabled() or not _is_whatsapp_process_running():
+            return {"success": True, "data": {"available": False, "results": [], "total": 0}, "error": None}
+        messages: list = []
+        available = False
+        try:
+            import httpx
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                resp = await client.get("http://127.0.0.1:5050/messages/recent", params={"all": 1}, headers=_whatsapp_bridge_headers())
+            if resp.status_code == 200:
+                messages = resp.json().get("messages") or []
+                available = True
+        except Exception as exc:
+            logger.info("WHATSAPP_SEARCH_FAILED reason=%s", type(exc).__name__)
+        contacts = load_whatsapp_contacts().get("contacts") or []
+        result = build_overview({}, messages, contacts, mode="", now=datetime.now().astimezone(), search_query=query)
+        return {"success": True, "data": {"available": available, "results": result["search_results"], "total": result["search_total"]}, "error": None}
+
     @app.get("/api/whatsapp/media/{name}")
     async def wa_media(name: str, request: Request):
-        """Foto (jpg) ou áudio da conversa do WhatsApp; o áudio (ogg/opus) vira mp3 uma vez para a interface tocar."""
+        """Foto, vídeo ou áudio do WhatsApp; o áudio (ogg/opus) vira mp3 para a interface tocar."""
         from fastapi.responses import FileResponse
         from services.local_request import is_local_request
         from services.whatsapp_overview import MEDIA_NAME
@@ -13992,6 +14450,8 @@ def build_app():
             raise HTTPException(status_code=404, detail="arquivo nao encontrado")
         if name.endswith(".jpg"):
             return FileResponse(source, media_type="image/jpeg")
+        if name.endswith(".mp4"):
+            return FileResponse(source, media_type="video/mp4")
         target = folder / (source.stem + ".mp3")
         if not target.is_file():
             from services.music_fallback import find_ffmpeg
@@ -14861,6 +15321,57 @@ def build_app():
     @app.on_event("startup")
     async def _start_wa_watch() -> None:
         asyncio.ensure_future(_wa_watch_loop())
+
+    # ---------- Diário do dia (2026-12-18): o que chegou no WhatsApp, resumido, só local ----------
+    async def _day_journal_loop() -> None:
+        """Fila 'journal' da ponte (só dela, não disputa com aviso/agente) -> data/day_journal/AAAA-MM-DD.jsonl."""
+        import httpx
+        from services import day_journal
+
+        while True:
+            await asyncio.sleep(10.0)
+            if not is_whatsapp_enabled() or not _is_whatsapp_process_running():
+                continue
+            try:
+                async with httpx.AsyncClient(timeout=3.0) as client:
+                    resp = await client.get("http://127.0.0.1:5050/messages/new/journal", headers=_whatsapp_bridge_headers())
+                items = (resp.json().get("messages") or []) if resp.status_code == 200 else []
+            except Exception:  # noqa: BLE001 - ponte reiniciando
+                continue
+            for item in items:
+                try:
+                    await asyncio.to_thread(day_journal.note_whatsapp_message, item)
+                except Exception as exc:  # noqa: BLE001
+                    logger.info("DAY_JOURNAL_WRITE_FAILED reason=%s", type(exc).__name__)
+
+    @app.on_event("startup")
+    async def _start_day_journal() -> None:
+        asyncio.ensure_future(_day_journal_loop())
+
+    @app.get("/api/day-journal")
+    async def day_journal_get(request: Request, sensivel: int = 0) -> dict:
+        """A voz consulta o diário do dia (só a Kira/local)."""
+        if not _local_or_kira(request):
+            raise HTTPException(status_code=403, detail="so a Kira")
+        from services import day_journal
+        return {"ok": True, "resumo": await asyncio.to_thread(day_journal.digest, include_sensitive=bool(sensivel))}
+
+    @app.get("/api/day-journal/topic")
+    async def day_journal_topic(request: Request) -> dict:
+        """Proatividade: frase curta com o que ainda não foi comentado (nunca sensível)."""
+        if not _local_or_kira(request):
+            raise HTTPException(status_code=403, detail="so a Kira")
+        from services import day_journal
+        entries = await asyncio.to_thread(day_journal.pending_topics)
+        return {"ok": True, "ids": [e.get("id") for e in entries], "texto": day_journal.topic_line(entries)}
+
+    @app.post("/api/day-journal/mentioned")
+    async def day_journal_mentioned(request: Request, payload: dict = Body(default={})) -> dict:
+        if not _local_or_kira(request):
+            raise HTTPException(status_code=403, detail="so a Kira")
+        from services import day_journal
+        await asyncio.to_thread(day_journal.mark_mentioned, [str(i) for i in (payload.get("ids") or [])][:20])
+        return {"ok": True}
 
     @app.post("/api/whatsapp/avisar")
     async def wa_watch_toggle(request: Request, payload: dict = Body(default={})) -> dict:
@@ -17408,10 +17919,27 @@ def _write_window_state(state):
                 pass
 
 
+_last_assistant_voice_at = 0.0  # 2026-12-23: hora (monotonic) da última transcrição real da Kira
+_orb_speaking_since = 0.0        # quando o agent_state entrou em "speaking"
+_orb_prev_agent = ""             # agent_state do poll anterior (para detectar a entrada em speaking)
+
+
 def _orb_voice_state() -> str:
-    """2026-11-21: estado para o orb/barra: 'user_speaking' enquanto o usuário fala (antes o orb só sabia 'listening')."""
+    """2026-11-21: estado para o orb/barra: 'user_speaking' enquanto o usuário fala (antes o orb só sabia 'listening').
+    2026-12-23: anti-orb-fantasma — se diz "speaking" mas não houve fala real (transcrição) há alguns segundos,
+    é resposta vazia/bloqueada; mostra "thinking" (orb calmo) em vez do brilho de fala."""
+    global _orb_speaking_since, _orb_prev_agent
     snap = _runtime_state_snapshot()
     agent = str(snap.get("agent_state") or "")
+    now = time.monotonic()
+    if agent == "speaking":
+        if _orb_prev_agent != "speaking":
+            _orb_speaking_since = now
+        # 3 s de folga para a fala/transcrição começar; sem transcrição nova desde o início = fantasma
+        if (now - _orb_speaking_since) > 3.0 and _last_assistant_voice_at < _orb_speaking_since:
+            _orb_prev_agent = agent
+            return "thinking"
+    _orb_prev_agent = agent
     if str(snap.get("user_state") or "") == "speaking" and agent != "speaking":
         return "user_speaking"
     return agent
@@ -17762,6 +18290,9 @@ WEBENGINE_FORCED_GPU_RASTER_FLAGS = ("--ignore-gpu-blocklist", "--enable-gpu-ras
 def _apply_webengine_gpu_flags() -> None:
     """KIRA_GPU_RASTER=1 força o raster na GPU (só para placas fora da blocklist do Chromium)."""
     wanted = list(WEBENGINE_RASTER_THREAD_FLAGS)
+    # 2026-12-23: deixa a página limpar a memória sozinha (gc() a cada 3 min no index.html). Escondida, o V8 quase
+    # não coleta: em 5 h a página chegava a ~600 MB; uma coleta derruba 31->6 MB de JS e ~30 MB do processo.
+    wanted.append("--js-flags=--expose-gc")
     if str(os.getenv("KIRA_UI", "")).strip().lower() == "wpf":
         # 2026-11-22: na interface WPF a janela web fica ESCONDIDA o tempo todo; sem isto o Chromium a "desacelera"
         # (telinha da webcam/tela a ~1 quadro por segundo, cronômetros a 1 por segundo).

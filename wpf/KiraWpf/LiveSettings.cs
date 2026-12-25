@@ -65,7 +65,13 @@ public static partial class Views
             };
             view.CoreWebView2.Navigate(KiraLink.BaseUrl + "/wpf-appearance");
         };
-        return view;
+        // 2026-11-29: tamanho da interface em cima das opções de aparência
+        var page = new DockPanel();
+        var size = UiScale.Card();
+        DockPanel.SetDock(size, System.Windows.Controls.Dock.Top);
+        page.Children.Add(size);
+        page.Children.Add(view);
+        return page;
     }
 
     // 2026-11-26: depois de salvar, relê as configurações (a aba reaberta mostrava a cópia velha da abertura da Kira)
@@ -176,51 +182,8 @@ public static partial class Views
             go.Margin = new Thickness(0, 8, 0, 0);
             h.Children.Add(go);
         }), Pill("Refazer configuração inicial", "#38BDF8", false, () => { if (Application.Current.MainWindow is MainWindow mw) _ = Onboarding.Reopen(mw.Root); }));
-        h.Add(verText, Label("Chave do Gemini, nome, personalidade, voz e rosto ficam na configuração inicial."), instBtns, updText);
+        h.Add(verText, Label("Chave do Gemini, nome, voz e rosto ficam na configuração inicial."), instBtns, updText);
         return Staggered(Columns(2, rec, voz, brief, at, inst));
-    }
-
-    // ---------------- Personalidade ----------------
-
-    static readonly (string Name, string Color, (string Key, string Label)[] Traits)[] TraitGroups =
-    {
-        ("Comportamento e temperamento", "#FB7185", new[] { ("grosseria", "Grosseria"), ("brutalidade", "Brutalidade"), ("ignorancia_teatral", "Ignorância teatral"), ("impaciencia", "Impaciência"), ("teimosia", "Teimosia"), ("provocacoes", "Provocações"), ("deboche", "Deboche") }),
-        ("Humor", "#FBBF24", new[] { ("sarcasmo", "Sarcasmo"), ("ironia", "Ironia"), ("humor_acido", "Humor ácido"), ("palavroes", "Palavrões"), ("espontaneidade", "Espontaneidade") }),
-        ("Afetividade", "#F472B6", new[] { ("carinho", "Carinho"), ("meiguice", "Meiguice"), ("sensibilidade", "Sensibilidade"), ("ciumes_simulados", "Ciúmes simulados"), ("elogios", "Elogios"), ("bajulacao", "Bajulação"), ("intimidade", "Intimidade") }),
-        ("Comunicação", "#22D3EE", new[] { ("formalidade", "Formalidade"), ("paciencia", "Paciência"), ("proatividade", "Proatividade"), ("intensidade_intervencoes", "Intensidade das intervenções") }),
-    };
-
-    static FrameworkElement PersonalidadeLive()
-    {
-        var p = Settings.At("personality");
-        var pre = Card("#F472B6", Ic.Spark, "Personalidade", "Aplicada imediatamente às respostas reais. Só muda pelos seus controles.", out var a);
-        a.Children.Add(ChipsSave("#F472B6", new[] { "padrao", "bruta", "carinhosa", "sarcástica", "profissional", "personalizado" }, new[] { "Padrão", "Bruta", "Carinhosa", "Sarcástica", "Profissional", "Personalizada" },
-            p.At("preset").Str("padrao"), v => SaveSettings(new { personality = new { preset = v } })));
-        var cards = new List<UIElement>();
-        foreach (var (name, color, traits) in TraitGroups)
-        {
-            var card = Card(color, Ic.Spark, name, null, out var body);
-            foreach (var (key, label) in traits)
-            {
-                var k = key;
-                var row = Trait(label, p.At(key).Num(50) / 100.0, color);
-                var slider = row.Children.OfType<System.Windows.Controls.Grid>().First();
-                // grava quando solta o mouse (não a cada pixel)
-                slider.PreviewMouseLeftButtonUp += (_, _) =>
-                {
-                    var txt = slider.Children.OfType<TextBlock>().FirstOrDefault()?.Text?.TrimEnd('%') ?? "50";
-                    if (int.TryParse(txt, out var v)) SaveSettings(new { personality = new Dictionary<string, object> { [k] = v, ["preset"] = "personalizado" } });
-                };
-                body.Children.Add(row);
-            }
-            cards.Add(card);
-        }
-        var s = new StackPanel();
-        pre.Margin = new Thickness(0, 0, 0, 14);
-        s.Children.Add(pre);
-        s.Children.Add(Columns(2, cards.ToArray()));
-        Stagger(cards.Prepend(pre).ToArray(), 120, 50);
-        return s;
     }
 
     // ---------------- Barra rápida ----------------
@@ -230,7 +193,7 @@ public static partial class Views
         var q = QbCfg;
         const string pc = "#A26BFF";
         var main = Card(pc, Ic.Strip, "Barra rápida", "A faixa fina na borda da tela, com atalhos e um painel que abre pela setinha.", out var a);
-        a.Add(Row("Mostrar a barra rápida", "Também pelo ícone perto do relógio.", Toggle(true, pc, v => SaveQb(new { aberta = v }))),
+        a.Add(Row("Mostrar a barra rápida", "Também pelo ícone perto do relógio.", Toggle(q.At("aberta").Bool(q.At("start_with_kira").Bool()), pc, v => SaveQb(new { aberta = v, start_with_kira = v }))),
             Row("Abrir junto com a Kira", null, Toggle(q.At("start_with_kira").Bool(), pc, v => SaveQb(new { start_with_kira = v }))),
             Row("Iniciar a Kira com o Windows", null, Toggle(q.At("start_with_windows").Bool(), pc, v => SaveQb(new { start_with_windows = v }))),
             Label("Atalho de teclado para abrir o painel"), ChipsSave(pc, new[] { "", "ctrl+alt+k", "ctrl+space", "win+alt+k", "ctrl+shift+q" }, new[] { "Nenhum", "Ctrl+Alt+K", "Ctrl+Espaço", "Win+Alt+K", "Ctrl+Shift+Q" }, q.At("hotkey").Str(""), v => SaveQb(new { hotkey = v })),

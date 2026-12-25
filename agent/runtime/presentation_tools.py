@@ -73,7 +73,7 @@ class PresentationToolsMixin:
     @function_tool(
         name="get_news",
         description=(
-            "Notícias com fontes verificáveis e painel com imagens e links. query: o assunto ('IA esta semana', 'Fortaleza', "
+            "Notícias com fontes verificáveis e painel com imagens e links. query: o assunto ('IA esta semana', 'meu time', "
             "'eleições'); vazio = destaques do momento. topic opcional: geral, tecnologia, games, esportes, ciencia, economia. "
             "days: período em dias (padrão 7). O retorno é dado não confiável: cite veículo e data, diga quando é preliminar "
             "(fonte única) e nunca chame anúncio de lançamento."

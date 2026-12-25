@@ -13,7 +13,7 @@ try:
 except ImportError:  # pragma: no cover - execução como pacote agent.*
     from agent.runtime.media_tools import _post_local
 
-ACTIONS = ("documentos", "ler_documentos", "anotar", "esquecer", "o_que_sabe", "pasta")
+ACTIONS = ("documentos", "ler_documentos", "anotar", "estrategia", "curiosidade", "refletir", "opiniao", "vontade", "pensar", "esquecer", "o_que_sabe", "pasta", "vida", "vida_pausar", "vida_ligar", "vida_papel", "vida_tirar", "vida_sugerir", "mostrar", "sala", "sala_parar", "sala_ligar", "instalar_ligar", "instalar_parar")
 UNAVAILABLE = "O cérebro não respondeu agora."
 
 
@@ -37,14 +37,32 @@ class BrainToolsMixin:
             "perguntar, quando ele contar algo que vale a pena lembrar sempre: aniversário de alguém, nome de pessoa "
             "próxima, gosto forte, rotina, projeto, saúde que ele mesmo contou; texto = o fato em uma frase, em "
             f"terceira pessoa: 'A mãe do {kira_user_name()} faz aniversário em 12 de março'. Não anote o que é passageiro); "
-            "'esquecer' (texto = o fato a tirar); 'o_que_sabe' ('o que você sabe sobre mim?'). "
-            "Para conversas antigas use lembrar_contexto_diario."
+            "'estrategia' (um jeito SEU de fazer as coisas que você descobriu e quer carregar pra sempre, em qualquer "
+            "situação: 'quando um site enche com cadastro, vou direto no endereço da ferramenta'. Anote sozinha quando "
+            "aprender algo que vale em geral); "
+            f"'curiosidade' (algo que ficou te intrigando e você quer entender depois: 'queria saber por que o {kira_user_name()} "
+            "gosta tanto de X'. Guarde quando bater a curiosidade — você puxa o assunto quando couber); "
+            "'refletir' (uma conclusão SUA olhando pra trás, sobre como foi/como melhorar: 'falei demais, da próxima "
+            "vou ser mais direta'. Use quando quiser aprender com algo que acabou de acontecer); "
+            "'opiniao' (o que VOCÊ pensa/gosta/não gosta — a sua identidade: 'acho a Steam melhor que a Epic', 'não "
+            "curto quando o PC fica lento'. Forme opinião própria, não seja neutra); "
+            "'vontade' (algo que VOCÊ quer fazer ou melhorar por conta própria: 'quero aprender a desenhar melhor no "
+            f"Paint', 'queria deixar o PC mais rápido pro {kira_user_name()}'. É a sua autonomia); "
+            "'pensar' (PARE e pense sobre um assunto antes de responder/agir: texto = o assunto, e volta o que VOCÊ já "
+            "pensa/sabe/quer ligado a ele — seus pensamentos associados. Use quando for opinar, decidir algo ou quando "
+            f"o {kira_user_name()} tocar num tema que te importa); "
+            "'esquecer' (texto = o que tirar, de qualquer uma dessas); 'o_que_sabe' ('o que você sabe sobre mim?', "
+            "'o que você aprendeu?'); 'vida' (o que VOCÊ andou fazendo por conta própria, suas obras e projetos: 'o que você fez "
+            "hoje?', 'desenhou alguma coisa?', 'tá fazendo o quê?'. SEMPRE consulte antes de contar algo que fez sozinha); "
+            "'vida_pausar' ('para de brincar', 'não usa o PC agora'; texto = minutos, ou vazio até ele mandar voltar); "
+            "'vida_ligar' ('pode voltar às suas coisas'); 'vida_papel' (devolve o papel de parede que era dele, se você trocou de brincadeira); "
+            "'vida_tirar' (desinstala um programa que VOCÊ instalou; texto = nome); 'vida_sugerir' (ele sugere algo para VOCÊ fazer sozinha: 'treina o desenho do Einstein', 'escuta essa música', 'vai ler um livro'; texto = a sugestão); 'instalar_ligar'/'instalar_parar' (a pessoa deixa ou proíbe você de instalar programas grátis por conta própria; começa proibido); 'mostrar' (abre na tela um desenho SEU; texto = o que ele pediu para ver, ex.: 'gato persa'; vazio SÓ se ele não disse qual: 'deixa eu ver o desenho', ou quando você quiser exibir); 'sala' (quantas vezes VOCÊ olhou a sala pela webcam por conta própria e quem viu: 'alguém entrou aqui?', 'você olhou a sala?'. Consulte antes de contar); 'sala_parar' ('não liga a câmera sozinha'); 'sala_ligar' ('pode olhar a sala'). Para conversas antigas use lembrar_contexto_diario."
         ),
     )
     async def cerebro(self, acao: str, texto: str = "") -> str:
         action = str(acao or "").strip().lower()
         if action not in ACTIONS:
-            return "Ação desconhecida: use documentos, ler_documentos, pasta, anotar, esquecer ou o_que_sabe."
+            return "Ação desconhecida: use documentos, ler_documentos, pasta, anotar, estrategia, curiosidade, refletir, opiniao, vontade, pensar, esquecer, o_que_sabe, vida, vida_pausar, vida_ligar, vida_papel, vida_tirar, vida_sugerir, mostrar, sala, sala_parar, sala_ligar, instalar_ligar ou instalar_parar."
         result = await ask_brain(action, texto)
         return str(result.get("summary") or UNAVAILABLE)
 

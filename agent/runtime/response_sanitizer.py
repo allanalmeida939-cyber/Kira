@@ -45,7 +45,7 @@ _LEADING_INTERNAL_SENTENCE_PATTERNS = tuple(
     )
 )
 
-# Negrito de markdown que o Gemini escreve na transcrição ("**Clima:** em Fortaleza..."): a tela mostrava os asteriscos.
+# Negrito de markdown que o Gemini escreve na transcrição ("**Clima:** em São Paulo..."): a tela mostrava os asteriscos.
 _MARKDOWN_BOLD_RE = re.compile(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1")
 
 _MULTISPACE_RE = re.compile(r"[ \t]{2,}")

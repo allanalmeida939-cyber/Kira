@@ -417,6 +417,16 @@ class LiveBrowser:
                 return await action(page)
             except Exception as exc:
                 if "closed" in str(exc).lower() and (self._context is None or page.is_closed()):
+                    # 2026-12-22: a aba fechou (o site fechou a janela / trocou de aba) com o navegador vivo: reabre uma
+                    # página e tenta a ação de novo antes de desistir (a criação de conta no Google morria aqui)
+                    if self._context is not None:
+                        try:
+                            nova = await self._ensure()
+                            if nova is not page and not nova.is_closed():
+                                logger.info("LIVE_BROWSER_PAGE_REOPENED_RETRY")
+                                return await action(nova)
+                        except Exception:  # noqa: BLE001
+                            pass
                     raise BrowserClosed("o navegador fechou no meio da ação") from exc
                 raise
 
@@ -436,6 +446,13 @@ class LiveBrowser:
                     await page.close()
                 except Exception:  # noqa: BLE001
                     pass
+                # 2026-12-23: o vigia do Instagram usa a cada ~14 s, então o fechamento ocioso nunca chegava e o
+                # driver do Playwright crescia (505 MB em 5 h). Recicla a cada 150 usos se ninguém está olhando.
+                self._hidden_jobs = getattr(self, "_hidden_jobs", 0) + 1
+                if self._hidden_jobs >= 150 and self.viewers <= 0 and not self._background:
+                    self._hidden_jobs = 0
+                    logger.info("LIVE_BROWSER_RECYCLE reason=hidden_jobs")
+                    await self._close()
         return await self._call(job, timeout)
 
     async def cookies(self, url: str) -> list[dict[str, Any]]:
@@ -578,7 +595,23 @@ class LiveBrowser:
                     except Exception:
                         await locator.select_option(value=value)
                 else:
-                    await locator.fill(value)
+                    editavel = await locator.evaluate(
+                        "(el) => el.isContentEditable || ['input','textarea'].includes(el.tagName.toLowerCase())")
+                    if editavel:
+                        await locator.fill(value)
+                    else:
+                        # 2026-12-22: menu próprio do site (ex.: "Mês" no cadastro do Google = div role=combobox com
+                        # opções role=option): abre o menu e clica na opção com esse texto
+                        import re as _re
+                        await locator.click()
+                        await page.wait_for_timeout(350)
+                        padrao = _re.compile(r"^\s*" + _re.escape(value.strip()) + r"\s*$", _re.I)
+                        opc = page.get_by_role("option", name=padrao)
+                        if not await opc.count():
+                            opc = page.get_by_role("option", name=_re.compile(_re.escape(value.strip()), _re.I))
+                        if not await opc.count():
+                            opc = page.locator("[role=listbox] li, [role=menu] [role=menuitem], ul li").filter(has_text=padrao)
+                        await opc.first.click(timeout=4000)
             elif kind == "check":
                 await locator.check()
             elif kind == "uncheck":
@@ -652,6 +685,61 @@ class LiveBrowser:
             return int(result[0]), result[1]
 
         return await self._call(job, 30.0)
+
+    async def instagram_graphql(self, doc_id: str, variables: dict[str, Any], friendly_name: str) -> tuple[int, Any]:
+        """Run a read-only persisted Instagram web query inside its logged-in browser session."""
+        async def job() -> tuple[int, Any]:
+            await self._ensure()
+            host = "www.instagram.com"
+            cookies = {item["name"]: item["value"] for item in await self._context.cookies(f"https://{host}/")}
+            page = self._background.get(host)
+            if page is None or page.is_closed():
+                self._opening_background = True
+                try:
+                    page = await self._context.new_page()
+                finally:
+                    self._opening_background = False
+                self._background[host] = page
+                await self._fix_user_agent(page, await self._context.new_cdp_session(page))
+            if "instagram.com/direct/inbox" not in str(page.url):
+                await page.goto("https://www.instagram.com/direct/inbox/", wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+            result = await page.evaluate(
+                r"""async ([docId, variables, friendly, cookieData]) => {
+                    const html = document.documentElement?.innerHTML || '';
+                    const get = (pattern) => (html.match(pattern) || [])[1] || '';
+                    const dtsg = get(/\"DTSGInitialData\",\[\],\{\"token\":\"([^\"]+)\"/);
+                    const lsd = get(/\"LSD\",\[\],\{\"token\":\"([^\"]+)\"/);
+                    const hs = get(/\"haste_session\":\"([^\"]+)\"/);
+                    const rev = get(/\"__spin_r\":([0-9]+)/);
+                    const spinB = get(/\"__spin_b\":\"([^\"]+)\"/) || 'trunk';
+                    const spinT = get(/\"__spin_t\":([0-9]+)/);
+                    if (!dtsg || !lsd || !hs || !rev || !spinT) return [0, {error_type:'instagram_session_tokens_missing', missing:{dtsg:!dtsg,lsd:!lsd,haste:!hs,revision:!rev,spin_time:!spinT}, url:location.pathname}];
+                    if (variables.device_id_for_iris_subscription && cookieData.ig_did) variables.device_id_for_iris_subscription = cookieData.ig_did;
+                    const form = new URLSearchParams({
+                        av: (decodeURIComponent(cookieData.rur || '').split(',')[1] || cookieData.ds_user_id || '0'), __d:'www', __user:'0', __a:'1', __req:'1',
+                        __hs:hs, dpr:'1', __ccg:'MODERATE', __rev:rev, __comet_req:'7',
+                        __spin_r:rev, __spin_b:spinB, __spin_t:spinT, fb_dtsg:dtsg,
+                        jazoest:'2' + [...dtsg].reduce((n,c)=>n+c.charCodeAt(0),0), lsd,
+                        server_timestamps:'true', fb_api_caller_class:'RelayModern',
+                        fb_api_req_friendly_name:friendly,
+                        variables:JSON.stringify(variables), doc_id:docId
+                    });
+                    const response = await fetch('https://www.instagram.com/api/graphql', {
+                        method:'POST', credentials:'include', body:form,
+                        headers:{'X-CSRFToken':cookieData.csrftoken || '', 'X-FB-LSD':lsd,
+                            'X-FB-Friendly-Name':friendly, 'X-ASBD-ID':'359341',
+                            'X-IG-App-ID':'936619743392459', 'X-IG-D':'www', 'X-WebDeviceId':cookieData.ig_did || '',
+                            'X-Requested-With':'XMLHttpRequest'}
+                    });
+                    const text = await response.text();
+                    try { return [response.status, JSON.parse(text.startsWith('for (;;);') ? text.slice(9) : text)]; }
+                    catch (_) { return [response.status, {error_type:'instagram_non_json_response'}]; }
+                }""",
+                [str(doc_id), variables, friendly_name, {"ds_user_id": cookies.get("ds_user_id", ""), "rur": cookies.get("rur", ""), "ig_did": cookies.get("ig_did", ""), "csrftoken": cookies.get("csrftoken", "")}],
+            )
+            return int(result[0]), result[1]
+
+        return await self._call(job, 45.0)
 
     async def session_cookie(self, host: str, name: str) -> str:
         async def job() -> str:

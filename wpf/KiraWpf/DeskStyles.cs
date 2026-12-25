@@ -29,16 +29,19 @@ public partial class MainWindow
     /// <summary>Prévia paginada: "Modelo 2 de 4 · Manchete", o widget de verdade, ◀ ▶ e o botão de usar.</summary>
     private Border DeskPager(DeskItem w, int start, string action, Action<int> pick)
     {
-        var names = DeskStyleNamesFor(w.Kind);
-        var page = Math.Clamp(start, 1, 4);
+        // 2026-12-20: 5º modelo "Overview" (clima, notícias, cotações, música); os widgets novos só têm ele
+        var names = DeskStyleNamesFor(w.Kind).Append("Overview").ToArray();
+        var first = OverviewOnly.Contains(w.Kind) ? 5 : 1;
+        var count = OverviewOnly.Contains(w.Kind) ? 1 : OverviewToo.Contains(w.Kind) ? 5 : 4;
+        var page = Math.Clamp(start, first, first + count - 1);
         var title = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Hex("#F0ABFC") };
         var host = new Border { Width = 262, MinHeight = 150 };
         var dots = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
         async void Show()
         {
-            title.Text = $"Modelo {page} de 4 · {names[page - 1]}";
+            title.Text = count == 1 ? "Modelo Overview" : $"Modelo {page} de {count} · {names[page - 1]}";
             dots.Children.Clear();
-            for (var i = 1; i <= 4; i++) dots.Children.Add(new Ellipse { Width = 7, Height = 7, Margin = new Thickness(3, 0, 3, 0), Fill = Hex(i == page ? "#F0ABFC" : "#4B3F6B") });
+            for (var i = first; i < first + count; i++) dots.Children.Add(new Ellipse { Width = 7, Height = 7, Margin = new Thickness(3, 0, 3, 0), Fill = Hex(i == page ? "#F0ABFC" : "#4B3F6B") });
             var (mini, _, body, _) = BuildDeskFrame(w, page);
             mini.Tag = null;
             mini.IsHitTestVisible = false;
@@ -51,7 +54,7 @@ public partial class MainWindow
             b.MouseEnter += (_, _) => b.Background = BA("#A855F7", 0x66);
             b.MouseLeave += (_, _) => b.Background = BA("#A855F7", 0x30);
             b.MouseLeftButtonDown += (_, e) => e.Handled = true;
-            b.MouseLeftButtonUp += (_, e) => { e.Handled = true; page = (page + step + 3) % 4 + 1; Show(); };
+            b.MouseLeftButtonUp += (_, e) => { e.Handled = true; page = first + ((page - first + step + count) % count); Show(); };
             return b;
         }
         var row = new DockPanel();

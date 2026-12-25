@@ -59,6 +59,21 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        // 2026-11-29: tamanho da interface (Ajustes > Aparência > Tamanho; Ctrl + roda do mouse; Ctrl + 0 volta ao normal)
+        UiScale.Apply(Root);
+        PreviewMouseWheel += (_, e) =>
+        {
+            if ((System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Control) == 0) return;
+            e.Handled = true;
+            UiScale.Set(UiScale.Percent + (e.Delta > 0 ? 5 : -5));
+        };
+        PreviewKeyDown += (_, e) =>
+        {
+            if ((System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Control) == 0) return;
+            if (e.Key is System.Windows.Input.Key.D0 or System.Windows.Input.Key.NumPad0) { UiScale.Set(100); e.Handled = true; }
+            else if (e.Key is System.Windows.Input.Key.OemPlus or System.Windows.Input.Key.Add) { UiScale.Set(UiScale.Percent + 10); e.Handled = true; }
+            else if (e.Key is System.Windows.Input.Key.OemMinus or System.Windows.Input.Key.Subtract) { UiScale.Set(UiScale.Percent - 10); e.Handled = true; }
+        };
         RenderGuard.Watch(this);  // abriu em branco (placa de vídeo com problema) = se reabre pelo processador
         // 2026-11-21: telinha da webcam/tela arrasta pelo cabeçalho; ela e a transcrição mudam de tamanho pelo canto
         Views.Draggable(PreviewBox, PreviewHead, "preview");
@@ -81,14 +96,9 @@ public partial class MainWindow : Window
         // 2026-11-22: a janela nascia branca por um instante (antes do primeiro desenho do céu/orb): só aparece desenhada
         Root.Opacity = 0;
         ContentRendered += async (_, _) => { await Task.Delay(350); Root.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(300))); };
-        Loaded += async (_, _) =>
-        {
-            PlayEntrance();
-            await StartOrbAsync();
-            if (_kiraMode) StartKira();
+        Loaded += async (_, _) => { PlayEntrance(); await StartOrbAsync(); if (_kiraMode) StartKira(); SetOrbFpsDivider(2); CacheGlowEffects();
             if (Environment.GetCommandLineArgs().Contains("--previa-boasvindas")) Onboarding.ShowPreview(Root);
-            if (Environment.GetCommandLineArgs().Contains("--previa-conexoes")) Views.ShowConnectPreview(Root);  // prévia do passo 8  // prévia das telas: sem servidor, sem gravar
-        };
+            if (Environment.GetCommandLineArgs().Contains("--previa-conexoes")) Views.ShowConnectPreview(Root); };
         Closing += (_, e) =>
         {
             if (_link is null || _closing)
@@ -156,7 +166,11 @@ public partial class MainWindow : Window
             core.SetVirtualHostNameToFolderMapping("kira.local", folder, CoreWebView2HostResourceAccessKind.Allow);
             core.WebMessageReceived += async (_, e) =>
             {
-                if (e.TryGetWebMessageAsString() == "pronto")
+                var orbMsg = e.TryGetWebMessageAsString();
+                // 2026-12-22: transformação orbe <-> humanoide a 60 quadros/s (só durante ela; o resto segue a 30)
+                if (orbMsg.StartsWith("fpsreal:")) { OrbLog("orb " + orbMsg); return; } // 2026-12-24: FPS medido na cena, a cada 30 s
+                if (orbMsg is "fps:alto" or "fps:normal") { _fpsAlto = orbMsg == "fps:alto"; _energia = ""; UpdateEnergia(); return; }
+                if (orbMsg == "pronto")
                 {
                     _orbReady = true;
                     // 2026-11-26: a cor escolhida em Aparência vale aqui também (orbe e céu)
@@ -170,15 +184,66 @@ public partial class MainWindow : Window
                             await Orb.CoreWebView2.ExecuteScriptAsync($"window.kiraSetLook && kiraSetLook({JsonSerializer.Serialize(new { orb = ((JsonElement?)prefs).At("orb").Str("nuvem"), bg = ((JsonElement?)prefs).At("bg").Str("galaxy"), ui = ((JsonElement?)prefs).At("ui").Str("padrao") })})");
                     }
                     catch (Exception) { }
+                    PushOrbState();
+                    if (_link?.State.Connected == true) _ = Orb.CoreWebView2.ExecuteScriptAsync("window.kiraSessao && kiraSessao(true)");
+                    if (_form == "humanoide") _ = Orb.CoreWebView2.ExecuteScriptAsync("window.kiraForma && kiraForma('humanoide')");
+                    _energia = ""; UpdateEnergia();
                     await PaintSkyAsync();
                 }
             };
-            core.Navigate("https://kira.local/wpf-orb.html");
+            Liga3D(core);
+            core.Navigate("https://kira.local/cena/kira-cena.html");  // 2026-12-20: cena nova (orbe + humanoide)
         }
         catch (Exception ex)
         {
             ShowOrbError("O orb não abriu: " + ex.Message);
         }
+    }
+
+    /// <summary>2026-12-24: a cena avisa quando há objeto 3D na tela; aí o mouse nas partes vazias da janela mexe nele.</summary>
+    private void Liga3D(Microsoft.Web.WebView2.Core.CoreWebView2 core)
+    {
+        Point ultimo = default;
+        var soma = new Vector();
+        var enviando = false;
+        async void Manda(string tipo, double dx, double dy)
+        {
+            try { await core.ExecuteScriptAsync(FormattableString.Invariant($"window.kira3dMouse && kira3dMouse('{tipo}',{dx:0.#},{dy:0.#})")); }
+            catch { /* cena recarregando */ }
+        }
+        core.WebMessageReceived += (_, e) =>
+        {
+            string msg;
+            try { msg = e.TryGetWebMessageAsString(); } catch { return; }
+            if (msg == "tresd:1") Mexe3D.Visibility = Visibility.Visible;
+            else if (msg == "tresd:0") { Mexe3D.ReleaseMouseCapture(); Mexe3D.Visibility = Visibility.Collapsed; }
+        };
+        Mexe3D.MouseLeftButtonDown += (_, e) => { ultimo = e.GetPosition(this); soma = default; Mexe3D.CaptureMouse(); e.Handled = true; };
+        Mexe3D.MouseLeftButtonUp += (_, _) => Mexe3D.ReleaseMouseCapture();
+        Mexe3D.MouseMove += async (_, e) =>
+        {
+            if (!Mexe3D.IsMouseCaptured) return;
+            var p = e.GetPosition(this);
+            soma += p - ultimo;
+            ultimo = p;
+            if (enviando) return;  // junta os movimentos: no máximo ~30 por segundo
+            enviando = true;
+            await Task.Delay(30);
+            Manda("gira", soma.X, soma.Y);
+            soma = default;
+            enviando = false;
+        };
+        Mexe3D.MouseWheel += (_, e) => { Manda("roda", 0, -e.Delta); e.Handled = true; };
+    }
+
+    private string _form = "orb";
+
+    /// <summary>2026-12-22: troca a forma da cena (orb/humanoide). Só com sessão ligada; sem sessão fica orbe.</summary>
+    private void SetForm(string forma)
+    {
+        _form = forma == "humanoide" ? "humanoide" : "orb";
+        if (_orbReady && Orb.CoreWebView2 is not null)
+            _ = Orb.CoreWebView2.ExecuteScriptAsync($"window.kiraForma && kiraForma('{_form}')");
     }
 
     /// <summary>2026-11-29: escolha feita em Aparência vale na hora no orbe e no fundo desta janela.</summary>
@@ -192,7 +257,6 @@ public partial class MainWindow : Window
         }
         catch (Exception) { }
     }
-
     private void ShowOrbError(string text)
     {
         OrbError.Text = text;
@@ -749,7 +813,7 @@ public partial class MainWindow : Window
         };
         foreach (var (key, tip, icon, color, ring) in buttons)
         {
-            var b = new DockBtn(tip, icon, color, ring);
+            var b = new DockBtn(tip, icon, color, ring, slash: key != "call");
             var k = key;
             b.Root.MouseLeftButtonUp += async (_, _) => await DockClick(k);
             _dock[key] = b;
@@ -772,9 +836,10 @@ public partial class MainWindow : Window
         private readonly DropShadowEffect _glow;
         private readonly Path _glyph;
         private readonly string _ring;
+        private readonly Path? _slash;  // 2026-11-29: traço de "desligado" (some quando liga)
         public bool On { get; private set; }
 
-        public DockBtn(string tip, string icon, string color, string ring)
+        public DockBtn(string tip, string icon, string color, string ring, bool slash = false)
         {
             _ring = ring;
             Root = new Grid { Width = 56, Height = 56, Margin = new Thickness(4, 0, 4, 0), Cursor = Cursors.Hand, ToolTip = tip };
@@ -789,6 +854,19 @@ public partial class MainWindow : Window
             Root.Children.Add(new Ellipse { Margin = new Thickness(7, 3, 7, 28), Fill = new LinearGradientBrush(K.A("#FFFFFF", 0x2E), K.A("#FFFFFF", 0), 90), IsHitTestVisible = false });
             _glyph = K.Glyph(icon, K.B(color), 21, 1.7);
             Root.Children.Add(_glyph);
+            if (slash)
+            {
+                // traço na diagonal por cima do ícone, com contorno escuro para destacar (como o "mudo" dos apps de chamada)
+                var geo = Geometry.Parse("M 39,17 L 17,39");
+                Root.Children.Add(_slash = new Path { Data = geo, Stroke = K.B("#0A111C"), StrokeThickness = 5.2, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, IsHitTestVisible = false });
+                var line = new Path { Data = geo, Stroke = K.B(color), StrokeThickness = 2, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, IsHitTestVisible = false };
+                var both = new Grid { IsHitTestVisible = false };
+                Root.Children.Remove(_slash);
+                both.Children.Add(_slash);
+                both.Children.Add(line);
+                _slashHost = both;
+                Root.Children.Add(both);
+            }
             Root.MouseEnter += (_, _) => { if (!On) _glow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(0.55, TimeSpan.FromMilliseconds(180))); };
             Root.MouseLeave += (_, _) => { if (!On) _glow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(260))); };
             Press(Root);
@@ -807,7 +885,9 @@ public partial class MainWindow : Window
                 ? new RadialGradientBrush(K.A(r, 0x55), K.C("#0A111C")) { GradientOrigin = new Point(0.5, 0.25), Center = new Point(0.5, 0.35), RadiusX = 0.8, RadiusY = 0.8 }
                 : new RadialGradientBrush(K.C("#22344A"), K.C("#0A111C")) { GradientOrigin = new Point(0.5, 0.25), Center = new Point(0.5, 0.35), RadiusX = 0.75, RadiusY = 0.75 };
             _glow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(on ? 0.85 : 0, TimeSpan.FromMilliseconds(220)));
+            _slashHost?.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(on ? 0 : 1, TimeSpan.FromMilliseconds(200)));
         }
+        private Grid? _slashHost;
     }
 
     /// <summary>Afunda ao apertar e volta com uma molinha.</summary>
@@ -878,6 +958,13 @@ public partial class MainWindow : Window
         _link.BootChanged += t => Dispatcher.BeginInvoke(() => PaintSession(t));
         _link.StateChanged += st => Dispatcher.BeginInvoke(() => PaintState(st));
         _link.VoiceChanged += v => Dispatcher.BeginInvoke(() => SetVoice(v));
+        _link.FormChanged += f => Dispatcher.BeginInvoke(() => SetForm(f));
+        // 2026-12-24: ela olhando a sala sozinha: o botão da câmera acende junto com a luz da webcam (nada de câmera escondida)
+        _link.LookingChanged += on => Dispatcher.BeginInvoke(() =>
+        {
+            _looking = on;
+            if (_dock.ContainsKey("webcam")) _dock["webcam"].SetOn(on || (_link?.State.Camera ?? false));
+        });
         _link.Transcript += (role, text, voice) => Dispatcher.BeginInvoke(() => AddLine(role, text, voice));
         Views.SendText = text => _ = _link.SendText(text);
         _link.PanelAction += a => Dispatcher.BeginInvoke(() => OnPanelAction(a));
@@ -889,12 +976,15 @@ public partial class MainWindow : Window
         StartGodsEye();
         StartReminderToasts();
         StartUpdateBanner();
+        StartFileDrop();  // 2026-11-29: soltar arquivo na janela = a Kira aprende
         StartCoderPanel();
         // (painel por cima da tela removido a pedido do usuário, 2026-11-22)  // "Kira programando" (CoderPanel.cs)
         new LockWindow(on => _link.SetResource("mic", on)).Arm();
         void ReportVisible() => _ = Api.Send("/api/wpf/visible", new { visible = IsVisible && WindowState != WindowState.Minimized });
-        StateChanged += (_, _) => ReportVisible();
-        IsVisibleChanged += (_, _) => ReportVisible();
+        StateChanged += (_, _) => { ReportVisible(); UpdateEnergia(); };
+        IsVisibleChanged += (_, _) => { ReportVisible(); UpdateEnergia(); };
+        Activated += (_, _) => UpdateEnergia();
+        Deactivated += (_, _) => UpdateEnergia();
         ReportVisible();
         PaintState(_link.State);
         _link.Start();
@@ -917,6 +1007,7 @@ public partial class MainWindow : Window
     private static readonly System.Net.Http.HttpClient PreviewHttp = new() { BaseAddress = new Uri(KiraLink.BaseUrl), Timeout = TimeSpan.FromSeconds(3) };
     private bool _previewBusy;
     private string? _previewSrc;
+    private bool _looking;
     private long _previewSeq;
     private DateTime _previewArm = DateTime.MinValue;
     private double _previewAspect;
@@ -1033,7 +1124,12 @@ public partial class MainWindow : Window
             return;
         _dock["mic"].SetOn(st.Mic);
         _dock["screen_share"].SetOn(st.Screen);
-        _dock["webcam"].SetOn(st.Camera);
+        _dock["webcam"].SetOn(st.Camera || _looking);
+        // 2026-12-22: a sessão começa como orbe; quem decide virar humanoide é a Kira (ferramenta mudar_forma) ou o
+        // o usuário pedindo. Sessão encerrada = volta a ser orbe (e o servidor também volta para orb).
+        if (_orbReady && Orb.CoreWebView2 is not null) _ = Orb.CoreWebView2.ExecuteScriptAsync($"window.kiraSessao && kiraSessao({(st.Connected ? "true" : "false")})");
+        UpdateEnergia();
+        if (!st.Connected && _form != "orb") { _form = "orb"; _ = Api.Send("/api/kira/forma", new { forma = "orb", motivo = "sessao encerrada" }); }
         if (st.Connected)
             _dock["call"].SetOn(true, Ic.PhoneOff, "#FDA4AF", "#FB7185");
         else
@@ -1070,6 +1166,7 @@ public partial class MainWindow : Window
             return;
         _voice = v;
         PushOrbState();
+        KiraPlayer.KiraSpeaking(v == "speaking");  // 2026-11-29: abaixa a música enquanto ela fala
     }
 
     private void PushOrbState()
@@ -1096,7 +1193,11 @@ public partial class MainWindow : Window
         }
         head.Children.Add(who);
         TranscriptLines.Children.Add(head);
-        var line = new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
+        // 2026-12-23: com emoji, usa o Emoji.Wpf (colorido); o TextBlock comum desenhava emoji em preto e branco
+        var temEmoji = text.Any(ch => char.IsSurrogate(ch) || (ch >= '\u2600' && ch <= '\u27BF'));
+        TextBlock line = temEmoji
+            ? new Emoji.Wpf.TextBlock { Text = text, FontWeight = FontWeights.SemiBold, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) }
+            : new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
         TranscriptLines.Children.Add(line);
         K.Stagger(new UIElement[] { line }, 0);
         while (TranscriptLines.Children.Count > 120)
@@ -1128,7 +1229,7 @@ public partial class MainWindow : Window
     private static readonly Dictionary<string, (double W, double H)> PanelSizes = new()
     {
         ["video"] = (760, 470), ["viewer"] = (760, 470), ["gallery"] = (700, 480), ["presentation"] = (920, 580), ["article"] = (620, 520),
-        ["scoreboard"] = (520, 300), ["election"] = (640, 480), ["info"] = (480, 380), ["quadro"] = (640, 480), ["smart_home"] = (640, 460),
+        ["scoreboard"] = (520, 300), ["election"] = (640, 480), ["info"] = (480, 380), ["quadro"] = (640, 480), ["smart_home"] = (640, 460), ["jogo"] = (680, 700),
     };
 
     private static string Js(string value) => System.Text.Json.JsonSerializer.Serialize(value);
@@ -1264,7 +1365,7 @@ public partial class MainWindow : Window
     private static string KindTitle(string kind) => kind switch
     {
         "gallery" => "Galeria", "video" => "Vídeo", "viewer" => "Visualizador", "article" => "Artigo", "scoreboard" => "Placar", "election" => "Eleição",
-        "info" => "Informação", "download" => "Download", "creation" => "Criação", "quadro" => "Quadro", "tutor" => "Tutor", "smart_home" => "Casa",
+        "info" => "Informação", "download" => "Download", "creation" => "Criação", "quadro" => "Quadro", "tutor" => "Tutor", "smart_home" => "Casa", "jogo" => "Jogo com a Kira",
         "search-log" => "Pesquisa", "logs" => "Registro", "presentation" => "Apresentação", "reminders" => "Lembretes", _ => "Painel da Kira",
     };
 
@@ -1541,6 +1642,76 @@ public partial class MainWindow : Window
         ClockDay.Text = Weekdays[(int)now.DayOfWeek];
         // 2026-11-21: acorda só na virada do segundo (antes eram 4 vezes por segundo)
         _clock.Interval = TimeSpan.FromMilliseconds(1005 - now.Millisecond);
+    }
+
+    /// <summary>2026-12-20 desempenho: o WebView2 de composição captura a cena a cada atualização do monitor (60/s) e a
+    /// WPF redesenhava a janela inteira a cada captura. A cena só desenha 20 quadros/s: processar 1 de cada N capturas
+    /// (ajuste interno FpsDivider do próprio WebView2) corta esse trabalho sem perder quadro nenhum.</summary>
+    /// <summary>2026-12-22: a placa de vídeo (GTX 550 Ti) + fonte desligavam o PC com a cena desenhando o tempo todo.
+    /// Minimizada = cena parada; tela de início ou outro programa na frente = 10 quadros/s; sessão em foco = normal.</summary>
+    private string _energia = "";
+    private bool _fpsAlto;
+    private void UpdateEnergia()
+    {
+        if (!_orbReady || Orb.CoreWebView2 is null) { OrbLog($"energia ignorada pronto={_orbReady}"); return; }
+        var modo = !IsVisible || WindowState == WindowState.Minimized ? "parada"
+                 : _link?.State.Connected != true || !IsActive ? "baixa" : "normal";
+        // tela de início por cima: o orbe atrás fica congelado (quase não aparece; a placa descansa)
+        var cenaParada = modo == "parada" || (_start?.Visibility == Visibility.Visible && !_fpsAlto);
+        var chave = modo + (_fpsAlto ? "+" : "") + (cenaParada ? "!" : "");
+        if (chave == _energia) return;
+        OrbLog($"energia modo={chave}");
+        _energia = chave;
+        SetOrbFpsDivider(modo == "normal" ? 1 : modo == "baixa" && !cenaParada ? 3 : 6); // 2026-12-24: outro app na frente = 20/s (era 10)
+        // // 2026-12-23: normal = 60/s (cena agora desenha 50-60; divider 2 perdia quadros e travava em 30)
+        // 2026-12-23: minimizada/na bandeja = o controle do orbe some (a WPF para de copiar a imagem da GPU: ~12% a menos)
+        Orb.Visibility = modo == "parada" ? Visibility.Hidden : Visibility.Visible;
+        SetOrbBrowserVisible(modo != "parada");
+        _ = Orb.CoreWebView2.ExecuteScriptAsync($"window.kiraEnergia && kiraEnergia('{(cenaParada ? "parada" : modo)}')");
+    }
+
+    /// <summary>2026-12-23: avisa o Chromium que a página está invisível (para quadros e GPU de verdade).</summary>
+    private void SetOrbBrowserVisible(bool visible)
+    {
+        try
+        {
+            var bf = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var baseObj = typeof(Microsoft.Web.WebView2.Wpf.WebView2CompositionControl).GetField("m_webview2Base", bf)?.GetValue(Orb);
+            if (baseObj?.GetType().GetField("<CoreWebView2Controller>k__BackingField", bf)?.GetValue(baseObj) is Microsoft.Web.WebView2.Core.CoreWebView2Controller c)
+            {
+                if (c.IsVisible != visible) { c.IsVisible = visible; OrbLog($"orb navegador visivel={visible}"); }
+                return;
+            }
+            OrbLog("orb navegador: controller não achado");
+        }
+        catch (Exception ex) { OrbLog("orb navegador visivel falhou: " + ex.Message); }
+    }
+
+    private void SetOrbFpsDivider(int divider)
+    {
+        try
+        {
+            var fld = typeof(Microsoft.Web.WebView2.Wpf.WebView2CompositionControl).GetField("_d3dImage", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var img = fld?.GetValue(Orb);
+            var prop = img?.GetType().GetProperty("FpsDivider", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+            prop?.SetValue(img, divider);
+            OrbLog($"orb fps divider={divider} ok={prop is not null}");
+        }
+        catch (Exception ex) { OrbLog("orb fps divider falhou: " + ex.Message); }
+    }
+
+    private static void OrbLog(string t) { try { System.IO.File.AppendAllText(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KiraWpf", "erros.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {t}{Environment.NewLine}"); } catch (Exception) { } }
+
+    /// <summary>2026-12-20 desempenho: os brilhos borrados (DropShadowEffect) eram refeitos a cada quadro da cena em
+    /// toda a janela; guardados como imagem na placa de vídeo (BitmapCache) só se refazem quando o elemento muda.</summary>
+    private void CacheGlowEffects()
+    {
+        void Walk(DependencyObject d)
+        {
+            if (d is UIElement u && u.Effect is not null && u.CacheMode is null) u.CacheMode = new BitmapCache();
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) Walk(VisualTreeHelper.GetChild(d, i));
+        }
+        try { Walk(this); } catch (Exception) { }
     }
 
     /// <summary>Entrada: as partes chegam uma depois da outra, com uma molinha no fim.</summary>

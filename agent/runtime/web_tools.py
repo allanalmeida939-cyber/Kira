@@ -71,7 +71,7 @@ class WebToolsMixin:
         description=(
             "Mostra os resultados oficiais do TSE (urnas apuradas, candidatos, % de votos) e devolve um resumo para "
             "você narrar com neutralidade, na ordem da votação. Use para 'como está a eleição'. race: 'presidente', "
-            "'governador do Ceará', 'senador de SP'. Nunca invente números."
+            "'governador de Minas', 'senador de SP'. Nunca invente números."
         ),
     )
     async def show_election(self, race: str = "presidente") -> str:

@@ -97,8 +97,8 @@ class ScreenWatch:
             item["hash"] = digest
             item["checagens"] += 1
             try:
-                # 2026-11-22: na 1ª olhada a Kira ESTUDA a tela (o que é, como mostra o progresso e como vai ficar quando
-                # terminar) e guarda esse "sinal"; as olhadas seguintes comparam com ele
+                # A 1ª leitura guarda um referencial sem mudar o pedido. Se o objetivo é carregar, verifique também
+                # que a página chegou ao conteúdo e parou de mostrar carregamento (não basta a janela existir).
                 goal = item["objetivo"] + (f" | Como saber que terminou nesta tela: {item['sinal']}" if item.get("sinal") else "")
                 verdict = await asyncio.wait_for(self._judge(jpeg, goal), 40)
             except Exception as exc:  # noqa: BLE001
@@ -126,8 +126,9 @@ class ScreenWatch:
 JUDGE_PROMPT = (
     f"Você vigia a tela de um computador para o {kira_user_name()}. Ele quer ser avisado quando ISTO acontecer: \"{{goal}}\".\n"
     "Olhe a imagem e responda SÓ um JSON: {{\"pronto\": true|false, \"resumo\": \"uma frase curta em português do que se vê\"}}.\n"
-    "pronto=true só se dá para VER que já aconteceu (ex.: 100%, 'concluído', botão 'abrir', barra sumiu e o arquivo apareceu, "
-    "a página carregou). Em dúvida, false.\n"
+    "pronto=true só se dá para VER que já aconteceu (ex.: 100%, 'concluído', botão 'abrir', barra sumiu e o arquivo apareceu. "
+    "Para pedido de site/página carregada: confirme que o conteúdo pretendido está visível e o indicador de carregamento "
+    "sumiu ou a página está estável; spinner, página em branco, erro ou carregamento parcial continuam false). Em dúvida, false.\n"
     "Também inclua \"sinal\": como se reconhece NESTA tela que terminou (qual programa/janela é, onde fica o progresso, "
     "o que vai aparecer ou sumir no fim; ex.: 'barra verde do Chrome chega ao fim e aparece o botão Abrir')."
 )

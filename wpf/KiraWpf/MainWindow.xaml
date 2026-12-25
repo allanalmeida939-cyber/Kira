@@ -14,10 +14,14 @@
         <!-- ===== Tela principal ===== -->
         <Grid x:Name="HomeLayer">
             <!-- Orb de plasma: o desenho de hoje, num WebView2 de composição (a interface WPF desenha por cima) -->
-            <Grid x:Name="OrbHost" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-70,0,0" Width="380" Height="380" IsHitTestVisible="False">
-                <wv2:WebView2CompositionControl x:Name="Orb" Width="380" Height="380"/>
+            <!-- 2026-12-20: a cena nova (orbe de plasma com as linhas + humanoide, interface/cena/kira-cena.html) ocupa a tela toda -->
+            <Grid x:Name="OrbHost" IsHitTestVisible="False">
+                <wv2:WebView2CompositionControl x:Name="Orb"/>
                 <!-- 2026-11-21: o esfumado da borda agora e feito dentro da pagina do orb (wpf-orb.html), mais leve -->
             </Grid>
+
+            <!-- 2026-12-24: objeto 3D no lugar do orbe: arrastar gira, roda aproxima (fica abaixo de todos os botões) -->
+            <Border x:Name="Mexe3D" Background="#01000000" Visibility="Collapsed" Cursor="Hand"/>
 
             <!-- Relógio: fonte Orbitron, moldura neon rosa, hora/data/dia em azul, fundo translúcido -->
             <Border x:Name="Clock" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,40,0,0" Padding="13,5,13,5"

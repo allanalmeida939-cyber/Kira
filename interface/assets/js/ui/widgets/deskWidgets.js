@@ -184,7 +184,7 @@ export function installDeskWidgets({ windowId = 'w1', documentRef = globalThis.d
       return every(load, 30000);
     },
     clima(body, w) {
-      const city = w.city || 'Fortaleza';
+      const city = w.city || 'São Paulo';
       const load = () => getJson(`/api/ui/widgets/weather?city=${encodeURIComponent(city)}`).then((j) => {
         const c = j.current || {};
         const d = j.daily || {};
@@ -203,7 +203,7 @@ export function installDeskWidgets({ windowId = 'w1', documentRef = globalThis.d
     node.style.top = `${w.y}%`;
     if (w.w) node.style.width = `${w.w}px`;
     if (w.h) node.style.height = `${w.h}px`;
-    node.innerHTML = `<header><span>${esc(w.kind === 'instagram' ? (w.label || 'Instagram') : w.kind === 'instagram_meu' ? 'Meu Instagram' : (w.kind === 'clima' ? `Clima · ${w.city || 'Fortaleza'}` : TITLES[w.kind]))}</span><button type="button" class="dw-x" aria-label="Remover widget">✕</button></header><div class="dw-body"><p class="dw-sub">Carregando…</p></div><i class="dw-resize" title="Arraste para mudar o tamanho"></i>`;
+    node.innerHTML = `<header><span>${esc(w.kind === 'instagram' ? (w.label || 'Instagram') : w.kind === 'instagram_meu' ? 'Meu Instagram' : (w.kind === 'clima' ? `Clima · ${w.city || 'São Paulo'}` : TITLES[w.kind]))}</span><button type="button" class="dw-x" aria-label="Remover widget">✕</button></header><div class="dw-body"><p class="dw-sub">Carregando…</p></div><i class="dw-resize" title="Arraste para mudar o tamanho"></i>`;
     layer.appendChild(node);
     node.querySelector('.dw-x').onclick = () => remove(w.id);
     drag(node, w);
@@ -352,7 +352,7 @@ export function installDeskWidgets({ windowId = 'w1', documentRef = globalThis.d
       const entries = [{ title: TITLES[w.kind] },
         { label: w.style === 'solto' ? 'Estilo: Vidro' : 'Estilo: Solto (sem caixa)', run: () => { w.style = w.style === 'solto' ? 'vidro' : 'solto'; refresh(w); } }];
       if (w.kind === 'instagram') entries.push({ label: 'Renomear (esconder o @)', run: () => ask(x, y, 'Nome mostrado no widget', w.label || '', (v) => { w.label = v; refresh(w); }) });
-      if (w.kind === 'clima') entries.push({ label: 'Trocar cidade', run: () => ask(x, y, 'Cidade', w.city || 'Fortaleza', (v) => { if (v) { w.city = v; refresh(w); } }) });
+      if (w.kind === 'clima') entries.push({ label: 'Trocar cidade', run: () => ask(x, y, 'Cidade', w.city || 'São Paulo', (v) => { if (v) { w.city = v; refresh(w); } }) });
       if (w.w || w.h) entries.push({ label: 'Tamanho padrão', run: () => { delete w.w; delete w.h; refresh(w); } });
       entries.push({ label: 'Remover', run: () => remove(w.id) });
       showMenu(x, y, entries);

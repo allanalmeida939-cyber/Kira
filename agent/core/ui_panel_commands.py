@@ -612,6 +612,17 @@ def detect_ui_panel_visibility_command(text: str) -> UiPanelCommand | None:
         logger.info("UI_PANEL_PARSER_NOT_MATCHED reason=no_panel_alias")
         return None
 
+    # "Obrigado pela conversa... o usuário já deve voltar" abria a transcrição: palavra do dia a dia só vale com o verbo perto dela.
+    if panel == "transcription" and actions:
+        nomes = [(ini, alias) for ini, nome, alias in panels if nome == panel]
+        if nomes and all(alias in {"conversa", "chat", "historico", "legenda"} for _ini, alias in nomes):
+            def _longe(ini: int, alias: str) -> int:
+                a, b = (action_pos + len(action_phrase), ini) if action_pos < ini else (ini + len(alias), action_pos)
+                return len(normalized[a:b].split())
+            if min(_longe(ini, alias) for ini, alias in nomes) > 4:
+                logger.info("UI_PANEL_PARSER_NOT_MATCHED reason=conversa_comum")
+                return None
+
     correction = _correction_allowed(text, normalized, action_pos, len(actions))
     if _is_real_negation(normalized, action_phrase, action_pos, correction):
         logger.info("UI_PANEL_AUTOCORRECT_NO_MATCH reason=real_negation")

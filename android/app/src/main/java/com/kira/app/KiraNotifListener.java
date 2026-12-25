@@ -13,9 +13,40 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Notificações dos outros apps vão para a Kira (só título e texto; a Kira guarda na memória e só fala o importante).
- *  O Alan liga em Configurações > Acesso a notificações > Kira. 2026-11-10 */
+ *  O usuário liga em Configurações > Acesso a notificações > Kira. 2026-11-10 */
 public class KiraNotifListener extends NotificationListenerService {
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
+
+    // 2026-12-24: o sistema mantém este leitor sempre ligado; ele segura o NotifyService, que assim dispensa o aviso fixo.
+    private boolean bound;
+    private final android.content.ServiceConnection link = new android.content.ServiceConnection() {
+        @Override public void onServiceConnected(android.content.ComponentName n, android.os.IBinder b) { }
+        @Override public void onServiceDisconnected(android.content.ComponentName n) { }
+    };
+
+    @Override
+    public void onListenerConnected() {
+        if (!bound) bound = bindService(new android.content.Intent(this, NotifyService.class), link, BIND_AUTO_CREATE);
+    }
+
+    private void release() {
+        if (!bound) return;
+        bound = false;
+        NotifyService.held = false;
+        try { unbindService(link); } catch (Exception ignored) { }
+    }
+
+    @Override
+    public void onListenerDisconnected() {
+        release();
+        NotifyService.ensure(this);
+    }
+
+    @Override
+    public void onDestroy() {
+        release();
+        super.onDestroy();
+    }
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {

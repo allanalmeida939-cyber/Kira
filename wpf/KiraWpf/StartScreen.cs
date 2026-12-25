@@ -56,7 +56,9 @@ public partial class MainWindow
         // em "verificando" e o relógio em 00:00:00 até alguém mexer)
         if (!fresh && _start!.Visibility == Visibility.Visible && _startTimer.IsEnabled)
             return;
+        if (!fresh) StartLoops(true);
         _start.Visibility = Visibility.Visible;
+        _energia = ""; UpdateEnergia();  // 2026-12-23: orbe congelado atrás da tela de início
         _start.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(350)));
         SetStartBusy(false);
         if (_startButton is not null)  // volta escondido: surge de novo (com som) quando der para iniciar
@@ -70,13 +72,27 @@ public partial class MainWindow
         _ = RefreshStart();
     }
 
+    // 2026-12-20 desempenho: animações "para sempre" da tela de início continuavam marcando tempo com ela escondida
+    // (a WPF redesenhava a janela inteira a cada quadro, ~10% de CPU). Agora param ao esconder e voltam ao mostrar.
+    private static readonly List<(System.Windows.Media.Animation.IAnimatable Alvo, DependencyProperty Prop, AnimationTimeline Anim)> _startLoops = new();
+    private static void Loop(System.Windows.Media.Animation.IAnimatable alvo, DependencyProperty prop, AnimationTimeline anim)
+    {
+        Timeline.SetDesiredFrameRate(anim, 15);  // 2026-12-22: 15/s nos enfeites (brilhos com sombra custavam a placa)
+        _startLoops.Add((alvo, prop, anim));
+        alvo.BeginAnimation(prop, anim);
+    }
+    private static void StartLoops(bool on)
+    {
+        foreach (var (alvo, prop, anim) in _startLoops) alvo.BeginAnimation(prop, on ? anim : null);
+    }
+
     private void HideStartScreen()
     {
         if (_start is null || _start.Visibility != Visibility.Visible)
             return;
         _startTimer.Stop();
         var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(450));
-        fade.Completed += (_, _) => { if (_link?.State.Connected == true) _start.Visibility = Visibility.Collapsed; };
+        fade.Completed += (_, _) => { if (_link?.State.Connected == true) { _start.Visibility = Visibility.Collapsed; StartLoops(false); _energia = ""; UpdateEnergia(); } };
         _start.BeginAnimation(OpacityProperty, fade);
     }
 
@@ -97,7 +113,7 @@ public partial class MainWindow
             Width = size, Height = size, Stroke = Hex(color), StrokeThickness = thick, StrokeDashArray = dash,
             StrokeDashCap = PenLineCap.Round, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = rot, IsHitTestVisible = false,
         };
-        rot.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(reverse ? 360 : 0, reverse ? 0 : 360, TimeSpan.FromSeconds(seconds)) { RepeatBehavior = RepeatBehavior.Forever });
+        Loop(rot, RotateTransform.AngleProperty, new DoubleAnimation(reverse ? 360 : 0, reverse ? 0 : 360, TimeSpan.FromSeconds(seconds)) { RepeatBehavior = RepeatBehavior.Forever });
         return e;
     }
 
@@ -126,8 +142,18 @@ public partial class MainWindow
             CornerRadius = new CornerRadius(28), Padding = new Thickness(36, 30, 36, 32), BorderThickness = new Thickness(1.2),
             BorderBrush = new LinearGradientBrush(A("#F0ABFC", 0xAA), A("#22D3EE", 0x88), 45),
             Background = new LinearGradientBrush(A("#1E1038", 0xD9), A("#0B0718", 0xE6), 90),
-            Effect = new DropShadowEffect { Color = C("#A855F7"), BlurRadius = 60, ShadowDepth = 0, Opacity = 0.45 },
         };
+        // 2026-12-23: o brilho grande fica num fundo PARADO atrás do cartão (com os anéis girando dentro do cartão, o
+        // brilho era refeito a cada quadro: ~29% da GPU só na tela de início). Mesma aparência.
+        var cardGlow = new Border
+        {
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+            CornerRadius = new CornerRadius(28), Background = new SolidColorBrush(A("#1E1038", 0xD9)),
+            Effect = new DropShadowEffect { Color = C("#A855F7"), BlurRadius = 60, ShadowDepth = 0, Opacity = 0.45 },
+            CacheMode = new BitmapCache(),
+        };
+        card.SizeChanged += (_, e) => { cardGlow.Width = e.NewSize.Width; cardGlow.Height = e.NewSize.Height; };
+        _start.Children.Add(cardGlow);
         var col = new StackPanel();
         card.Child = col;
 
@@ -138,7 +164,7 @@ public partial class MainWindow
         {
             var r = new RotateTransform();
             e.RenderTransform = r;
-            r.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(6)) { RepeatBehavior = RepeatBehavior.Forever });
+            Loop(r, RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(6)) { RepeatBehavior = RepeatBehavior.Forever });
         }));
         face.Children.Add(Ring(126, "#B35EEAD4", 1.5, new DoubleCollection { 10, 6, 2, 6 }, 12, true));
         var folder = FindInterfaceFolder();
@@ -162,8 +188,8 @@ public partial class MainWindow
         face.RenderTransformOrigin = new Point(0.5, 0.5);
         face.RenderTransform = breathe;
         var pulse = new DoubleAnimation(1, 1.04, TimeSpan.FromSeconds(1.8)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase() };
-        breathe.BeginAnimation(ScaleTransform.ScaleXProperty, pulse);
-        breathe.BeginAnimation(ScaleTransform.ScaleYProperty, pulse);
+        Loop(breathe, ScaleTransform.ScaleXProperty, pulse);
+        Loop(breathe, ScaleTransform.ScaleYProperty, pulse);
         col.Children.Add(face);
 
         var label = T("SISTEMA DE ASSISTÊNCIA INTELIGENTE", 9.5, "#C4B5FD", FontWeights.Bold, Orbitron);
@@ -174,6 +200,7 @@ public partial class MainWindow
         title.HorizontalAlignment = HorizontalAlignment.Center;
         title.Foreground = new LinearGradientBrush(C("#F0ABFC"), C("#A855F7"), 0);
         title.Effect = new DropShadowEffect { Color = C("#E879F9"), BlurRadius = 26, ShadowDepth = 0, Opacity = 0.8 };
+        title.CacheMode = new BitmapCache();  // 2026-12-23: brilho do título guardado (não refaz a cada quadro)
         col.Children.Add(title);
 
         // sistemas
@@ -215,7 +242,7 @@ public partial class MainWindow
         _startButton.RenderTransformOrigin = new Point(0.5, 0.5);
         _startButton.RenderTransform = new ScaleTransform(0.6, 0.6);
         var glow = (DropShadowEffect)_startButton.Effect;
-        glow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(0.35, 0.85, TimeSpan.FromSeconds(1.4)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
+        Loop(glow, DropShadowEffect.OpacityProperty, new DoubleAnimation(0.35, 0.85, TimeSpan.FromSeconds(1.4)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
                 _startButton.MouseLeftButtonUp += async (_, _) =>
         {
             if (_link is null || _startBusy || !_startShown)
@@ -228,7 +255,7 @@ public partial class MainWindow
 
         // barra de progresso (enquanto conecta)
         var fill = new Border { Width = 120, HorizontalAlignment = HorizontalAlignment.Left, CornerRadius = new CornerRadius(3), Background = new LinearGradientBrush(C("#F0ABFC"), C("#22D3EE"), 0), RenderTransform = new TranslateTransform() };
-        ((TranslateTransform)fill.RenderTransform).BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-120, 360, TimeSpan.FromSeconds(1.3)) { RepeatBehavior = RepeatBehavior.Forever });
+        Loop(((TranslateTransform)fill.RenderTransform), TranslateTransform.XProperty, new DoubleAnimation(-120, 360, TimeSpan.FromSeconds(1.3)) { RepeatBehavior = RepeatBehavior.Forever });
         _startProgress = new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = BA("#FFFFFF", 0x14), ClipToBounds = true, Child = fill, Margin = new Thickness(0, 24, 0, 24), Visibility = Visibility.Collapsed };
         col.Children.Add(_startProgress);
 

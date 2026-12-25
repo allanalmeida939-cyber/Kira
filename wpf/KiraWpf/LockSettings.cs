@@ -159,7 +159,7 @@ public static partial class Views
         col.Children.Add(Label("Recado"));
         col.Children.Add(Field(cfg.Note, v => cfg.Note = v));
         col.Children.Add(Label("Cidade do clima"));
-        col.Children.Add(Field(cfg.City, v => cfg.City = v.Length > 0 ? v : "Fortaleza"));
+        col.Children.Add(Field(cfg.City, v => cfg.City = v.Length > 0 ? v : "São Paulo"));
 
         col.Children.Add(Label("Escurecer o fundo"));
         var dim = new Slider { Minimum = 0, Maximum = 1, Value = cfg.Dim, Width = 300, HorizontalAlignment = HorizontalAlignment.Left };

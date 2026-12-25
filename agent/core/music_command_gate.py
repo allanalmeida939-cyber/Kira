@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from agent.core.command_router import normalize_router_text
+try:
+    from core.command_router import normalize_router_text
+except ImportError:
+    from agent.core.command_router import normalize_router_text
 
 
 @dataclass(frozen=True)

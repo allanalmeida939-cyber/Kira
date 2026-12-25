@@ -118,7 +118,7 @@ class PhoneAppToolsMixin:
     @function_tool(
         name="tela_do_pc_no_celular",
         description=(
-            "Mostra a TELA DO PC para o ALAN ver no CELULAR (painel ao vivo, só olhar): 'me mostra a tela do PC', 'mostra "
+            "Mostra a TELA DO PC para o DONO ver no CELULAR (painel ao vivo, só olhar): 'me mostra a tela do PC', 'mostra "
             "meu monitor 1', 'quero ver o monitor 2', 'mostra os dois monitores', 'mostra meu computador'. monitor = '1', "
             "'2', 'ambos' ou 'fechar'. NÃO é a Kira ver a tela (isso é outra ferramenta e abre a escolha de tela no PC): "
             "quando ele pede para VER o PC pelo celular, use SEMPRE esta. Com a Kira NA TV (ela foi para a TV), abre "

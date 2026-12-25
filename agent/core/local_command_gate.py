@@ -244,11 +244,30 @@ def _detect_file_operation(text: str, raw_text: str) -> LocalCommandIntent | Non
     return None
 
 
+_MULTI_STEP_RE = re.compile(
+    r"\b(abr[ea]|abrir|inici[ae]|entr[ae]|vai|v[aá])\b.{1,60}?(\b(e|depois|ai|a[ií])\s+|\s*,\s*)(entao\s+|depois\s+)?"
+    r"(escrev\w*|digit\w*|cri[ae]\w*|faz\w*|fa[çc]a|mand[ae]\w*|pesquis\w*|procur\w*|coloc\w*|preench\w*|"
+    r"desenh\w*|mont\w*|configur\w*|clic\w*|cadastr\w*|organiz\w*|edit\w*|salv\w*|instal\w*|baix\w*|calcul\w*|envi\w*|respond\w*|selecion\w*|escolh\w*)\b")
+
+
+def _is_multi_step_task(normalized: str, raw: str = "") -> bool:
+    if re.search(r"\bmiss(ao|oes)\b", normalized):
+        return True
+    return bool(_MULTI_STEP_RE.search(normalized) or _MULTI_STEP_RE.search(raw.lower()))
+
+
+_DELA = re.compile(r"\b(que|q) (voce|vc|tu) (fez|desenhou|pintou|criou|escreveu)\b|\b(seu|sua|seus|suas|teu|tua)\s+(\w+\s+)?(desenho|obra|pintura|arte|criacao|sonho)s?\b")
+
+
 def detect_local_command(text: str | None) -> LocalCommandIntent | None:
     raw_text = str(text or "").strip()
     normalized = normalize_local_command_text(raw_text)
     if not normalized or _blocked_non_local(normalized):
         return None
+    if _is_multi_step_task(normalized, raw_text):
+        return None  # 2026-12-22: "abre o Bloco de Notas e escreve..." = tarefa de várias etapas: vai para a missão (Gemini)
+    if _DELA.search(normalized):
+        return None  # 2026-12-24: "abre o siamês que você fez": é uma obra da Kira, quem entende é ela
     for detector in (_detect_volume, _detect_file_operation, _detect_window_command, _detect_folder_open, _detect_app_open, _detect_file_search):
         intent = detector(normalized, raw_text)
         if intent is not None:

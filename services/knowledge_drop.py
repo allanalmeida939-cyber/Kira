@@ -109,10 +109,43 @@ async def learn(path: Path, *, tutor: Any, generate: Callable[[str], Awaitable[s
         if text.strip():
             await asyncio.to_thread(tutor.add_text, f"Conhecimento: {info['categoria']}", info["titulo"], str(dest), text)
         learned.append({**info, "arquivo": str(dest)})
+        remember_file(info, dest)
     if path.suffix.lower() == ".zip":
         shutil.rmtree(work, ignore_errors=True)
         path.unlink(missing_ok=True)
     return learned
+
+
+KNOWN_FILES = Path(__file__).resolve().parents[1] / "data" / "conhecimento_arquivos.json"
+
+
+def remember_file(info: dict[str, str], dest: Path, store: Path | None = None) -> None:
+    """2026-11-29: lista dos arquivos que o usuário deu para a Kira (entra no começo de toda sessão, via
+    daily_learning.learned_context). Antes ela só achava o arquivo se resolvesse chamar a ferramenta 'conhecimento'."""
+    store = store or KNOWN_FILES
+    try:
+        items = json.loads(store.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        items = []
+    from datetime import date
+
+    items = [i for i in items if i.get("arquivo") != str(dest)]
+    items.append({"titulo": info.get("titulo", ""), "categoria": info.get("categoria", ""), "resumo": info.get("resumo", ""),
+                  "arquivo": str(dest), "desde": date.today().isoformat()})
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_text(json.dumps(items[-200:], ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def known_files_context(limit: int = 40, store: Path | None = None) -> str:
+    try:
+        items = json.loads((store or KNOWN_FILES).read_text(encoding="utf-8"))[-limit:]
+    except (OSError, ValueError):
+        return ""
+    if not items:
+        return ""
+    lines = "; ".join(f"{i['titulo']} ({i['categoria']}{': ' + i['resumo'].rstrip('.') if i.get('resumo') else ''})" for i in items)
+    return ("Arquivos que ele te deu (soltou na tela) e você estudou — para detalhes use a ferramenta 'conhecimento' "
+            "e diga de qual arquivo veio: " + lines)
 
 
 def summary(learned: list[dict[str, str]]) -> str:

@@ -34,7 +34,7 @@ Responda só JSON: {{{{"tela": "", "botoes": ["DOWN", "RIGHT", "ENTER"], "abrir"
   colunas (RIGHT/LEFT) até o alvo e só então ENTER. Nunca aperte ENTER num item que não é o pedido.
 - "Continuar assistindo"/"Continue assistindo"/"Recentes" é uma LINHA de capas: desça até ela e ande para o lado até a
   série pedida. Se a série pedida não aparece, role mais (DOWN) antes de desistir.
-- Siga o CAMINHO ENSINADO PELO ALAN (se houver no "Já feito"): é o jeito certo daquele app.
+- Siga o CAMINHO ENSINADO PELO DONO (se houver no "Já feito"): é o jeito certo daquele app.
 - abrir: nome de um app instalado para abrir direto (ex.: "Prime IPTV"). Se o app do objetivo não está na tela, use
   abrir primeiro (nunca navegue pela tela inicial da TV).
 - texto: o que digitar se houver um campo de busca aberto e selecionado.
@@ -221,7 +221,7 @@ async def run(client: Any, goal: str) -> dict[str, Any]:
         logger.info("TV_AGENT_WATCH_HINT_SKIPPED reason=%s", type(exc).__name__)
     taught = routes_for(original_goal)
     if taught:
-        history.append("CAMINHO ENSINADO PELO ALAN: " + taught)
+        history.append("CAMINHO ENSINADO PELO DONO: " + taught)
     seen_show: dict[str, Any] = {}
     if named and str(await client.get_current_app() or "") != named["id"]:
         await client.launch_app(named["id"])

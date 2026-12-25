@@ -356,7 +356,7 @@ def is_memory_query(text: str) -> bool:
         # "Nao tenho nada salvo sobre a Mim"
         return False
     if re.match(r"^(?:kira\s+)?(?:lembra|lembre|lembre se|se lembra|guarda|grava|anota|memoriza|salva)\s+(?:que|disso)\b", normalized):
-        # "lembra que meu time é o Fortaleza" é pedido para GUARDAR, não pergunta: o Gemini salva (cérebro); aqui
+        # "lembra que meu time é o Santos" é pedido para GUARDAR, não pergunta: o Gemini salva (cérebro); aqui
         # virava "não tenho nada salvo sobre a Time" e nada era guardado (teste de 2026-10-30)
         return False
     subject, _, pronoun, ambiguous = _resolve_subject_with_session_context(text)
@@ -1036,9 +1036,11 @@ def retrieve_context_for_text(
     # Procedimentos e preferências contextuais são locais e entram mesmo quando
     # o provider semântico externo está ativo; o banco inteiro nunca é enviado.
     results.extend(retrieve_experience_context(text, terms, db_path=db_path))
-    if not results and not _mem0_primary_enabled():
-        logger.info("MEMORY_PROVIDER_FALLBACK_USED provider=local reason=mem0_disabled")
-        results.extend(retrieve_people_context(text, terms, db_path=db_path))
+    # As pessoas ficam no caderno local e nem sempre estão na nuvem: entram sempre. O resto do caderno entra quando a
+    # nuvem está desligada ou não achou nada.
+    results.extend(retrieve_people_context(text, terms, db_path=db_path))
+    if not results:
+        logger.info("MEMORY_PROVIDER_FALLBACK_USED provider=local reason=%s", "mem0_empty" if _mem0_primary_enabled() else "mem0_disabled")
         results.extend(retrieve_preferences_context(text, terms, db_path=db_path))
         results.extend(retrieve_learned_lessons_context(text, terms, db_path=db_path))
         results.extend(retrieve_project_context(text, terms, db_path=db_path))

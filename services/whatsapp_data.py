@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 import unicodedata
 from pathlib import Path
@@ -177,8 +178,12 @@ def resolve_whatsapp_contact(query: str, *, contacts: list[dict[str, Any]] | Non
         payload = load_whatsapp_contacts()
         pool = payload.get("contacts") or []
 
+    # 2026-12-18: estrito. Antes "folded_query in folded_term" (pedaço do nome) escolhia sozinho o primeiro contato:
+    # "Ana" ia para "Mariana", "mãe da Ana" ia para "Ana". Agora só nome/apelido inteiro ou todas as palavras ditas;
+    # dois contatos diferentes = found False + reason "ambiguous" (a Kira pergunta), nunca chute.
+    query_words = folded_query.split()
     exact_matches: list[tuple[int, dict[str, Any], str]] = []
-    partial_matches: list[tuple[int, dict[str, Any], str]] = []
+    word_matches: list[tuple[int, dict[str, Any], str]] = []
     for raw_contact in pool:
         contact = sanitize_contact_record(raw_contact)
         for term in _contact_terms(contact):
@@ -188,10 +193,10 @@ def resolve_whatsapp_contact(query: str, *, contacts: list[dict[str, Any]] | Non
             score = len(folded_term)
             if folded_term == folded_query:
                 exact_matches.append((score, contact, term))
-            elif folded_query in folded_term or folded_term in folded_query:
-                partial_matches.append((score, contact, term))
+            elif query_words and all(word in folded_term.split() for word in query_words):
+                word_matches.append((score, contact, term))
 
-    ranked = sorted(exact_matches or partial_matches, key=lambda item: item[0], reverse=True)
+    ranked = sorted(exact_matches or word_matches, key=lambda item: item[0], reverse=True)
     matches = []
     seen_ids: set[str] = set()
     for _, contact, matched_term in ranked:
@@ -222,13 +227,26 @@ def resolve_whatsapp_contact(query: str, *, contacts: list[dict[str, Any]] | Non
             "reason": "not_found",
         }
 
-    chosen = matches[0]
+    destinations = {
+        re.sub(r"\D", "", str(item.get("number") or item.get("phone") or "")) or fold_whatsapp_value(item.get("whatsapp_name") or item.get("name"))
+        for item in matches
+    }
+    if len(destinations) > 1:
+        return {
+            "found": False,
+            "query": normalized_query,
+            "matches": matches,
+            "contact": None,
+            "ambiguous": True,
+            "reason": "ambiguous",
+        }
+
     return {
         "found": True,
         "query": normalized_query,
         "matches": matches,
-        "contact": chosen,
-        "ambiguous": len(matches) > 1 and matches[0]["matched_term"] == matches[1]["matched_term"],
+        "contact": matches[0],
+        "ambiguous": False,
         "reason": "ok",
     }
 

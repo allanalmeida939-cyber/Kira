@@ -8,6 +8,7 @@ import asyncio
 import hmac
 import logging
 import os
+import re
 from typing import Any, Callable
 
 from fastapi import APIRouter, Body, Header, HTTPException, Request
@@ -17,7 +18,8 @@ from services.local_request import is_local_request
 
 logger = logging.getLogger("kira.app.brain")
 
-ACTIONS = ("conversas", "documentos", "ler_documentos", "anotar", "esquecer", "o_que_sabe", "pasta")
+ACTIONS = ("conversas", "documentos", "ler_documentos", "anotar", "estrategia", "curiosidade", "refletir",
+           "opiniao", "vontade", "pensar", "esquecer", "o_que_sabe", "pasta", "vida", "vida_pausar", "vida_ligar", "vida_papel", "vida_tirar", "vida_sugerir", "mostrar", "sala", "sala_parar", "sala_ligar", "instalar_ligar", "instalar_parar")
 FIRST_INDEX_DELAY_S = 90.0
 INDEX_EVERY_S = 600.0
 MAX_ANSWER = 3500
@@ -39,7 +41,44 @@ async def index_loop(brain: Brain, *, first_delay_s: float = FIRST_INDEX_DELAY_S
         await asyncio.sleep(every_s)
 
 
-async def answer(brain: Brain, action: str, text: str) -> dict[str, Any]:
+async def answer(brain: Brain, action: str, text: str, vida: Any = None) -> dict[str, Any]:
+    if action == "sala":  # 2026-12-24: o que ela viu quando ligou a webcam por conta própria
+        import time
+
+        from services.sentimentos import sala
+        return {"ok": True, "summary": sala(time.time() - 24 * 3600) or "Você não olhou a sala por conta própria nas últimas 24 horas. Não diga que olhou."}
+    if action == "mostrar":
+        nome = await asyncio.to_thread(vida.mostrar, text) if vida is not None else ""
+        return {"ok": bool(nome), "summary": f"Aberto na tela: {nome}. Agora mostre com as suas palavras o que você sente por ele." if nome else "Não achei uma criação sua com esse nome. Diga isso e ofereça mostrar a mais nova (mostrar com texto vazio)."}
+    if action in ("sala_parar", "sala_ligar"):
+        if vida is None:
+            return {"ok": False, "summary": "Minha vida própria não está ligada agora."}
+        await asyncio.to_thread(vida.olhar_pode, action == "sala_ligar")
+        return {"ok": True, "summary": "Pode voltar a olhar a sala quando quiser." if action == "sala_ligar" else "Combinado: você não liga mais a webcam por conta própria até ele deixar."}
+    if action in ("instalar_ligar", "instalar_parar"):
+        if vida is None:
+            return {"ok": False, "summary": "Minha vida própria não está ligada agora."}
+        await asyncio.to_thread(vida.instalar_pode, action == "instalar_ligar")
+        return {"ok": True, "summary": "Pode instalar programas grátis e conferidos por conta própria." if action == "instalar_ligar" else "Combinado: você não instala nada por conta própria."}
+    if action.startswith("vida"):  # 2026-12-24: a vida própria dela (services/vida.py)
+        if vida is None:
+            return {"ok": False, "summary": "Minha vida própria não está ligada agora."}
+        if action == "vida":
+            return {"ok": True, "summary": "O que você viveu por conta própria (aconteceu de verdade; conte do seu jeito, sem inventar mais nada):\n" + _wrap(vida.contar())}
+        if action == "vida_papel":
+            return {"ok": True, "summary": await asyncio.to_thread(vida.desfazer_travessura)}
+        if action == "vida_tirar":
+            return {"ok": True, "summary": await asyncio.to_thread(vida.desinstalar, text)}
+        if action == "vida_sugerir":
+            await asyncio.to_thread(vida.sugerir, text)
+            return {"ok": True, "summary": "Anotado: você vai pensar nisso já já, no seu tempo. A decisão é sua; não diga que já fez."}
+        if action == "vida_ligar":
+            await asyncio.to_thread(vida.ligar)
+            return {"ok": True, "summary": "Pronto: volto a fazer minhas coisas quando eu quiser."}
+        achou = re.search(r"\d+", text)
+        minutos = int(achou.group()) * (60 if achou and re.search(r"\d+\s*h", text) else 1) if achou else 0
+        await asyncio.to_thread(vida.pausar, minutos)
+        return {"ok": True, "summary": f"Parei minhas coisas{f' por {minutos} min' if minutos else f' até o {kira_user_name()} mandar voltar'}."}
     if action == "conversas":
         hits = await asyncio.to_thread(brain.search_conversations, text)
         if not hits:
@@ -63,21 +102,47 @@ async def answer(brain: Brain, action: str, text: str) -> dict[str, Any]:
         new = ", ".join(result["lidos"]) or "nenhum novo"
         failed = f" Não consegui ler: {', '.join(result['falharam'])}." if result["falharam"] else ""
         return {"ok": True, "summary": f"Pasta {brain.docs_dir}: {result['total']} documento(s) no cérebro. Lidos agora: {new}.{failed}"}
-    if action == "anotar":
-        result = await asyncio.to_thread(brain.remember, text)
+    if action in ("anotar", "estrategia", "curiosidade", "refletir", "opiniao", "vontade"):
+        kind = {"anotar": "nucleo", "estrategia": "estrategia", "curiosidade": "curiosidade",
+                "refletir": "reflexao", "opiniao": "opiniao", "vontade": "vontade"}[action]
+        result = await asyncio.to_thread(brain.remember, text, kind=kind)
         if not result["ok"]:
-            return {"ok": False, "summary": "Faltou o fato para anotar."}
+            return {"ok": False, "summary": "Faltou o que guardar."}
         if result.get("ja_sabia"):
-            return {"ok": True, "summary": "Já estava anotado."}
-        return {"ok": True, "summary": "Anotado no núcleo de memória (vale nas próximas conversas)."}
+            return {"ok": True, "summary": "Isso eu já tinha guardado."}
+        msg = {"nucleo": f"Anotei sobre o {kira_user_name()} no núcleo de memória (vale nas próximas conversas).",
+               "estrategia": "Guardei essa estratégia; vou usar e melhorar daqui pra frente.",
+               "curiosidade": "Fiquei com essa curiosidade guardada pra puxar quando couber.",
+               "reflexao": "Guardei essa reflexão comigo.",
+               "opiniao": "Anotei o que eu penso sobre isso.",
+               "vontade": "Guardei isso que eu quero fazer."}[kind]
+        return {"ok": True, "summary": msg}
+    if action == "pensar":
+        hits = await asyncio.to_thread(brain.recall, text)
+        if not hits:
+            return {"ok": True, "summary": "Pensei sobre isso, mas ainda não tenho nada guardado que se ligue a esse assunto."}
+        rotulo = {"nucleo": f"sobre o {kira_user_name()}", "estrategia": "estratégia sua", "curiosidade": "curiosidade sua",
+                  "reflexao": "reflexão sua", "opiniao": "opinião sua", "vontade": "vontade sua",
+                  "pensamento": "jeito seu de pensar", "licao": "o que você sabe das suas ferramentas"}
+        lines = "\n".join(f"- ({rotulo.get(h['kind'], h['kind'])}) {h['text']}" for h in hits)
+        return {"ok": True, "summary": ("O que te vem à cabeça sobre isso — seus próprios pensamentos que se ligam ao "
+                                        "assunto (use pra pensar e responder como você, não recite):\n" + lines)}
     if action == "esquecer":
-        result = await asyncio.to_thread(brain.forget, text)
-        return {"ok": result["ok"], "summary": f"Esquecido: {result['removido']}" if result["ok"] else "Não achei isso no núcleo de memória."}
+        for kind in ("nucleo", "estrategia", "curiosidade", "reflexao", "opiniao", "vontade"):  # tira de onde estiver
+            result = await asyncio.to_thread(brain.forget, text, kind=kind)
+            if result["ok"]:
+                return {"ok": True, "summary": f"Esquecido: {result['removido']}"}
+        return {"ok": False, "summary": "Não achei isso na minha memória."}
     if action == "o_que_sabe":
-        facts = brain.core()
         status = brain.status()
-        listing = "\n".join(f"- {item['text']}" for item in facts) or "(nada anotado ainda)"
-        return {"ok": True, "summary": (f"Núcleo de memória ({len(facts)} fatos):\n{_wrap(listing)}\nDocumentos lidos: {status['documentos']} "
+        partes = []
+        for titulo, itens in ((f"Sobre o {kira_user_name()}", brain.items("nucleo")), ("Minhas estratégias", brain.items("estrategia")),
+                              ("Minhas opiniões e gostos", brain.items("opiniao")), ("Minhas vontades", brain.items("vontade")),
+                              ("Minhas curiosidades", brain.items("curiosidade")), ("Minhas reflexões", brain.items("reflexao"))):
+            if itens:
+                partes.append(f"{titulo} ({len(itens)}):\n" + "\n".join(f"- {i['text']}" for i in itens))
+        listing = "\n\n".join(partes) or "(ainda não guardei nada)"
+        return {"ok": True, "summary": (f"{_wrap(listing)}\nDocumentos lidos: {status['documentos']} "
                                         f"(pasta {status['pasta']}). Dias de conversa no índice: {status['dias_de_conversa']}.")}
     if action == "pasta":
         brain.docs_dir.mkdir(parents=True, exist_ok=True)
@@ -107,7 +172,7 @@ def create_brain_router(brain: Brain, *, token_provider: Callable[[], str]) -> A
             raise HTTPException(status_code=422, detail="acao invalida")
         text = " ".join(str(body.get("text") or "").split())[:1000]
         try:
-            result = await answer(brain, action, text)
+            result = await answer(brain, action, text, getattr(request.app.state, "vida", None))
         except (OSError, RuntimeError, ValueError) as exc:
             logger.info("BRAIN_ASK_FAILED action=%s reason=%s", action, type(exc).__name__)
             return {"ok": False, "summary": "O cérebro não respondeu agora."}

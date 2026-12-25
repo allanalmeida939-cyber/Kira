@@ -315,7 +315,8 @@ def resolve_visual_local_command(text: str | None) -> VisualReferenceResolution:
         return VisualReferenceResolution(True, LocalCommandIntent("window", action, raw, normalized, target="current"))
 
     logger.info("VISUAL_REFERENCE_FAILED reason=unsupported_reference")
-    return VisualReferenceResolution(True, notice="Nao consegui identificar o alvo. Pode dizer o nome da janela, pasta ou app?")
+    # 2026-12-24: não é pasta, programa nem janela ("abre na tela o seu desenho"): quem entende o pedido é a Kira
+    return VisualReferenceResolution(False)
 
 
 __all__ = [

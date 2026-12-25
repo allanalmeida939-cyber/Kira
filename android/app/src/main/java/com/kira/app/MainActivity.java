@@ -144,10 +144,7 @@ public class MainActivity extends Activity {
 
     /** Serviço que mantém a Kira viva (avisos + localização). Chamado de novo quando chega a permissão de local. */
     void startKiraService() {
-        try {
-            android.content.Intent n = new android.content.Intent(this, NotifyService.class);
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(n); else startService(n);
-        } catch (Exception ignored) { }
+        NotifyService.ensure(this);
     }
 
     /** 2026-11-10: fora da economia de bateria, senão o Android fecha a Kira em segundo plano. Pergunta uma vez por abertura até liberar. */
@@ -315,8 +312,8 @@ public class MainActivity extends Activity {
     private void askNotificationAccess() {
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
         String enabled = android.provider.Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
-        if (p.getBoolean("asked_notif_access", false) || (enabled != null && enabled.contains(getPackageName()))) return;
-        p.edit().putBoolean("asked_notif_access", true).apply();
+        if (p.getBoolean("asked_notif_access_17", false) || (enabled != null && enabled.contains(getPackageName()))) return;
+        p.edit().putBoolean("asked_notif_access_17", true).apply();
         android.widget.Toast.makeText(this, "Para a Kira ver as notificações dos outros apps, ative a Kira nesta lista.", android.widget.Toast.LENGTH_LONG).show();
         try { startActivity(new android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } catch (Exception ignored) { }
     }

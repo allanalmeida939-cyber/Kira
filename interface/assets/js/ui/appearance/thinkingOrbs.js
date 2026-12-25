@@ -92,8 +92,19 @@ export function createThinkingRenderer() {
 const minis = new Set();
 let raf = 0;
 const still = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+let lastPaint = 0;
+const MINI_FRAME_MS = 1000 / 30; // 2026-12-18: mini-orbes a 30 q/s (antes na taxa do monitor)
 function loop(now) {
   raf = 0;
+  const pausedPc = globalThis.document?.documentElement?.classList?.contains('kira-hidden');
+  if (pausedPc || (lastPaint && now - lastPaint < MINI_FRAME_MS - 2)) {
+    // PC pausado (janela sem foco/escondida): checa de novo devagar, sem pintar
+    if (minis.size && !globalThis.document?.hidden) {
+      if (pausedPc) setTimeout(wake, 500); else raf = requestAnimationFrame(loop);
+    }
+    return;
+  }
+  lastPaint = now;
   for (const el of minis) {
     // oculto (display:none / [hidden]) não pinta: economiza GPU sem parar os visíveis
     if (!el.isConnected || el.offsetParent === null) continue;

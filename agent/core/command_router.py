@@ -116,6 +116,17 @@ async def route_user_command(
     dedupe: bool = True,
 ) -> dict[str, object]:
     normalized = normalize_router_text(text)
+    # 2026-12-22: missão / tarefa de várias etapas: só a segurança olha; o resto vai inteiro para o Gemini (fazer_missao)
+    try:
+        try:
+            from core.local_command_gate import _is_multi_step_task
+        except ImportError:
+            from agent.core.local_command_gate import _is_multi_step_task
+        if _is_multi_step_task(normalized, str(text or "")):
+            gates = [g for g in gates if getattr(g, "name", "") == "safety"]
+            logger.info("COMMAND_ROUTER_MULTI_STEP_TO_GEMINI source=%s", source)
+    except Exception:
+        pass
     route_context = dict(context or {})
     route_context.setdefault("source", source)
     route_context.setdefault("normalized_text", normalized)

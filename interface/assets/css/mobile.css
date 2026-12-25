@@ -252,10 +252,10 @@ html.kira-remote :is(#btn-mic, #btn-screen, #btn-cam, #btn-end-call, .kui-readin
   html.kira-remote #config-drawer .config-modal-stack { flex: 1 1 auto !important; min-height: 0 !important; height: auto !important; display: flex !important; flex-direction: column !important; }
   html.kira-remote #config-drawer .config-tabs {
     flex: none !important;
-    display: flex !important;
-    flex-wrap: nowrap !important;
+    display: grid !important;
+    grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)) !important;
     gap: 6px !important;
-    overflow-x: auto !important;
+    overflow: visible !important;
     padding: 8px 10px !important;
     margin: 0 !important;
     scrollbar-width: none;
@@ -264,10 +264,13 @@ html.kira-remote :is(#btn-mic, #btn-screen, #btn-cam, #btn-end-call, .kui-readin
   html.kira-remote #config-drawer .config-tabs::-webkit-scrollbar { display: none; }
   html.kira-remote #config-drawer .config-tab-btn {
     flex: none !important;
-    min-height: 40px !important;
-    padding: 8px 14px !important;
+    min-width: 0 !important;
+    min-height: 38px !important;
+    padding: 6px 8px !important;
     border-radius: 999px !important;
     white-space: nowrap !important;
+    justify-content: center !important;
+    font-size: 12px !important;
   }
   html.kira-remote #config-drawer .config-tab-btn.active { background: rgba(139, 92, 246, 0.28) !important; }
   html.kira-remote #config-drawer .config-tab-btn.active::after { display: none !important; }
@@ -810,3 +813,8 @@ html.kira-remote #kira-ig-watch { position: fixed !important; inset: env(safe-ar
 html.kira-remote #kira-ig-watch > button { position: absolute; top: 10px; right: 12px; width: 36px; height: 36px; border-radius: 50%; border: 1px solid rgba(114, 221, 247, .3); background: rgba(14, 10, 34, .9); color: #e6f4ff; font-size: 16px; }
 /* widgets no celular: um pouco menores */
 html.kira-remote .kira-dw { width: 196px; font-size: 11px; }
+
+/* Enquadramento automático no celular: nada passa da largura da tela (carrosséis continuam rolando de lado). */
+html.kira-remote :is(#whatsapp-drawer, #music-drawer, #reminders-drawer, #browser-drawer) > .drawer-body { overflow-x: hidden; }
+html.kira-remote :is(.drawer-body, .config-tab-panel) :is(img, video, canvas, table, pre) { max-width: 100%; }
+html.kira-remote :is(.drawer-body, .config-tab-panel) :is(p, span, label, h1, h2, h3, h4) { overflow-wrap: anywhere; }

@@ -70,7 +70,7 @@ export function createRemoteShell({ documentRef = globalThis.document, windowRef
     buttons[key] = item;
     menu.append(item);
   }
-  doc.documentElement.dataset.phoneMenu = '2'; // só o estilo Lista (pedido do Alan, 2026-11-08)
+  doc.documentElement.dataset.phoneMenu = '2'; // só o estilo Lista (pedido do usuário, 2026-11-08)
   const backdrop = el(doc, 'div', 'phone-menu-backdrop');
   backdrop.hidden = true;
   backdrop.addEventListener('click', () => toggleMenu(false));
@@ -276,6 +276,86 @@ export function createRemoteShell({ documentRef = globalThis.document, windowRef
 
   setMode(mode);
   subscribe(false).catch(() => {}); // já autorizado antes: renova a inscrição (o PC pode ter apagado a antiga)
+  // 2026-12-23: orbe NOVO e forma humanoide no celular = a mesma cena 3D da WPF (cena/kira-cena.html), em meia resolução
+  // (?meia) para ficar leve no telefone. O orbe antigo fica pausado e escondido; estado da voz, sessão e forma vão para a cena.
+  (function mountScene() {
+    const cluster = doc.getElementById('kira-core-cluster');
+    if (!cluster || doc.getElementById('phone-cena')) return;
+    const frame = el(doc, 'iframe', 'phone-cena');
+    frame.id = 'phone-cena';
+    frame.src = '/cena/kira-cena.html?meia&celular=1';
+    frame.setAttribute('aria-hidden', 'true');
+    frame.tabIndex = -1;
+    frame.style.cssText = 'position:fixed;inset:0;width:100vw;height:100dvh;border:0;z-index:0;pointer-events:none;background:transparent';
+    body.prepend(frame);
+    body.classList.add('phone-has-cena');
+    const style = el(doc, 'style');
+    style.textContent = 'body.phone-has-cena #kira-core-cluster{visibility:hidden!important}body.phone-mode-chat #phone-cena{display:none}';
+    doc.head.append(style);
+    try { win.KiraAppearance?.setPaused?.(true); (win.kira3D || win.__kira3dInstance)?.hold?.('cena', true); } catch (_) { /* orbe antigo já parado */ }
+    const cena = () => frame.contentWindow;
+    let lastState = '', lastSession = null, lastForm = '', lastEnergia = '';
+    // 2026-12-24: objeto 3D no lugar do orbe: um dedo gira, dois dedos aproximam (só fora de botões e painéis)
+    let toque = null;
+    const dedos = (e) => { const [a, b] = e.touches; return { x: a.clientX, y: a.clientY, n: e.touches.length, d: b ? Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) : 0 }; };
+    doc.addEventListener('touchstart', (e) => {
+      const livre = !e.target.closest?.('button,a,input,textarea,select,[role="button"],[role="dialog"],.kira-panel,.remote-panel');
+      toque = livre && cena()?.kira3dAtivo ? dedos(e) : null;
+    }, { passive: true });
+    doc.addEventListener('touchmove', (e) => {
+      if (!toque || !cena()?.kira3dMouse) return;
+      const t = dedos(e);
+      if (t.n > 1 && toque.n > 1) {
+        if (Math.abs(t.d - toque.d) < 14) return;
+        cena().kira3dMouse('roda', 0, toque.d - t.d);
+      } else if (t.n === toque.n) cena().kira3dMouse('gira', t.x - toque.x, t.y - toque.y);
+      toque = t;
+    }, { passive: true });
+    doc.addEventListener('touchend', (e) => { if (!e.touches.length) toque = null; }, { passive: true });
+    let lastRaw = '';
+    const orig = win.syncOrbState;
+    if (typeof orig === 'function') {
+      win.syncOrbState = (st) => { try { orig(st); } catch (_) { /* orbe antigo */ } send(st); };
+    }
+    // 2026-12-23: o orbe do celular só "fala/ouve" quando o celular é o aparelho ATIVO (ouvindo a voz de verdade).
+    // Se a Kira está falando no PC, aqui o orbe fica PARADO — antes animava como se falasse, sem sair som nenhum.
+    function desired(st) {
+      let s = st === 'user_speaking' ? 'listening' : st;
+      const ativo = win.KiraRemoteVoice ? win.KiraRemoteVoice.active : true;
+      if (!ativo && (s === 'speaking' || s === 'listening')) return 'idle';
+      // 2026-12-24: "falando" só com som saindo AQUI; o estado do PC e o canal aberto em silêncio não contam.
+      const som = ativo ? win.KiraRemoteVoice?.sounding?.() : null;
+      if (som) return 'speaking';
+      if (som === false && s === 'speaking') s = 'idle';
+      if (win.KiraRemoteVoice?.micOn && s !== 'thinking') s = 'listening';
+      return s;
+    }
+    function send(st) {
+      if (st) lastRaw = st;
+      const s = desired(lastRaw);
+      if (!s || s === lastState) return;
+      lastState = s;
+      try { cena()?.kiraSetState?.(s); } catch (_) { /* cena carregando */ }
+    }
+    async function tick() {
+      // só avisa a cena quando muda: chamar 'normal' de novo zerava o relógio da animação a cada 3 s (travadinha)
+      const energia = doc.hidden ? 'parada' : 'normal';
+      if (energia !== lastEnergia) { try { cena()?.kiraEnergia?.(energia); lastEnergia = energia; } catch (_) { /* */ } }
+      if (doc.hidden) return;
+      send(); // reavalia o estado do orbe caso o aparelho ativo tenha mudado (volta a animar/parar em até 1,5 s)
+      let r = null;
+      try { r = await (await win.fetch('/api/kira/forma-atual', { cache: 'no-store' })).json(); } catch (_) { /* sem rede */ }
+      // a sessão roda no PC: forma humanoide pedida lá também conta como sessão ligada aqui
+      const on = cluster.dataset.sessionState === 'connected' || r?.forma === 'humanoide';
+      if (on !== lastSession) { lastSession = on; try { cena()?.kiraSessao?.(on); } catch (_) { lastSession = null; } }
+      try { if (r?.forma && r.forma !== lastForm && cena()?.kiraForma?.(r.forma) !== false) lastForm = r.forma; } catch (_) { /* cena carregando */ }
+    }
+    frame.addEventListener('load', () => { lastSession = null; lastForm = ''; lastEnergia = ''; tick(); });
+    win.setInterval(() => { if (!doc.hidden) send(); }, 200); // acompanha o som sem atraso visível
+    win.setInterval(tick, 1500); // forma chega em até 1,5 s
+    doc.addEventListener('visibilitychange', tick);
+  })();
+
   return { setMode, setTranscript, toggleMenu, enableNotifications, measureMedia, get mode() { return mode; }, get mediaReserve() { return mediaReserve; } };
 }
 

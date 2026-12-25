@@ -45,6 +45,7 @@ PANEL_KINDS = frozenset(
         "tutor",  # Estudos (aula, simulado, correção): faltava aqui e o simulado sumia em silêncio (2026-11-05)
         "quadro",  # painéis que a Kira cria na hora (services/quadro_panels.py)
         "smart_home",
+        "jogo",  # mesa de jogos (services/jogos.py)
         "creation",  # imagem criada pela Kira (services/image_creation.py); sem ela o painel era descartado em silêncio
     }
 )

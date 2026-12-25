@@ -33,6 +33,14 @@ static class KiraLauncher
         }
         Environment.SetEnvironmentVariable("KIRA_UI", "wpf");
         Environment.SetEnvironmentVariable("KIRA_BAT_ARG", auto ? "--autostart" : "");
+        // 2026-12-24: telinha de abertura nova, sem janela preta (scripts\kira_hidden.vbs roda o "Kira WPF.bat" escondido)
+        string vbs = Path.Combine(dir, @"scripts\kira_hidden.vbs");
+        string wpfBat = Path.Combine(dir, "Kira WPF.bat");
+        if (File.Exists(vbs) && File.Exists(wpfBat))
+        {
+            Run("wscript.exe", "//nologo \"" + vbs + "\" \"" + wpfBat + "\"" + (auto ? " --autostart" : ""), false);
+            return 0;
+        }
         Run("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + anim + "\" -Bat \"" + bat + "\" -WpfExe \"" + wpf + "\"", false);
         return 0;
     }

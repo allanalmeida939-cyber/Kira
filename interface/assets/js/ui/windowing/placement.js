@@ -27,6 +27,7 @@ export const MEDIA_PANEL_SPECS = Object.freeze({
 /** Tamanhos padrão dos painéis que não são mídia (nunca viram abas). */
 export const PANEL_DEFAULT_SIZES = Object.freeze({
   reminders: Object.freeze({ width: 520, height: 560, minWidth: 320, minHeight: 300 }),
+  jogo: Object.freeze({ width: 680, height: 700, minWidth: 360, minHeight: 420 }),
   smart_home: Object.freeze({ width: 900, height: 560, minWidth: 720, minHeight: 480 }), // Neon de LED: aparelhos + controle sem rolar
 });
 

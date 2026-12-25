@@ -156,6 +156,10 @@ _SHORT_TRANSCRIPT_WHITELIST = frozenset(
         # FASE 4 — comandos de controle do navegador (aba aberta)
         "desce", "descer", "sobe", "subir", "proximo", "próximo", "proxima", "próxima",
         "anterior", "clica", "clique", "pula", "pular", "legenda", "play",
+        # 2026-12-18: respostas curtas reais que caíam em short_not_whitelisted ("Tem.", "Está.")
+        "tem", "esta", "está", "foi", "pronto", "acabei", "consegui", "achei", "quero",
+        "obrigado", "obrigada", "talvez", "tchau", "espera", "calma", "depois", "tambem",
+        "também", "deu", "funcionou", "serve", "uhum", "verdade",
     }
     # Respostas/confirmacoes/negacoes curtas (lista generosa compartilhada).
     | _AFFIRMATION_AND_REPLY_WORDS
@@ -225,7 +229,11 @@ def has_portuguese_signal(text: str) -> bool:
     folded_tokens = {_fold_text(token) for token in _word_tokens(text)}
     if not folded_tokens:
         return False
-    if _fold_text(text) in {_fold_text(item) for item in _SHORT_TRANSCRIPT_WHITELIST}:
+    short_folded = {_fold_text(item) for item in _SHORT_TRANSCRIPT_WHITELIST}
+    if _fold_text(text) in short_folded:
+        return True
+    # Palavra inteira (token) da lista curta conta mesmo com pontuação: "Tem." / "Pronto."
+    if len(folded_tokens) <= 2 and folded_tokens & short_folded:
         return True
     folded_pt = {_fold_text(item) for item in _PORTUGUESE_SIGNAL_WORDS}
     if folded_tokens & folded_pt:
@@ -533,3 +541,27 @@ __all__ = [
     "log_user_transcript_decision",
     "sanitize_for_transcript",
 ]
+
+
+# ---- Pedido de repetição quando a fala chega transcrita em outro idioma (2026-12-18) ----
+# Ex.: português virou "Я ну там это дивиден." e a Kira ficava calada. Agora ela pede para
+# repetir, no máximo uma vez a cada WRONG_LANGUAGE_REPEAT_COOLDOWN_S (sem loop).
+WRONG_LANGUAGE_REPEAT_COOLDOWN_S = 25.0
+WRONG_LANGUAGE_REPEAT_INSTRUCTIONS = (
+    "O áudio do usuário chegou embaralhado e você não entendeu. Em português, numa frase bem curta e "
+    "educada, peça para ele repetir (ex.: 'Não entendi direito, pode repetir?'). Não chame ferramentas "
+    "e não diga que fez nada."
+)
+_last_wrong_language_repeat_at = 0.0
+
+
+def should_ask_repeat_after_wrong_language(now: float | None = None) -> bool:
+    """True no máximo uma vez por cooldown; marca o horário quando libera."""
+    global _last_wrong_language_repeat_at
+    import time as _time
+
+    current = _time.monotonic() if now is None else float(now)
+    if _last_wrong_language_repeat_at and current - _last_wrong_language_repeat_at < WRONG_LANGUAGE_REPEAT_COOLDOWN_S:
+        return False
+    _last_wrong_language_repeat_at = current
+    return True

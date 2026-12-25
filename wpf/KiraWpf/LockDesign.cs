@@ -32,7 +32,7 @@ public sealed class LockConfig
     public string Bg1 { get; set; } = "";
     public string Bg2 { get; set; } = "";
     public string Note { get; set; } = "Volto já, não mexe no PC!";
-    public string City { get; set; } = "Fortaleza";
+    public string City { get; set; } = "São Paulo";
     public double Dim { get; set; } = 0.55;
     public Dictionary<string, LockBlock> Blocks { get; set; } = new()
     {

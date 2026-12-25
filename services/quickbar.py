@@ -368,6 +368,11 @@ def register(app: FastAPI, *, get_window: Callable[[], Any], open_window: Callab
                     continue
                 fg = int(user32.GetForegroundWindow() or 0)
                 cfg = load()
+                if state.get("sky"):  # 2026-12-23: KiraSky rodando = barra por cima de tudo (até da Kira)
+                    if mode != ("top", 0):
+                        _u32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000)
+                        mode = ("top", 0)
+                    continue
                 kira_under = 0 if cfg["over_kira"] else kira_window_under(hwnd, me)
                 if (not fg or fg == hwnd) and not kira_under:
                     continue
@@ -465,7 +470,8 @@ def register(app: FastAPI, *, get_window: Callable[[], Any], open_window: Callab
     @app.get("/api/quickbar/config")
     async def quickbar_config(request: Request):
         guard(request)
-        return {"ok": True, **load(), "expanded": state["expanded"]}
+        # 2026-12-18: "aberta" = estado real da barra (a WPF mostrava o botão sempre ligado, mesmo com a barra fechada)
+        return {"ok": True, **load(), "expanded": state["expanded"], "aberta": get_window() is not None}
 
     @app.post("/api/quickbar/config")
     async def quickbar_config_set(request: Request, payload: dict = Body(default={})):
@@ -516,7 +522,37 @@ def register(app: FastAPI, *, get_window: Callable[[], Any], open_window: Callab
             estado = await _asyncio.wait_for(_asyncio.to_thread(voice_state), 1.0)
         except Exception:  # noqa: BLE001 - ocupada: responde "parada" e tenta de novo depois
             estado = ""
-        return {"ok": True, "estado": estado}
+        from services.kira_form import get_form  # 2026-12-22: forma da Kira (orb/humanoide) vai junto
+        forma = get_form()
+        sky = None  # 2026-12-23: KiraSky (missão no PC) rodando aparece na barra rápida
+        m = getattr(request.app.state, "missoes", None)
+        if m is not None:
+            try:
+                a = (m.estado() or {}).get("missao") or {}
+                if a.get("rodando"):
+                    sky = {"passo": a.get("passos", 0), "texto": str(a.get("ultimo") or a.get("objetivo") or "")[:160],
+                           "pergunta": str(a.get("pergunta") or "")[:160], "min": a.get("minutos", 0)}
+            except Exception:  # noqa: BLE001
+                sky = None
+        state["sky"] = bool(sky)
+        return {"ok": True, "estado": estado, "forma": forma["forma"], "forma_seq": forma["seq"], "sky": sky,
+                "olhando": bool(getattr(getattr(request.app.state, "vida", None), "olhando", False))}  # 2026-12-24: ela ligou a webcam sozinha: o botão acende
+
+    @app.post("/api/kira/forma")
+    async def kira_set_form(request: Request, payload: dict = Body(default={})):
+        """A Kira (ferramenta mudar_forma) ou o usuário trocam a forma: {"forma": "orb"|"humanoide", "motivo": ""}."""
+        guard(request)
+        from services.kira_form import set_form
+        try:
+            return {"ok": True, **set_form(payload.get("forma"), payload.get("motivo") or "", str(payload.get("por") or ""))}
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+
+    @app.get("/api/kira/forma")
+    async def kira_get_form(request: Request):
+        guard(request)
+        from services.kira_form import get_form
+        return {"ok": True, **get_form()}
 
     @app.get("/api/quickbar/monitores")
     async def quickbar_monitors(request: Request):

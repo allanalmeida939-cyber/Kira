@@ -2,13 +2,27 @@
 # So esta janela do CMD aparece: a Kira (servidor, voz, memoria) sobe escondida e aqui fica uma animacao com o
 # progresso real (lido de /api/boot/state). Quando ela fica pronta, a interface WPF abre, o icone fica na bandeja
 # (perto do relogio) e esta janela fecha sozinha.
-param([string]$Bat, [string]$WpfExe)
+param([string]$Bat, [string]$WpfExe, [string]$ProgressFile)
+
+# 2026-12-18: com -ProgressFile roda sem console: o progresso vai para o arquivo e a telinha (kira_splash.ps1) mostra.
+$Quiet = [bool]$ProgressFile
+function Send-Progress([string]$line) {
+    if (-not $Quiet -or $line -eq $script:lastProgress) { return }
+    $script:lastProgress = $line
+    try { [IO.File]::WriteAllText($ProgressFile, $line, (New-Object Text.UTF8Encoding $false)) } catch { }
+    try { Add-Content -Path (Join-Path (Split-Path $PSScriptRoot) 'logs\launcher\kira_wpf_launch.log') -Value ("{0:yyyy-MM-dd HH:mm:ss} boot {1}" -f (Get-Date), $line) } catch { }
+}
+if ($Quiet) {
+    function Write-Host { }
+    function Clear-Host { }
+    function Read-Host { }
+}
 
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-try { [Console]::CursorVisible = $false } catch { }
-$Host.UI.RawUI.WindowTitle = 'Kira - iniciando'
-try { $Host.UI.RawUI.BackgroundColor = 'Black'; Clear-Host } catch { }
+if (-not $Quiet) { try { [Console]::CursorVisible = $false } catch { } }
+if (-not $Quiet) { $Host.UI.RawUI.WindowTitle = 'Kira - iniciando' }
+if (-not $Quiet) { try { $Host.UI.RawUI.BackgroundColor = 'Black'; Clear-Host } catch { } }
 
 $full = [string][char]0x2588
 $empty = [string][char]0x2591
@@ -35,7 +49,7 @@ $steps = @(
 $start = Get-Date
 $shown = 0.0
 $i = 0
-$top = [Console]::CursorTop
+$top = 0; if (-not $Quiet) { $top = [Console]::CursorTop }
 $lastAlive = Get-Date
 while ($true) {
     $state = $null
@@ -55,7 +69,8 @@ while ($true) {
     $n = [int]([Math]::Round($shown / 100 * 36))
     $bar = ($full * $n) + ($empty * (36 - $n))
     $secs = [int]((Get-Date) - $start).TotalSeconds
-    [Console]::SetCursorPosition(0, $top)
+    Send-Progress ('{0}|{1}' -f $target, $label)
+    if (-not $Quiet) { [Console]::SetCursorPosition(0, $top) }
     Write-Host ('   ' + $spin[$i % 4] + ' ') -NoNewline -ForegroundColor Cyan
     Write-Host $bar -NoNewline -ForegroundColor Magenta
     Write-Host (' {0,3}%   ' -f [int]$shown) -ForegroundColor White
@@ -64,12 +79,13 @@ while ($true) {
     if ($state -and $state.ready) { break }
     # 2026-11-26: o medico da Kira pode reiniciar tudo no meio (abriu aos 6-7 min); enquanto o servidor responde, espera
     # ate 15 min e fecha sozinha quando ficar pronta (antes travava no "Enter para fechar" com a Kira ja aberta)
-    if ($state -and ((Get-Date) - $start).TotalSeconds -gt 900) { exit 0 }
+    if ($state -and ((Get-Date) - $start).TotalSeconds -gt 900) { Send-Progress 'error|A Kira demorou mais de 15 min. Veja logs\Backend.'; exit 0 }
     if (-not $state -and ((Get-Date) - $start).TotalSeconds -gt 600) {
         Write-Host ''
         Write-Host '   A Kira esta demorando demais para abrir.' -ForegroundColor Yellow
         Write-Host '   Veja o log mais novo em logs\Backend ou abra o Kira.bat para ver o erro.' -ForegroundColor Yellow
         Read-Host '   Enter para fechar'
+        Send-Progress 'error|A Kira esta demorando demais. Veja logs\Backend.'
         exit 1
     }
     # servidor nunca respondeu e o python da Kira nao esta rodando: a abertura falhou
@@ -80,15 +96,17 @@ while ($true) {
             Write-Host '   A Kira nao conseguiu abrir.' -ForegroundColor Red
             Write-Host '   Abra o Kira.bat para ver o erro (ou veja logs\Backend).' -ForegroundColor Red
             Read-Host '   Enter para fechar'
+            Send-Progress 'error|A Kira nao conseguiu abrir. Veja logs\Backend.'
             exit 1
         }
     }
     Start-Sleep -Milliseconds 350
 }
 
-[Console]::SetCursorPosition(0, $top)
+if (-not $Quiet) { [Console]::SetCursorPosition(0, $top) }
 Write-Host ('   * ' + ($full * 36) + ' 100%   ') -ForegroundColor Green
 Write-Host '     Pronta! A Kira fica no icone perto do relogio.      ' -ForegroundColor Green
 Start-Process -FilePath $WpfExe -ArgumentList '--kira' -WorkingDirectory (Split-Path $WpfExe)
-Start-Sleep -Milliseconds 1500
+Send-Progress 'done'
+if (-not $Quiet) { Start-Sleep -Milliseconds 1500 }
 exit 0

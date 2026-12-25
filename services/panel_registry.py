@@ -23,7 +23,7 @@ TV_WINDOW = "tv"  # navegador da TV LG (services/tv_screen.py): recebe pelo SSE,
 # O que pode ir para uma janela extra à mostra. Abre na principal; vai para a extra quando o usuário pede, quando ele já passou
 # esse tipo de painel para lá ou quando continua um assunto que está lá. Dados pessoais ficam na principal.
 ROUTABLE_KINDS = frozenset({"viewer", "gallery", "article", "video", "presentation", "election", "info", "scoreboard", "creation", "quadro",
-                            "tutor", "smart_home"})  # Estudos e Casa também vão para a TV (2026-11-06)
+                            "tutor", "smart_home", "jogo"})  # Estudos e Casa também vão para a TV (2026-11-06)
 MAIN_ONLY_IDS = frozenset({"briefing-kira", "agenda-kira", "email-kira", "health-kira"})
 # Nunca vão para a TV (nem no modo "tudo na TV"): conversa, lembretes, WhatsApp, memória, logs, e-mail, agenda, saúde.
 TV_BLOCKED_KINDS = frozenset({"transcript", "reminders", "apis", "notifications", "whatsapp", "memory", "logs"})
@@ -66,7 +66,7 @@ VITALS_ID = "vitals"
 KIND_ALIASES = {
     "imagem": "viewer", "imagens": "viewer", "foto": "viewer", "fotos": "viewer", "visualizador": "viewer",
     "galeria": "gallery", "artigo": "article", "artigos": "article", "video": "video", "videos": "video",
-    "placar": "scoreboard", "jogo": "scoreboard", "jogos": "scoreboard", "eleicao": "election", "eleicoes": "election",
+    "placar": "scoreboard", "jogo": "scoreboard", "jogos": "scoreboard", "damas": "jogo", "xadrez": "jogo", "tabuleiro": "jogo", "stop": "jogo", "sete erros": "jogo", "eleicao": "election", "eleicoes": "election",
     "sistema": "vitals", "sistema vital": "vitals", "vital": "vitals", "vitais": "vitals", "vitals": "vitals",
     "pesquisa": "info", "info": "info", "download": "download", "estudos": "tutor", "simulado": "tutor", "downloads": "download",
     "criacao": "creation", "criacoes": "creation", "imagem criada": "creation",
@@ -84,7 +84,7 @@ LEADING_WORDS = ("a ", "o ", "as ", "os ", "essa ", "esse ", "esta ", "este ", "
 PANEL_NAMES = {
     "viewer": "imagens", "gallery": "galeria", "presentation": "painel", "article": "artigo",
     "election": "eleição", "scoreboard": "placar", "vitals": "sistema vital", "creation": "criação",
-    "video": "vídeo", "info": "pesquisa", "download": "download", "tutor": "estudos",
+    "video": "vídeo", "info": "pesquisa", "download": "download", "tutor": "estudos", "jogo": "jogo",
 }
 
 

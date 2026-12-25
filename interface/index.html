@@ -6939,7 +6939,7 @@
     import { KiraSettingsTab } from './assets/js/ui/settings/kiraSettings.js';
     import { KiraMemoryManager } from './assets/js/ui/settings/memoryManager.js';
     import { applyMotionSettings, loadMotionSettings } from './assets/js/ui/shell/motionSettings.js';
-    window.kiraSettingsTab = new KiraSettingsTab({ root: document.getElementById('config-panel-kira'), personalityRoot: document.getElementById('config-panel-personality'), quickbarRoot: document.getElementById('config-panel-quickbar'), window });
+    window.kiraSettingsTab = new KiraSettingsTab({ root: document.getElementById('config-panel-kira'), quickbarRoot: document.getElementById('config-panel-quickbar'), window });
     window.kiraMemoryManager = new KiraMemoryManager({ root: document.getElementById('config-panel-memory'), window });
     window.KiraMotion = Object.freeze({ apply: applyMotionSettings });
     applyMotionSettings({});
@@ -7439,6 +7439,18 @@
                 </div>
               </div>
             </section>
+            <section class="kira-settings-card wa-search-card" style="--card-accent:#38bdf8">
+              <header class="kira-settings-head">
+                <svg class="kira-settings-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg>
+                <h3 class="kira-settings-title">Buscar conversas</h3>
+                <p class="kira-settings-sub">Encontre palavras nas mensagens recentes.</p>
+              </header>
+              <div class="kira-settings-body wa-search-body">
+                <input class="kira-settings-field" id="wa-conversation-search" type="search" maxlength="120" placeholder="Contato ou palavra-chave" aria-label="Buscar nas conversas do WhatsApp" autocomplete="off" />
+                <span class="kira-settings-help" id="wa-conversation-search-status" aria-live="polite">Buscando nas conversas dos últimos 7 dias.</span>
+                <div class="wa-search-results" id="wa-conversation-search-results" aria-live="polite"></div>
+              </div>
+            </section>
             <section class="kira-settings-card wa-contacts-card" style="--card-accent:#818cf8">
               <header class="kira-settings-head">
                 <svg class="kira-settings-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-8 0v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z M20 21v-2a3 3 0 0 0-2-2.8 M4 21v-2a3 3 0 0 1 2-2.8"></path></svg>
@@ -7450,7 +7462,7 @@
               <form class="wa-contact-add" id="wa-contact-add" hidden>
                 <b class="wa-add-title">Novo contato</b>
                 <input class="kira-settings-field" id="wa-contact-name" maxlength="40" placeholder="Como você chama (Carla)" aria-label="Como você chama o contato" autocomplete="off" />
-                <input class="kira-settings-field" id="wa-contact-saved" maxlength="40" placeholder="Salvo no celular como (Sunshine)" aria-label="Nome salvo no celular" autocomplete="off" />
+                <input class="kira-settings-field" id="wa-contact-saved" maxlength="40" placeholder="Salvo no celular como (Sol)" aria-label="Nome salvo no celular" autocomplete="off" />
                 <input class="kira-settings-field" id="wa-contact-number" maxlength="20" inputmode="tel" placeholder="DDD + número (opcional)" aria-label="Número com DDD" autocomplete="off" />
                 <div class="wa-add-actions">
                   <button class="kira-settings-button wa-add-cancel" type="button" onclick="this.form.hidden=true">Cancelar</button>
@@ -7517,10 +7529,6 @@
             <button class="config-tab-btn" id="config-tab-kira" type="button" role="tab" aria-selected="false" aria-controls="config-panel-kira" onclick="setConfigTab('kira')">
               <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"></path><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path></svg>
               <span>Kira</span>
-            </button>
-            <button class="config-tab-btn" id="config-tab-personality" type="button" role="tab" aria-selected="false" aria-controls="config-panel-personality" onclick="setConfigTab('personality')">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.6L18 9.5l-4.2 1.9L12 16l-1.8-4.6L6 9.5l4.2-1.9Z M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8Z"></path></svg>
-              <span>Personalidade</span>
             </button>
             <button class="config-tab-btn" id="config-tab-memory" type="button" role="tab" aria-selected="false" aria-controls="config-panel-memory" onclick="setConfigTab('memory')">
               <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5z"></path><path d="M8 9h8M8 12h8M8 15h5"></path></svg>
@@ -7598,7 +7606,6 @@
           </div>
 
           <div class="config-tab-panel" id="config-panel-kira" role="tabpanel" aria-labelledby="config-tab-kira" hidden></div>
-          <div class="config-tab-panel" id="config-panel-personality" role="tabpanel" aria-labelledby="config-tab-personality" hidden></div>
           <div class="config-tab-panel" id="config-panel-memory" role="tabpanel" aria-labelledby="config-tab-memory" hidden></div>
           <div class="config-tab-panel" id="config-panel-quickbar" role="tabpanel" aria-labelledby="config-tab-quickbar" hidden></div>
 
@@ -7667,7 +7674,7 @@
                   </header>
                   <div class="kira-settings-body">
                     <div class="kira-voice-profiles" id="voice-profile-list"><div class="kira-settings-help">Carregando…</div></div>
-                    <div class="kira-settings-help">Para cadastrar ou treinar de novo, diga: "Kira, cadastra minha voz, sou o Alan". A barra enche enquanto você fala.</div>
+                    <div class="kira-settings-help">Para cadastrar ou treinar de novo, diga: "Kira, cadastra minha voz". A barra enche enquanto você fala.</div>
                   </div>
                 </section>
                 <section class="kira-settings-card" style="--card-accent:#fb7185">
@@ -9216,9 +9223,9 @@
       timeZone: 'America/Sao_Paulo',
     });
     const WA_MODE_SUMMARY = {
-      silent: 'Silencioso: a Kira deixa o WhatsApp quieto. Não responde ninguém e só mexe nele quando você pede por voz.',
-      assistant: 'Assistente: por voz, a Kira lê, responde e manda mensagens quando você pede. Ela não responde ninguém sozinha.',
-      secretary: 'Secretária: a Kira responde sozinha, por escrito, quem está em Contatos da Kira, uma conversa por vez. Não passa nada seu nem aceita pedido de ação por mensagem; se você responder pelo celular, ela sai da conversa.',
+      silent: 'Silencioso: a Kira não responde ninguém sozinha. Com “Responder só com /kira” ligada, ainda atende quem começar a mensagem com /kira.',
+      assistant: 'Assistente: responde sozinha só os Contatos da Kira (com “Responder só com /kira” desligada). Com a opção ligada, só responde mensagens que começam com /kira, em qualquer conversa, grupo ou mensagem sua.',
+      secretary: 'Secretária: como a Assistente, mas em casa ela te avisa e espera você responder antes. Desligada a opção “Responder só com /kira”, só Contatos da Kira; ligada, qualquer conversa (grupos e você também) que começar com /kira. Ela não passa dados seus.',
     };
 
     const partials = {};
@@ -10214,14 +10221,13 @@
     }
 
     function setConfigTab(tab) {
-      const activeTab = ['economy', 'visual', 'kira', 'personality', 'memory', 'quickbar', 'remote'].includes(tab) ? tab : 'audio';
+      const activeTab = ['economy', 'visual', 'kira', 'memory', 'quickbar', 'remote'].includes(tab) ? tab : 'audio';
       configActiveTab = activeTab;
       const tabs = {
         audio: document.getElementById('config-tab-audio'),
         economy: document.getElementById('config-tab-economy'),
         visual: document.getElementById('config-tab-visual'),
         kira: document.getElementById('config-tab-kira'),
-        personality: document.getElementById('config-tab-personality'),
         memory: document.getElementById('config-tab-memory'),
         quickbar: document.getElementById('config-tab-quickbar'),
         remote: document.getElementById('config-tab-remote'),
@@ -10231,7 +10237,6 @@
         economy: document.getElementById('config-panel-economy'),
         visual: document.getElementById('config-panel-visual'),
         kira: document.getElementById('config-panel-kira'),
-        personality: document.getElementById('config-panel-personality'),
         memory: document.getElementById('config-panel-memory'),
         quickbar: document.getElementById('config-panel-quickbar'),
         remote: document.getElementById('config-panel-remote'),
@@ -10258,7 +10263,7 @@
         fetch('/api/ui/settings', { cache: 'no-store' }).then((r) => r.json()).then((j) => syncMotionChips(j?.settings?.panels_after_speech ?? 8)).catch(() => {});
       }
       if (activeTab === 'quickbar') window.kiraSettingsTab?.renderQuickbar();
-      if (activeTab === 'kira' || activeTab === 'personality') window.kiraSettingsTab?.load().catch((error) => console.warn('[KIRA_SETTINGS] load_failed', error?.message || String(error)));
+      if (activeTab === 'kira') window.kiraSettingsTab?.load().catch((error) => console.warn('[KIRA_SETTINGS] load_failed', error?.message || String(error)));
       if (activeTab === 'memory') window.kiraMemoryManager?.load().catch((error) => console.warn('[KIRA_MEMORY] load_failed', error?.message || String(error)));
       syncAudioTabLive();
     }
@@ -10665,7 +10670,7 @@
     }
 
     // A aba cobre a galáxia; parada, ela não disputa o processador (aqui tudo é desenhado sem placa de vídeo) e a aba
-    // Música deixa de engasgar. Cada pausa tem seu motivo (kira-3d.js): a do Alan e a da aparência continuam valendo.
+    // Música deixa de engasgar. Cada pausa tem seu motivo (kira-3d.js): a do usuário e a da aparência continuam valendo.
     function holdOrbBehindDrawer(open) {
       (window.kira3D || window.__kira3dInstance)?.hold?.('drawer', Boolean(open));
     }
@@ -13952,7 +13957,7 @@
       const authorText = String(author || 'KIRA').trim() || 'KIRA';
       const messageType = String(options.messageType || options.message_type || inferTranscriptMessageType(options.source, authorText)).toLowerCase();
       const fromPhone = String(options.device || '') === 'celular';
-      // 2026-11-10 (Alan): conversa do celular fica só no celular; a transcrição do PC não mostra o que veio de lá.
+      // 2026-11-10 (o usuário): conversa do celular fica só no celular; a transcrição do PC não mostra o que veio de lá.
       if (fromPhone && !KIRA_REMOTE) return;
       const messageTypeLabel = (messageType === 'voice' ? 'VOZ' : messageType === 'text' ? 'TEXTO' : 'SISTEMA') + (fromPhone ? ' · CELULAR' : '');
       let message = messageKey ? leftTranscriptionByKey[messageKey] : null;
@@ -13978,7 +13983,7 @@
       const authorEl = document.createElement('span');
       authorEl.className = 'left-transcription-author';
       authorEl.textContent = `${authorText}:`;
-      // Kira sem etiqueta ("SISTEMA" não dizia nada); só as falas do Alan/de outra pessoa mostram VOZ ou TEXTO.
+      // Kira sem etiqueta ("SISTEMA" não dizia nada); só as falas do usuário/de outra pessoa mostram VOZ ou TEXTO.
       const isKira = resolveLeftTranscriptionKind(authorText).includes('kira') || /^kira$/i.test(authorText);
       if (!isKira) {
         const sourceBadge = document.createElement('span');
@@ -17758,7 +17763,7 @@
         sessionTimingMark('frontend_microphone_recovered', { track_sid: health.track_sid, ready_state: health.ready_state });
       } catch (error) {
         // 2026-11-07: antes marcava o mic como DESLIGADO e nunca mais tentava (a Kira ficava surda por minutos até
-        // o Alan clicar no botão). Agora continua "ligado" e a próxima checagem (2,5 s) tenta de novo.
+        // o usuário clicar no botão). Agora continua "ligado" e a próxima checagem (2,5 s) tenta de novo.
         micEnabled = true;
         updateControls();
         setComposerStatus('Microfone sem áudio. Tentando de novo...');
@@ -19069,7 +19074,7 @@
     const REMOTE_QUIET_MS = 120000;
     let remoteQuietUntil = 0;
 
-    // Animação "acordando" (assets/css/kira-waking.css). Modelo escolhido pelo Alan: 1 a 4 (localStorage kira.wakeStyle).
+    // Animação "acordando" (assets/css/kira-waking.css). Modelo escolhido pelo usuário: 1 a 4 (localStorage kira.wakeStyle).
     (function () {
       let style = '1';
       try { style = localStorage.getItem('kira.wakeStyle') || '1'; } catch (_) { /* sem armazenamento */ }
@@ -19093,7 +19098,7 @@
       };
     })();
 
-    // Aparelho ativo (services/remote_devices.py): com o Alan no celular, a voz da Kira toca lá e aqui fica muda.
+    // Aparelho ativo (services/remote_devices.py): com o usuário no celular, a voz da Kira toca lá e aqui fica muda.
     let phoneIsActiveDevice = false;
     window.KiraDeviceActive = (device) => {
       phoneIsActiveDevice = !KIRA_REMOTE && device === 'celular';
@@ -19669,7 +19674,7 @@
       }
     }
 
-    // O navegador da Kira pediu senha e o Alan digitou no chat: vai direto para a tarefa e não aparece na conversa.
+    // O navegador da Kira pediu senha e o usuário digitou no chat: vai direto para a tarefa e não aparece na conversa.
     async function sendBrowserSecretIfExpected(input, text) {
       if (!window.KiraBrowserSecretExpected) return false;
       try {
@@ -19702,7 +19707,7 @@
         await sendRemoteText(input, text, clientTurnId);
         return;
       }
-      markPcActive(); // o Alan voltou a usar o PC: voz e painéis de volta aqui
+      markPcActive(); // o usuário voltou a usar o PC: voz e painéis de volta aqui
       recordTextSendDiagnostic('UI_SEND_TEXT_BEGIN', { textLength: text.length, clientTurnId });
       recordTextSendDiagnostic('UI_SEND_TEXT_ROOM_STATE');
       recordTextSendDiagnostic(room?.localParticipant ? 'UI_SEND_TEXT_LOCAL_PARTICIPANT' : 'UI_SEND_TEXT_LOCAL_PARTICIPANT_MISSING');
@@ -19861,7 +19866,7 @@
         micEnabled = true;
         if (window.__kiraMicMode === 'hold' || window.__kiraMicUserOff) {
           // Segurar para falar: a faixa é publicada, mas o microfone só abre enquanto o atalho estiver pressionado.
-          // Desligado pelo Alan antes de uma reconexão (troca nuvem/local, queda): continua desligado.
+          // Desligado pelo usuário antes de uma reconexão (troca nuvem/local, queda): continua desligado.
           await roomRef.localParticipant.setMicrophoneEnabled(false);
           micEnabled = false;
           updateControls();
@@ -20481,7 +20486,7 @@
       }
     }
 
-    // desligado pelo Alan fica desligado ao reabrir a Kira (2026-11-15)
+    // desligado pelo usuário fica desligado ao reabrir a Kira (2026-11-15)
     try { window.__kiraMicUserOff = window.__kiraMicUserOff || localStorage.getItem('kira_mic_off') === '1'; } catch (_) {}
     async function toggleMic(fromShortcut = false) {
       if (!room) return;
@@ -20537,6 +20542,14 @@
         reportUserActivity('ui_click', { throttleMs: 0, fireAndForget: true });
         const next = !camEnabled;
         await room.localParticipant.setCameraEnabled(next, { resolution: { width: 1280, height: 720, frameRate: 10 } });
+        if (!next) {
+          // 2026-12-22 memória: desligar só "silenciava" a webcam (codificador e quadros seguiam presos: ~290 MB);
+          // agora a câmera sai da sessão de verdade e a memória volta
+          try {
+            const pub = room.localParticipant.getTrackPublication?.(LivekitClient.Track.Source.Camera);
+            if (pub?.track) await room.localParticipant.unpublishTrack(pub.track, true);
+          } catch (e) { console.warn('[CAMERA] unpublish falhou', e); }
+        }
         camEnabled = next;
         showToast(next ? 'Webcam ligada: a Kira está te vendo.' : 'Webcam desligada.');
       } catch (error) {
@@ -23438,6 +23451,10 @@
   import { installDeskWidgets } from './assets/js/ui/widgets/deskWidgets.js';
   // celular também (2026-11-15): segurar o dedo na tela = botão direito; cada aparelho guarda os seus widgets
   if (!/[?&]role=satellite/.test(location.search)) installDeskWidgets({ windowId: document.documentElement.classList.contains('kira-remote') ? 'celular' : 'w1' });
+</script>
+<script>
+  // 2026-12-23: limpeza de memória periódica (só existe com --js-flags=--expose-gc, posto pelo kira_app)
+  if (typeof window.gc === 'function') setInterval(() => { try { window.gc(); } catch (_) { /* sem coleta */ } }, 180000);
 </script>
 </body>
 </html>

@@ -10,6 +10,15 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // 2026-12-18: gera as prévias da tela do Direct (PNG) e sai, sem abrir a Kira nem disputar a instância única
+        if (e.Args.Length >= 2 && e.Args[0] == "--render-direct-previews")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            base.OnStartup(e);
+            try { Views.RenderDirectPreviews(e.Args[1]); } catch (Exception ex) { Log(ex); }
+            Environment.Exit(0);  // sai antes de abrir a janela principal (StartupUri)
+            return;
+        }
         // 2026-11-22: uma WPF só. Abrir de novo (bandeja "Abrir", .bat, atalho) acorda a que já existe e mostra a janela
         // escondida pelo X. A reabertura do RenderGuard espera a antiga sair.
         var previa = Environment.GetCommandLineArgs().Any(a => a.StartsWith("--previa-"));  // prévia abre ao lado da Kira aberta

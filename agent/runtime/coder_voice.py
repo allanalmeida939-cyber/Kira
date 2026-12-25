@@ -16,20 +16,23 @@ log = logging.getLogger(__name__)
 
 
 async def coder_voice_loop(*, speak: Callable[[str], Awaitable[Any]], is_idle: Callable[[], bool], base_url: str,
-                           poll_seconds: float = 2.5, logger: logging.Logger | None = None) -> None:
+                           poll_seconds: float = 2.5, logger: logging.Logger | None = None,
+                           pending_path: str = "/api/coder/voice-pending", ack_path: str = "/api/coder/voice-ack",
+                           label: str = "CODER") -> None:
+    """Também serve às missões no PC (2026-12-22): mesmos caminhos com /api/missao/..."""
     import httpx
 
     output = logger or log
     headers = {"X-Kira-Internal": str(os.getenv("KIRA_INTERNAL_TOKEN") or "")}
     async with httpx.AsyncClient(base_url=str(base_url).rstrip("/"), headers=headers, verify=False,
                                  timeout=httpx.Timeout(connect=0.5, read=3.0, write=1.0, pool=0.5)) as client:
-        output.info("CODER_VOICE_LOOP_STARTED")
+        output.info("%s_VOICE_LOOP_STARTED", label)
         while True:
             await asyncio.sleep(poll_seconds)
             if not is_idle():
                 continue
             try:
-                response = await client.get("/api/coder/voice-pending")
+                response = await client.get(pending_path)
                 items = response.json().get("items") or [] if response.status_code == 200 else []
             except (httpx.HTTPError, ValueError):
                 continue
@@ -37,17 +40,25 @@ async def coder_voice_loop(*, speak: Callable[[str], Awaitable[Any]], is_idle: C
                 text = str(item.get("texto") or "").strip()
                 if not text or not is_idle():
                     break
+                try:  # 2026-12-22: o aviso conta trabalho JÁ confirmado: a trava "disse que fez sem ferramenta" não vale
+                    try:
+                        from core.realtime import mark_trusted_speech
+                    except ImportError:
+                        from agent.core.realtime import mark_trusted_speech
+                    mark_trusted_speech(60.0)
+                except Exception:  # noqa: BLE001
+                    pass
                 try:
                     # a trava de ferramentas depois do aviso (agent/core/realtime.py) impede "refazer"; o texto vai limpo
                     delivered = await asyncio.wait_for(speak(text), timeout=40.0)
                 except Exception as exc:  # noqa: BLE001
-                    output.warning("CODER_VOICE_SPEAK_FAILED reason=%s", type(exc).__name__)
+                    output.warning("%s_VOICE_SPEAK_FAILED reason=%s", label, type(exc).__name__)
                     delivered = False
                 if delivered is False:  # horário de silêncio ou ocupada: tenta de novo em 1 min (não a cada 2,5 s)
                     await asyncio.sleep(60)
                     break
                 try:
-                    await client.post(f"/api/coder/voice-ack/{item.get('id')}", json={})
+                    await client.post(f"{ack_path}/{item.get('id')}", json={})
                 except httpx.HTTPError:
                     pass
-                output.info("CODER_VOICE_SPOKEN acao=%s", item.get("acao") or "-")
+                output.info("%s_VOICE_SPOKEN acao=%s", label, item.get("acao") or "-")

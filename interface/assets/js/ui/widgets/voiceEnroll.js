@@ -1,4 +1,4 @@
-// Barra do cadastro de voz: enche enquanto a pessoa fala ("Gravando a voz do Alan… continue falando"); cheia, avisa
+// Barra do cadastro de voz: enche enquanto a pessoa fala ("Gravando a voz do usuário… continue falando"); cheia, avisa
 // para parar e mostra se a voz foi salva. O agente manda o progresso (runtime/voice_enrollment.py); só textContent.
 
 const HIDE_AFTER_MS = { salva: 4000, falhou: 9000, cancelado: 2500 };

@@ -58,6 +58,28 @@ export function createRemoteVoice({ documentRef = globalThis.document, windowRef
     audioEls.forEach((el) => { el.muted = !active; });
   }
 
+  // Som de verdade saindo agora? (2026-12-24) O canal de voz fica sempre "tocando", mesmo em silêncio, e o orbe do celular
+  // animava como se ela falasse. true/false = medido no áudio; null = não dá para medir (contexto parado).
+  let meter = null;
+  let loudAt = 0;
+  function listenLevel(track) {
+    try {
+      const context = win.kiraAnalyserAudio.get();
+      const node = context.createAnalyser();
+      node.fftSize = 512;
+      const source = context.createMediaStreamSource(new win.MediaStream([track.mediaStreamTrack]));
+      source.connect(node);
+      meter = { context, node, source, data: new Uint8Array(node.fftSize) };
+    } catch (_) { meter = null; }
+  }
+  function sounding() {
+    if (!room || !meter) return false;
+    if (meter.context.state !== 'running') return null;
+    meter.node.getByteTimeDomainData(meter.data);
+    if (meter.data.some((v) => Math.abs(v - 128) > 3)) loudAt = Date.now();
+    return Date.now() - loudAt < 700; // pausa entre palavras não apaga
+  }
+
   function attach(track, participant) {
     const LK = win.LivekitClient;
     if (!LK || track.kind !== LK.Track.Kind.Audio || !isAgent(participant)) return;
@@ -67,6 +89,7 @@ export function createRemoteVoice({ documentRef = globalThis.document, windowRef
     el.style.display = 'none';
     doc.body.append(el);
     audioEls.add(el);
+    listenLevel(track);
     win.AkiraOrbVoiceAnimator?.connectAudioSource?.(el, 'phone_voice'); // o orbe reage à fala da Kira aqui também
     applyOutput();
   }
@@ -152,7 +175,7 @@ export function createRemoteVoice({ documentRef = globalThis.document, windowRef
     close.addEventListener('click', () => { img.src = ''; shell.remove(); });
     shell.append(stage, close);
     win.document.body.appendChild(shell);
-    // monitor em pé (o 2 do Alan): fica em pé na tela cheia; só o deitado gira (2026-11-11)
+    // monitor em pé (o 2 do usuário): fica em pé na tela cheia; só o deitado gira (2026-11-11)
     let portrait = false;
     img.addEventListener('load', () => { portrait = img.naturalHeight > img.naturalWidth; shell.classList.toggle('is-portrait', portrait); }, { once: true });
     let scale = 1, x = 0, y = 0, start = null;
@@ -286,7 +309,7 @@ export function createRemoteVoice({ documentRef = globalThis.document, windowRef
     const seq = noteSeq;
     let warned = false;
     try { await setMicNow(on); } finally {
-      warned = noteSeq !== seq && !['Falar', 'Ouvindo…', 'Conectando…'].includes(label.textContent);
+      warned = noteSeq !== seq && !['Falar', 'Ouvindo…', 'Conectando…', 'Ligando…', 'Desligando…'].includes(label.textContent);
       micBusy = null;
       if (warned) button.classList.toggle('is-joining', false); else render();
     }
@@ -468,7 +491,7 @@ export function createRemoteVoice({ documentRef = globalThis.document, windowRef
       const state = await response.json();
       active = state?.device === 'celular';
       applyOutput();
-      if (!active && micOn) setMic(false); // o Alan voltou para o PC
+      if (!active && micOn) setMic(false); // o usuário voltou para o PC
       if (!active && seeing) setVision(null);
     } catch (_) { /* sem rede por um instante: tenta de novo */ }
   }
@@ -477,7 +500,7 @@ export function createRemoteVoice({ documentRef = globalThis.document, windowRef
   win.setInterval(poll, STATE_EVERY_MS);
   if (/KiraApp/i.test(String(win.navigator?.userAgent || ''))) win.setTimeout?.(() => { join(); }, 300);
   render();
-  return { join, setMic, setVision, flipCamera, poll, get micOn() { return micOn; }, get active() { return active; }, get seeing() { return seeing; } };
+  return { join, sounding, setMic, setVision, flipCamera, poll, get micOn() { return micOn; }, get active() { return active; }, get seeing() { return seeing; } };
 }
 
 if (globalThis.window?.KIRA_REMOTE && globalThis.document?.body && !globalThis.window.KiraRemoteVoice) {

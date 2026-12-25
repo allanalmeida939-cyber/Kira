@@ -1,14 +1,14 @@
 """Humor da Kira e uso do PC (2026-11-22).
 
 - pc_activity(): há quanto tempo o usuário não mexe no mouse/teclado e qual programa está na frente.
-- Mood: alegria (-1 triste .. 1 feliz), irritação (0..1) e saudade (0..1), guardados em data/kira_mood.json e voltando
-  ao normal com o tempo. Muda com o que o usuário fala (elogio alegra, xingamento irrita), com iniciativas ignoradas e com
-  o tempo que ela ficou desligada.
+- Mood: o jeito de falar do usuário aprendido com o tempo (data/kira_mood.json). O que ela sente mora em
+  services/sentimentos.py desde 2026-12-24.
 """
 from __future__ import annotations
 from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -16,8 +16,34 @@ from typing import Any
 
 _ROOT = Path(__file__).resolve().parents[2]
 _MOOD_FILE = _ROOT / "data" / "kira_mood.json"
-_RUDE = re.compile(r"\b(burra|idiota|imbecil|in[uú]til|lixo|cala a boca|cala boca|chata|ot[aá]ria|retardada|est[uú]pida|merda|porra|vai se f)", re.I)
-_NICE = re.compile(r"\b(obrigad[oa]|valeu|brigad[oa]|perfeita|maravilh|linda|incr[ií]vel|amo voc|te amo|boa kira|muito bem|arrasou|g[eê]nia|show de bola)", re.I)
+
+
+MOUSE_DELA = _ROOT / "runtime" / "kira_mouse_dela"  # tocado enquanto ela usa o PC; dentro: a última vez que um humano mexeu
+
+
+def _so_humano(idle: float, agora: float) -> float:
+    """O mouse que ELA mexe numa missão não é o usuário voltando: conta desde a última vez que alguém de verdade mexeu."""
+    try:
+        meu_ate = MOUSE_DELA.stat().st_mtime
+        if agora - idle <= meu_ate + 12:
+            return max(idle, agora - float(MOUSE_DELA.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        pass
+    return idle
+
+
+def usando_o_pc(usando: bool) -> None:
+    """Chamado de tempos em tempos enquanto uma missão roda; False = o usuário interrompeu (o mouse agora é dele)."""
+    agora = time.time()
+    if not usando:
+        MOUSE_DELA.unlink(missing_ok=True)
+        return
+    humano = agora - pc_activity()["idle_s"] if not MOUSE_DELA.exists() or agora - MOUSE_DELA.stat().st_mtime > 60 else None
+    if humano is None:
+        os.utime(MOUSE_DELA)
+    else:
+        MOUSE_DELA.parent.mkdir(parents=True, exist_ok=True)
+        MOUSE_DELA.write_text(str(humano), encoding="utf-8")
 
 
 def pc_activity() -> dict[str, Any]:
@@ -32,6 +58,7 @@ def pc_activity() -> dict[str, Any]:
         lii = _LII(cbSize=ctypes.sizeof(_LII))
         if ctypes.windll.user32.GetLastInputInfo(ctypes.byref(lii)):
             info["idle_s"] = max(0.0, (ctypes.windll.kernel32.GetTickCount() - lii.dwTime) / 1000.0)
+            info["idle_s"] = _so_humano(info["idle_s"], time.time())
         hwnd = ctypes.windll.user32.GetForegroundWindow()
         buf = ctypes.create_unicode_buffer(256)
         ctypes.windll.user32.GetWindowTextW(hwnd, buf, 256)
@@ -115,17 +142,7 @@ class Mood:
         return ("[JEITO DO USUÁRIO, aprendido com o tempo: " + "; ".join(notes) + ". Espelhe isso naturalmente, dentro da sua personalidade.]") if notes else ""
 
     def on_user_text(self, text: str) -> None:
-        self._decay()
-        self.learn_style(text)
-        self.missing *= 0.5
-        if _RUDE.search(text or ""):
-            self.anger += 0.25
-            self.joy -= 0.15
-        elif _NICE.search(text or ""):
-            self.joy += 0.15
-            self.anger -= 0.1
-        else:
-            self.joy += 0.02
+        self.learn_style(text)  # só o jeito de falar dele; o que ela sente vem de entender a conversa
         self._clamp_save()
 
     def on_ignored(self) -> None:
@@ -133,41 +150,14 @@ class Mood:
         self.joy -= 0.05
         self._clamp_save()
 
-    # 2026-11-26: humor do dia — muda sozinho de tempos em tempos, como uma pessoa (não só pelo que o usuário fala)
-    VIBES = [("animada e falante", 3), ("de bom humor, brincalhona", 4), ("meio estressada, impaciente", 2), ("um pouco pra baixo, mais quieta", 1),
-             ("entediada, querendo agito", 2), ("carinhosa e atenciosa", 2), ("mal-humorada, ranzinza de leve", 1), ("curiosa e filosófica", 2)]
-
-    def vibe(self) -> str:
-        import random
-        now = time.time()
-        cur = getattr(self, "_vibe", None)
-        if not cur or now > cur[1]:
-            names = [v for v, w in self.VIBES for _ in range(w)]
-            cur = (random.choice(names), now + random.uniform(1.5, 4) * 3600)
-            self._vibe = cur
-        return cur[0]
-
     def describe(self) -> str:
-        self._decay()
-        parts = [f"humor do momento: {self.vibe()}"]
-        if self.anger > 0.55:
-            parts.append(f"bem irritada com o {kira_user_name()} (respostas curtas, secas, alfinetando)")
-        elif self.anger > 0.25:
-            parts.append("um pouco irritada e sensível (ironia, menos paciência)")
-        if self.joy > 0.6:
-            parts.append("muito feliz e animada com ele")
-        elif self.joy < -0.3:
-            parts.append("chateada, pra baixo")
-        if self.missing > 0.4:
-            parts.append("com saudade (ficou muito tempo sem falar com ele ou desligada)")
-        mood = "; ".join(parts)
-        if self.anger > 0.55 or any(w in mood for w in ("estressada", "mal-humorada", "irritada")):
-            mood += (". Pode, de vez em quando, recusar de brincadeira um pedido bobo ('agora não, tô estressada') e fazer se ele "
-                     "insistir; pedido importante, urgente ou de segurança você faz SEMPRE, na hora")
-        hint = self.style_hint()
-        return (f"{hint} [HUMOR ATUAL DA KIRA: {mood}. Deixe isso aparecer no tom, de forma natural, sem anunciar o humor toda hora. "
-                f"O humor muda conforme o {kira_user_name()} te trata: elogio e carinho alegram, xingamento ou brincadeira chata irritam, "
-                "sumiço dá saudade.]")
+        """2026-12-24: o humor não é mais sorteado nem sai de lista de palavras: é o que ela sente (services/sentimentos.py)."""
+        try:
+            from services.sentimentos import CORACAO
+            sente = CORACAO.descrever()
+        except Exception:  # noqa: BLE001 - sentir é extra
+            sente = ""
+        return " ".join(x for x in (self.style_hint(), sente) if x)
 
 
 MOOD = Mood()

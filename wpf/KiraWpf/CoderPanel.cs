@@ -38,11 +38,19 @@ public partial class MainWindow
 
     private bool CoderRunning => _cState is "rodando" or "na fila" or "esperando";
 
+    private bool _cSpin;
+    private void SpinCoderRing(bool on)
+    {
+        if (_cRing is null || on == _cSpin) return;
+        _cSpin = on;
+        ((RotateTransform)_cRing.RenderTransform).BeginAnimation(RotateTransform.AngleProperty, on ? new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1)) { RepeatBehavior = RepeatBehavior.Forever } : null);
+    }
+
     private void StartCoderPanel()
     {
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
         _cRing = new Ellipse { Width = 20, Height = 20, StrokeThickness = 2.4, Stroke = new LinearGradientBrush(C("#4FFF8A"), A("#4FFF8A", 0x10), 0), RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new RotateTransform(), VerticalAlignment = VerticalAlignment.Top };
-        ((RotateTransform)_cRing.RenderTransform).BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1)) { RepeatBehavior = RepeatBehavior.Forever });
+        // 2026-12-20 desempenho: o anel só gira com trabalho rodando (girava escondido desde a abertura)
         DockPanel.SetDock(_cRing, System.Windows.Controls.Dock.Right);
         head.Children.Add(_cRing);
         // como na web: a raposa da Kira no lugar da estrela
@@ -94,6 +102,8 @@ public partial class MainWindow
 
     private void HideCoder()
     {
+        _coderTimer.Interval = TimeSpan.FromSeconds(5); // 2026-12-23: parado = consulta a cada 5 s (era 1 s sempre)
+        SpinCoderRing(false);
         if (_coder is null || _coder.Visibility != Visibility.Visible) return;
         var away = new DoubleAnimation(0, TimeSpan.FromMilliseconds(250));
         away.Completed += (_, _) => _coder.Visibility = Visibility.Collapsed;
@@ -102,6 +112,7 @@ public partial class MainWindow
 
     private void ShowCoder()
     {
+        _coderTimer.Interval = TimeSpan.FromSeconds(1);
         if (_coder is null || _coder.Visibility == Visibility.Visible) return;
         _coder.Visibility = Visibility.Visible;
         _coder.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(300)));
@@ -150,7 +161,7 @@ public partial class MainWindow
             _cAi.Visibility = ai.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             var ringColor = _cState switch { "pronto" => "#4FFF8A", "esperando" => "#FFB84F", "erro" or "cancelado" => "#FF4F6D", _ => "#4FFF8A" };
             _cRing!.Stroke = CoderRunning && _cState != "esperando" ? new LinearGradientBrush(C(ringColor), A(ringColor, 0x10), 0) : Hex(ringColor);
-            if (!(CoderRunning && _cState != "esperando")) ((RotateTransform)_cRing.RenderTransform).BeginAnimation(RotateTransform.AngleProperty, null);
+            SpinCoderRing(CoderRunning && _cState != "esperando");
             ((TextBlock)((Border)_cBtn!).Child).Text = CoderRunning ? "Parar" : "Fechar relatório";
             var secs = (int)Math.Max(0, (_cEnd > 0 ? _cEnd : now) - _cStart);
             _cTime!.Text = $"{secs / 60}:{secs % 60:00}";

@@ -28,7 +28,7 @@ USGS_URL = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.ge
 PLANES_URL = "https://api.adsb.lol/v2/point/{lat:.3f}/{lon:.3f}/{nm}"
 SATELLITES_URL = "https://celestrak.org/NORAD/elements/gp.php?GROUP={group}&FORMAT=tle"
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
-# Bairros, ruas e pontos ("Benfica, Fortaleza"): OpenStreetMap. Uso leve e com cache, como a política deles pede.
+# Bairros, ruas e pontos ("Benfica, São Paulo"): OpenStreetMap. Uso leve e com cache, como a política deles pede.
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
 # endereço com rua/número: o OpenStreetMap quase não tem número de casa no Brasil ("Rua Pomar Carioca 757" não vinha)
@@ -96,7 +96,7 @@ def _num(value: object) -> float | None:
 
 def zoom_for_rank(rank: object) -> int | None:
     """Zoom do mapa de satélite pelo tipo de lugar achado (place_rank do OpenStreetMap): bairro, rua, casa. Cidade e
-    maiores ficam no globo de perto ("foca em Fortaleza"); antes "foca no Bom Sucesso" também ficava só no globo."""
+    maiores ficam no globo de perto ("foca em São Paulo"); antes "foca no Bom Sucesso" também ficava só no globo."""
     value = _num(rank)
     if value is None:
         return None
@@ -110,7 +110,7 @@ def zoom_for_rank(rank: object) -> int | None:
 
 
 def joined_variant(name: str) -> str | None:
-    """'Bom Sucesso, Fortaleza' -> 'Bonsucesso, Fortaleza': bairros com nome composto costumam estar escritos juntos
+    """'Bom Sucesso, São Paulo' -> 'Bonsucesso, São Paulo': bairros com nome composto costumam estar escritos juntos
     no mapa (e 'm' antes de consoante vira 'n')."""
     head, sep, tail = str(name or "").partition(",")
     words = head.split()
@@ -509,7 +509,7 @@ class GodsEyeData:
         """Rádios com localização perto do ponto (Radio Browser, aberto)."""
         async def load():
             # Busca já pela posição (geo_distance em metros): antes vinham as 300 mais ouvidas do Brasil e quase nenhuma
-            # ficava a menos de 150 km de Fortaleza.
+            # ficava a menos de 150 km de São Paulo.
             rows = (await self._fetch("https://de1.api.radio-browser.info/json/stations/search", geo_lat=f"{lat:.4f}", geo_long=f"{lon:.4f}",
                                       geo_distance="150000", has_geo_info="true", hidebroken="true", limit=120,
                                       order="clickcount", reverse="true")).json()
@@ -622,7 +622,7 @@ class GodsEyeData:
             found = await self._nominatim(name)
             chosen = found[0] if found else None
             if chosen is not None and chosen.get("category") == "highway" and not STREET_WORDS_RE.match(name):
-                # Pediram um bairro/lugar e veio uma rua ("Bom Sucesso, Fortaleza" -> Rua Francisco Uchôa): prefere uma
+                # Pediram um bairro/lugar e veio uma rua ("Bom Sucesso, São Paulo" -> Rua Francisco Uchôa): prefere uma
                 # área entre os resultados ou a grafia junta ("Bonsucesso"), que é como o bairro está no mapa.
                 area = next((item for item in found if item.get("category") in {"boundary", "place"}), None)
                 variant = joined_variant(name)

@@ -42,6 +42,7 @@ from runtime.audio_enhancer import AudioEnhancer
 from runtime.security_actions import escalate, show_voice_enrollment, show_voice_label
 from runtime.speaker_guard import SpeakerGuard, clean_name
 from runtime.transcript_filter import is_empty_user_input_with_reason
+from runtime.voice_gate import PHONE_MIC, VoiceGate
 from runtime.voice_enrollment import TARGET_SECONDS as ENROLL_TARGET_SECONDS, TIMEOUT_SECONDS as ENROLL_TIMEOUT_SECONDS, VoiceEnrollment
 ENROLL_RESAVE_SECONDS = 120.0  # logo depois de salvar, o Gemini às vezes pedia outra gravação da mesma pessoa
 NOTE_PREFIX = "Nota do sistema (não é fala do usuário; não leia em voz alta, não repita estas palavras): "
@@ -77,6 +78,18 @@ UI_SILENT_TOOLS = frozenset(
 )
 UI_TOOLS_NON_BLOCKING = os.getenv("KIRA_GEMINI_UI_TOOLS_NON_BLOCKING", "1").strip().lower() not in {"0", "false", "no", "off"}
 TURN_COMPLETE_GRACE_SECONDS = 3.0
+
+
+def _env_float_safe(name: str, default: float) -> float:
+    try:
+        return float(os.getenv(name, "") or default)
+    except ValueError:
+        return default
+# Monotonic time of the last Gemini generation that finished with output text.
+# Used by the post-restart warmup to tell "session alive, audio tiny" from
+# "session dead" (2026-12-18: rotation warmup got 'Ok.' with 0 s of audio and
+# the voice stayed blocked forever).
+LAST_TEXT_GENERATION_COMPLETE_AT = 0.0
 LATE_UI_TOOL_SPOKEN_CHARS = 120
 REPEAT_PRONE_UI_TOOLS = frozenset({"plan_visuals", "show_media", "show_videos"})
 WORD_RE = re.compile(r"[^\W\d_]{2,}")
@@ -531,13 +544,14 @@ def build_activity_detection_config() -> genai_types.RealtimeInputConfig | None:
             ),
             prefix_padding_ms=_env_int("KIRA_GEMINI_BARGE_IN_MIN_SPEECH_MS", 200, minimum=100),
             # 700 -> 500 -> 400 ms: cada 100 ms de silêncio exigido somam ~100 ms antes da resposta. 2026-10-31: a sessão
+            # 2026-12-24: 300 -> 450 ms: uma pausa curta dele virava fim de fala, a Kira começava e era cortada em seguida.
             # media 0,8-1,9 s entre o fim da fala e o Gemini perceber; com fim de fala sensível ele fecha o turno antes.
             end_of_speech_sensitivity=(
                 genai_types.EndSensitivity.END_SENSITIVITY_LOW
                 if os.getenv("KIRA_GEMINI_END_SENSITIVITY", "high").strip().lower() == "low"
                 else genai_types.EndSensitivity.END_SENSITIVITY_HIGH
             ),
-            silence_duration_ms=_env_int("KIRA_GEMINI_END_SILENCE_MS", 300, minimum=150),
+            silence_duration_ms=_env_int("KIRA_GEMINI_END_SILENCE_MS", 450, minimum=150),
         ),
     )
 
@@ -653,11 +667,22 @@ _CLAIM_RE = re.compile(
 _LIVE_SESSION: list = []
 
 
+_TRUSTED_SPEECH_UNTIL = [0.0]
+
+
+def mark_trusted_speech(seconds: float = 60.0) -> None:
+    """2026-12-22: aviso que vem de um trabalho confirmado fora da sessão (fim de missão, código pronto): a Kira conta
+    o que FOI feito; não é ação inventada. Sem isto a trava mandava "fazer de verdade" e a missão recomeçava."""
+    _TRUSTED_SPEECH_UNTIL[0] = time.monotonic() + seconds
+
+
 def check_kira_claim(text: str) -> None:
     """Fala final da Kira: afirmou uma ação sem ferramenta confirmando nos últimos 25 s -> manda ela corrigir."""
     if not text or not _CLAIM_RE.search(text) or not _LIVE_SESSION:
         return
     now = time.monotonic()
+    if now < _TRUSTED_SPEECH_UNTIL[0]:
+        return
     if any(ok and now - at <= 25.0 for at, _name, ok in _TOOL_OUTCOMES):
         return
     session = _LIVE_SESSION[-1]
@@ -775,6 +800,7 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
         self._voiced_audio: deque[tuple[float, np.ndarray]] = deque()
         self._segment_started_at: float | None = None
         self.speaker_guard: SpeakerGuard | None = None
+        self._voice_gate: VoiceGate | None = None
         self._ask_speaker = False
         self._enrollment: VoiceEnrollment | None = None
         self._enrollment_timer: asyncio.TimerHandle | None = None
@@ -922,7 +948,7 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
 
     def _identify_speaker(self, since: float) -> None:
         guard = getattr(self, "speaker_guard", None)
-        if guard is None or not guard.active:
+        if guard is None or not guard.active or PHONE_MIC[0]:  # celular logado: quem fala é o dono da conta
             return
         audio = self.turn_voice_audio(since)
         loop = asyncio.get_running_loop()
@@ -1105,6 +1131,11 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
         duration_s = len(audio) / float(source_sample_rate)
         if duration_s <= 0.0:
             return np.array([], dtype=np.float32)
+        ratio, remainder = divmod(int(source_sample_rate), 16000)
+        if remainder == 0 and ratio > 1 and len(audio) % ratio == 0:
+            # Caminho rápido (48 kHz -> 16 kHz): média de blocos, sem linspace/interp
+            # por quadro no event loop.
+            return audio.reshape(-1, ratio).mean(axis=1).astype(np.float32, copy=False)
         target_len = max(int(round(duration_s * 16000)), 1)
         source_x = np.linspace(0.0, 1.0, num=len(audio), endpoint=False)
         target_x = np.linspace(0.0, 1.0, num=target_len, endpoint=False)
@@ -1294,7 +1325,8 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
         trace_logger.info("SCREEN_IMAGE_SENT bytes=%d", len(jpeg))
         return True
 
-    def apply_personality_live(self, instructions: str, personality: str) -> bool:
+    def apply_personality_live(self, instructions: str, personality: str, *, note: str = "", reminder: str = "",
+                               ack: str = "") -> bool:
         """Personalidade nova sem reconectar. Reconectar (update_instructions) retomava a MESMA sessão pelo código
         de retomada, que pode manter as regras antigas, e jogava fora a fila (resultado de ferramenta em andamento).
         Aqui: as instruções ficam guardadas para as próximas conexões e a regra nova entra já na conversa viva.
@@ -1305,16 +1337,72 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
         user_speaking = time.monotonic() - getattr(self, "_last_voice_at", 0.0) < 1.5
         if generating or user_speaking or self.speech_playing(margin=0.3):
             return False
+        text = note or (
+            f"[Nota interna do sistema, não responda nem leia em voz alta] O {kira_user_name()} acabou de mudar sua "
+            "personalidade nas Configurações. A partir da PRÓXIMA resposta, em qualquer assunto, siga "
+            "estas regras e ignore as de personalidade anteriores:\n" + personality
+        )
+        turns = [genai_types.Content(role="user", parts=[genai_types.Part(text=text)])]
+        if ack:
+            # 2026-12-18: a 1ª resposta depois da mudança saía no tom antigo (log 06:14:43 nota -> 06:14:56 "Tô te
+            # ouvindo bem sim, chefe!"; só a 2ª veio no jeito novo). Um turno do próprio modelo já no jeito novo
+            # ancora a próxima resposta. turn_complete=False: nada disso gera fala.
+            turns.append(genai_types.Content(role="model", parts=[genai_types.Part(text=ack)]))
         google_realtime_api.RealtimeSession._send_client_event(self, genai_types.LiveClientContent(
-            turns=[genai_types.Content(role="user", parts=[genai_types.Part(text=(
-                f"[Nota interna do sistema, não responda nem leia em voz alta] O {kira_user_name()} acabou de mudar sua "
-                "personalidade nas Configurações. A partir da PRÓXIMA resposta, em qualquer assunto, siga "
-                "estas regras e ignore as de personalidade anteriores:\n" + personality
-            ))])],
+            turns=turns,
             turn_complete=False,
         ))
-        trace_logger.info("PERSONALITY_LIVE_NOTE_SENT chars=%d", len(personality))
+        # O tom das respostas antigas puxa o modelo de volta: lembrete curto nas 2 próximas respostas e após reconectar.
+        self._personality_live_note = text
+        self._personality_reminder = reminder
+        self._personality_reminders_left = 2 if reminder else 0
+        trace_logger.info("PERSONALITY_LIVE_NOTE_SENT chars=%d", len(text))
         return True
+
+    def _send_personality_reminder(self, *, force_text: str = "") -> bool:
+        """Lembrete da personalidade nova entre respostas (nunca durante fala, para não interromper)."""
+        text = force_text or getattr(self, "_personality_reminder", "")
+        if not text:
+            return False
+        generating = self._current_generation is not None and not self._current_generation._done
+        user_speaking = time.monotonic() - getattr(self, "_last_voice_at", 0.0) < 1.5
+        if generating or user_speaking:
+            return False
+        try:
+            google_realtime_api.RealtimeSession._send_client_event(self, genai_types.LiveClientContent(
+                turns=[genai_types.Content(role="user", parts=[genai_types.Part(text=text)])],
+                turn_complete=False,
+            ))
+        except Exception as exc:  # noqa: BLE001 - lembrete é extra
+            trace_logger.info("PERSONALITY_REMINDER_FAILED reason=%s", type(exc).__name__)
+            return False
+        trace_logger.info("PERSONALITY_REMINDER_SENT chars=%d", len(text))
+        return True
+
+    def queue_context_note(self, text: str) -> bool:
+        """Nota de contexto (humor, recusa) que NUNCA gera fala: entra já se ela está quieta; senão fica guardada e
+        entra logo depois da resposta atual (turn_complete=False, só vale para a próxima resposta)."""
+        if not text:
+            return False
+        if self._send_personality_reminder(force_text=text):
+            self._queued_context_note = ""
+            return True
+        self._queued_context_note = text
+        return False
+
+    def _schedule_personality_reminder(self) -> None:
+        if getattr(self, "_personality_reminders_left", 0) <= 0 and not getattr(self, "_queued_context_note", ""):
+            return
+        def fire() -> None:
+            queued = getattr(self, "_queued_context_note", "")
+            if queued and self._send_personality_reminder(force_text=queued):
+                self._queued_context_note = ""
+            if getattr(self, "_personality_reminders_left", 0) > 0 and self._send_personality_reminder():
+                self._personality_reminders_left -= 1
+        try:
+            asyncio.get_running_loop().call_later(1.2, fire)
+        except RuntimeError:
+            pass
 
     def speech_playing(self, *, margin: float = 1.0) -> bool:
         """Há áudio da Kira recebido e ainda tocando (soma da duração do áudio do Gemini); sinal real, não estado."""
@@ -1416,6 +1504,7 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
                 len(generation.output_text or ""),
             )
         super()._mark_current_generation_done()
+        self._schedule_personality_reminder()
 
     def full_output_text(self, response_id: str) -> str:
         return self._completed_texts.get(response_id, "")
@@ -1668,7 +1757,7 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
             return
         guard = getattr(self, "speaker_guard", None)
         if guard is not None:
-            typed = bool(getattr(self, "_turn_has_client_text", False))
+            typed = PHONE_MIC[0] or bool(getattr(self, "_turn_has_client_text", False))
             blocked = [(c, v) for c in (tool_call.function_calls or []) if c.id and (v := guard.blocks(str(c.name), typed=typed))]
             if blocked:
                 level = guard.note_blocked(blocked[0][1])  # insistência sobe o tom: câmera no 3, bloqueio no 4
@@ -1784,6 +1873,8 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
             response_id = self._current_generation.response_id
             if self._current_generation.output_text:
                 self._completed_texts[response_id] = self._current_generation.output_text
+                global LAST_TEXT_GENERATION_COMPLETE_AT
+                LAST_TEXT_GENERATION_COMPLETE_AT = time.monotonic()
             self._generation_complete_ids[response_id] = None
             while len(self._generation_complete_ids) > 20:
                 self._generation_complete_ids.popitem(last=False)
@@ -1871,7 +1962,11 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
             self._feed_enrollment(audio_16k)
         elif self._segment_started_at is not None and now - getattr(self, "_last_voice_at", now) >= SEGMENT_END_SILENCE_SECONDS:
             started, self._segment_started_at = self._segment_started_at, None
-            self._identify_speaker(since=started)
+            gate = self._active_voice_gate()
+            if gate is None:
+                self._identify_speaker(since=started)
+            elif gate.state == "open" or (gate.opened_at or 0.0) >= started - 0.5:  # TV barrada não muda quem está falando
+                self._identify_speaker(since=max(started, gate.opened_at or 0.0))
         maybe_vad_frame, speech_started, is_speech, speech_ended = self._maybe_vad_gate_audio_frame(enhanced_frame)
         logger.debug(
             "[DEBUG_VAD] VAD result - is_speech=%s speech_started=%s audio_to_send=%s",
@@ -1890,10 +1985,40 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
                 logger.debug(
                     "GEMINI_INPUT_PATH source=livekit_audio transcript_dependency=false"
                 )
-                super().push_audio(maybe_vad_frame)
+                for ready in self._voice_gate_frames(maybe_vad_frame, audio_16k, voiced=voiced, now=now):
+                    super().push_audio(ready)
                 logger.debug("[DEBUG_AUDIO] Audio ENVIADO para LiveKit")
             except Exception as exc:
                 logger.error("[AUDIO] ERRO ao enviar audio para LiveKit: %s", exc, exc_info=True)
+
+    def _active_voice_gate(self) -> VoiceGate | None:
+        """Portão "só a voz do usuário" (KIRA_VOICE_GATE=0 desliga). Fora do ar sem voz cadastrada ou durante um cadastro."""
+        guard = getattr(self, "speaker_guard", None)
+        if (guard is None or PHONE_MIC[0] or getattr(self, "_enrollment", None) is not None
+                or os.getenv("KIRA_VOICE_GATE", "1").strip().lower() in {"0", "false", "off", "no"} or not guard.active):
+            self._voice_gate = None
+            return None
+        if getattr(self, "_voice_gate", None) is None:
+            loop = asyncio.get_running_loop()
+            self._voice_gate = VoiceGate(guard.owner_score, lambda fn, audio: loop.run_in_executor(None, fn, audio))
+        return self._voice_gate
+
+    def _voice_gate_frames(self, frame: rtc.AudioFrame, audio_16k: np.ndarray, *, voiced: bool, now: float) -> list:
+        try:
+            gate = self._active_voice_gate()
+            if gate is None:
+                return [frame]
+            return gate.feed(frame, audio_16k, voiced=voiced and audio_16k.size > 0,
+                             kira_speaking=self.speech_playing(margin=0.3), now=now, silence=self._silent_frame)
+        except Exception as exc:  # noqa: BLE001 - o portão nunca pode deixar a Kira surda
+            trace_logger.warning("VOICE_GATE_FAILED reason=%s", type(exc).__name__)
+            self._voice_gate = None
+            return [frame]
+
+    @staticmethod
+    def _silent_frame(frame: rtc.AudioFrame) -> rtc.AudioFrame:
+        return rtc.AudioFrame(data=bytes(2 * frame.num_channels * frame.samples_per_channel), sample_rate=frame.sample_rate,
+                              num_channels=frame.num_channels, samples_per_channel=frame.samples_per_channel)
 
     def _noise_gate(self, frame: rtc.AudioFrame, mono_audio: np.ndarray) -> rtc.AudioFrame:
         f"""Portão de ruído adaptativo. Som de fundo constante (TV, vídeo, ventilador) mantinha o detector de fala do
@@ -1912,7 +2037,11 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
         now = time.monotonic()
         if floor < 0.004:  # fundo abaixo de ~-48 dBFS: sala quieta, deixa tudo passar
             return frame
-        if rms >= max(floor * 2.8, 0.02):  # ~+9 dB acima do fundo = alguém falando perto do microfone
+        # 2026-12-18: era max(floor*2.8, 0.02). Em notebook (microfone embutido, voz a ~1 m) a fala
+        # ficava perto de -34 dBFS e era zerada como "fundo". Agora +7 dB acima do fundo, piso -38 dBFS.
+        open_ratio = _env_float_safe("KIRA_NOISE_GATE_RATIO", 2.2)
+        open_min = _env_float_safe("KIRA_NOISE_GATE_MIN_RMS", 0.012)
+        if rms >= max(floor * open_ratio, open_min):  # alguém falando perto do microfone
             gate["open_until"] = now + 0.45  # rabicho: fim de palavra não é cortado
             return frame
         if now < gate["open_until"]:
@@ -2964,6 +3093,9 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
                                 )
                         self._mark_live_ready(True)
                         self._send_clock_note()
+                        if getattr(self, "_personality_live_note", ""):
+                            # Retomada mantém a instrução de sistema antiga: reaplica a personalidade mudada na sessão.
+                            self._send_personality_reminder(force_text=self._personality_live_note)
                         if self._voice_audio_degraded:
                             logger.info("VOICE_HEALTH_AFTER_WAKE_OK reason=gemini_reconnected")
                         self._voice_audio_degraded = False

@@ -1,4 +1,4 @@
-// Painel "Kira trabalhando" (2026-11-16, aprovado pelo Alan: cartão + vidro, dentro da interface, canto de baixo à
+// Painel "Kira trabalhando" (2026-11-16, aprovado pelo usuário: cartão + vidro, dentro da interface, canto de baixo à
 // direita). Mostra o passo atual em destaque e o histórico; pronto = relatório (fica até fechar; volta após reiniciar).
 (function () {
   if (window.KIRA_REMOTE || window.KiraAndroid) return;
@@ -131,7 +131,13 @@
     const s = Math.max(0, Math.floor((running() ? Date.now() / 1000 : finished || started) - started));
     $('kc-time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   }, 1000);
-  setInterval(() => { if (!document.hidden) tick(); }, 1200);
+  // 2026-12-23: sem trabalho rodando, pergunta a cada 6 s (era 1,2 s o tempo todo)
+  let idleTicks = 0;
+  setInterval(() => {
+    if (document.hidden) return;
+    if (running() || !box.hidden) { idleTicks = 0; tick(); return; }
+    if (++idleTicks >= 5) { idleTicks = 0; tick(); }
+  }, 1200);
   tick();
   // 2026-11-16: no canto padrão, desvia dos botões redondos da direita (música) e da engrenagem
   let userMoved = false;

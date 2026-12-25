@@ -19,6 +19,35 @@ export function phoneFromJid(jid) {
 
 export const phoneJid = (digits) => `${digits}@s.whatsapp.net`;
 
+/** Baileys can expose Unix seconds as a number or protobuf Long. Missing timestamps must not turn history into "now". */
+export function epochSeconds(value, fallback = null) {
+  let raw = value;
+  if (value && typeof value === 'object') {
+    try { raw = typeof value.toNumber === 'function' ? value.toNumber() : value.low; }
+    catch { raw = null; }
+  }
+  const seconds = Number(raw);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : fallback;
+}
+
+/** contextInfo da resposta + a mensagem citada (dentro de temporária/visualização). */
+export function quotedParts(message) {
+  const body = message?.ephemeralMessage?.message || message;
+  const context = body?.extendedTextMessage?.contextInfo || body?.imageMessage?.contextInfo
+    || body?.videoMessage?.contextInfo || body?.audioMessage?.contextInfo || body?.stickerMessage?.contextInfo || {};
+  const quoted = context.quotedMessage?.ephemeralMessage?.message || context.quotedMessage || {};
+  return { context, quoted };
+}
+
+/** Extract quoted content through Baileys' ephemeral wrapper without losing the reply metadata. */
+export function quotedMessageInfo(message) {
+  const { context, quoted } = quotedParts(message);
+  return {
+    id: String(context.stanzaId || ''),
+    kind: quoted.audioMessage ? 'audio' : quoted.videoMessage ? 'video' : quoted.imageMessage ? 'image' : quoted.stickerMessage ? 'sticker' : '',
+  };
+}
+
 /** Chat do usuário com o próprio número? No Baileys 7 ele pode vir como 'numero@s.whatsapp.net' ou '...@lid'. */
 export function isOwnChat(key, user) {
   if (!key || !user?.id) return false;
@@ -66,13 +95,15 @@ export function kiraContactFor(jid, { kiraContacts = [], synced = new Map() } = 
   }
   return null;
 }
-const RECENT_GAP_SECONDS = 7 * 24 * 3600;
 
 /**
  * Procura quem é "contact": telefone direto, a lista da Kira (configs/whatsapp_contacts.json, com apelidos) ou os
  * contatos sincronizados do WhatsApp. Devolve {jid?, phone?, name} ou {error, candidates}.
  */
 export function resolveContact(query, { kiraContacts = [], synced = new Map() } = {}) {
+  // 2026-12-18: estrito. Antes um pedaço do nome ("ana" dentro de "Mariana"), o nome que a própria pessoa põe no
+  // perfil ("Mãe") e a "conversa mais recente" escolhiam sozinhos o destino: mensagem ia para o número errado.
+  // Agora só vale nome/apelido inteiro; duas opções = pergunta (candidates), nunca chute.
   const raw = String(query ?? '').trim();
   if (!raw) return { error: 'contato vazio', candidates: [] };
   if (/^[\d\s()+-]+$/.test(raw)) {
@@ -80,32 +111,80 @@ export function resolveContact(query, { kiraContacts = [], synced = new Map() } 
     return phone ? { phone, jid: phoneJid(phone), name: raw } : { error: 'número inválido', candidates: [] };
   }
   const wanted = fold(raw);
+  const listed = [];
   for (const contact of kiraContacts) {
-    const names = [contact.name, contact.whatsapp_name, ...(contact.aliases || [])].map(fold);
-    if (names.includes(wanted)) {
-      const phone = normalizePhone(contact.phone);
-      if (phone) return { phone, jid: phoneJid(phone), name: contact.name };
-      // sem número: pesquisa na agenda do celular pelo nome salvo lá ("Carla" está como "Sunshine")
-      if (contact.whatsapp_name && fold(contact.whatsapp_name) !== wanted) return resolveContact(contact.whatsapp_name, { synced });
+    const names = [contact.name, contact.whatsapp_name, ...(contact.aliases || [])].map(fold).filter(Boolean);
+    if (names.includes(wanted) && !listed.includes(contact)) listed.push(contact);
+  }
+  if (listed.length > 1) {
+    const phones = new Set(listed.map((c) => normalizePhone(c.phone || c.number) || fold(c.whatsapp_name || c.name)));
+    if (phones.size > 1) {
+      const labels = listed.slice(0, 5).map((c) => String(c.name || c.whatsapp_name || '').trim()).filter(Boolean);
+      return { error: `tem mais de um contato da Kira com esse nome (${labels.join(', ')}); diga qual`, candidates: labels };
     }
+  }
+  if (listed.length) {
+    const contact = listed[0];
+    const phone = normalizePhone(contact.phone || contact.number);
+    if (phone) return { phone, jid: phoneJid(phone), name: contact.name };
+    // sem número: pesquisa na agenda do celular pelo nome salvo lá ("Carla" está como "Sol")
+    if (contact.whatsapp_name && fold(contact.whatsapp_name) !== wanted) return resolveContact(contact.whatsapp_name, { synced });
   }
   // "Pedro final 1234" / "Pedro 1234": o final do número separa contatos com o mesmo nome
   const suffix = wanted.match(/^(.*?)\s+(?:final\s+)?(\d{3,})$/);
   const name = suffix ? suffix[1].trim() : wanted;
-  const entries = [...synced.entries()].map(([jid, info]) => ({ jid, name: info.name || info.notify || '', folded: fold(info.name || info.notify || ''), last: Number(info.last || 0) }))
+  // só o nome salvo na AGENDA do usuário: o "notify" é escolhido pela própria pessoa (qualquer um vira "Mãe")
+  const entries = [...synced.entries()].map(([jid, info]) => ({ jid, name: info?.name || '', folded: fold(info?.name || '') }))
     .filter((entry) => entry.folded && (!suffix || entry.jid.split('@')[0].endsWith(suffix[2])));
   const exact = entries.filter((entry) => entry.folded === name);
-  const starts = exact.length ? exact : entries.filter((entry) => entry.folded.split(/\s+/)[0] === name || entry.folded.startsWith(`${name} `));
-  const found = starts.length ? starts : entries.filter((entry) => entry.folded.includes(name));
-  if (found.length === 1) return { jid: found[0].jid, name: found[0].name };
-  if (found.length > 1) {
-    // Mesmo nome na agenda: fica com quem tem conversa, se só um tem (ou se é bem mais recente que os outros).
-    const byRecent = [...found].sort((a, b) => b.last - a.last);
-    if (byRecent[0].last && byRecent[0].last - (byRecent[1].last || 0) > RECENT_GAP_SECONDS) return { jid: byRecent[0].jid, name: byRecent[0].name };
-    const labels = byRecent.slice(0, 5).map((entry) => `${entry.name} final ${entry.jid.split('@')[0].slice(-4)}`);
+  // palavra inteira: "pedro" acha "Pedro Silva", mas "ana" não acha "Mariana"
+  const words = name.split(/\s+/).filter(Boolean);
+  const byWords = entries.filter((entry) => {
+    const tokens = entry.folded.split(/\s+/);
+    return words.length > 0 && words.every((word) => tokens.includes(word));
+  });
+  const found = exact.length ? exact : byWords;
+  const distinct = [...new Map(found.map((entry) => [entry.jid, entry])).values()];
+  if (distinct.length === 1) return { jid: distinct[0].jid, name: distinct[0].name };
+  if (distinct.length > 1) {
+    const labels = distinct.slice(0, 5).map((entry) => `${entry.name} final ${entry.jid.split('@')[0].slice(-4)}`);
     return { error: `tem mais de um contato com esse nome (${labels.join(', ')}); diga o final do número`, candidates: labels };
   }
   return { error: 'contato não encontrado', candidates: [] };
+}
+
+/** "eu", "meu próprio WhatsApp", "comigo mesmo": a conversa do usuário com o próprio número. */
+export const SELF_NAMES = /^((pra|para|pro) )?(eu( mesmo)?|mim( mesmo)?|comigo( mesmo)?|meu (pr[oó]prio )?(n[uú]mero|whatsapp|zap|chat|contato)( (do|de) whatsapp)?|minha (pr[oó]pria )?conversa( comigo( mesmo)?)?|minhas notas|bloco de notas|voce|você)$/i;
+
+/** "/kira ..." no começo do texto ou da legenda ("[foto] /kira faz figurinha"). Devolve o pedido (pode ser '') ou null. */
+export function kiraCommand(text) {
+  const match = String(text ?? '').match(/^\s*(?:\[[^\]]{1,40}\]\s*)?\/kira\b[\s,:;.!-]*([\s\S]*)$/i);
+  return match ? match[1].trim() : null;
+}
+
+/** Mensagem que a própria Kira mandou (assinatura "Kira:"): nunca vira comando nem pausa (sem loop). */
+export function isKiraEcho(text) {
+  return /^\s*kira\s*:/i.test(String(text ?? ''));
+}
+
+/**
+ * O que fazer quando a conexão cai (2026-12-18). Antes: tudo que não era 401 esperava 2, 4, 8, 16, 30 s; no QR isso
+ * apagava o código por até 30 s a cada troca (o QR do WhatsApp vence em ~20 s e chega como 408) e sessão corrompida
+ * (500 / Bad MAC, ou 408 sem fim com credencial velha) nunca mostrava QR.
+ * Devolve { action: 'reset' | 'retry', delayMs, reason }.
+ */
+export function reconnectPlan({ code, registered = true, failures = 0, networkOk = true, sinceOpenMs = 0 } = {}) {
+  const fatal = new Set([401, 403, 411]); // loggedOut, forbidden, multideviceMismatch
+  if (fatal.has(code)) return { action: 'reset', delayMs: 300, reason: 'logged_out' };
+  if (code === 515) return { action: 'retry', delayMs: 200, reason: 'restart_required' };
+  if (!registered) return { action: 'retry', delayMs: 300, reason: 'waiting_qr' }; // QR venceu: outro na hora
+  if (code === 440) return { action: 'retry', delayMs: 60000, reason: 'replaced' }; // outra ponte usando a conta
+  // credencial salva mas o servidor não aceita mais (500 repetido / 408 sem fim com internet boa): QR novo
+  if (networkOk && failures >= 5 && sinceOpenMs >= 90000 && (code === 500 || code === 408 || code === 428)) {
+    return { action: 'reset', delayMs: 300, reason: 'broken_session' };
+  }
+  const delay = Math.min(10000, 1000 * 2 ** Math.min(Math.max(failures - 1, 0), 4));
+  return { action: 'retry', delayMs: delay, reason: 'retry' };
 }
 
 /** Texto de uma mensagem do Baileys; mídia vira uma etiqueta ("[foto] legenda"). null para o que não interessa. */
@@ -160,6 +239,17 @@ export class Inbox {
   }
 }
 
+/** Política pura da fila da Secretária, usada pela ponte e pelos testes. */
+// Chave "Responder só com /kira" LIGADA: qualquer conversa (contato salvo ou não, grupo, o próprio o usuário) que começa
+// com /kira recebe resposta, em qualquer modo. DESLIGADA: Assistente e Secretária respondem só os Contatos da Kira.
+// O chat do usuário consigo mesmo aceita /kira sempre.
+export function shouldRouteSecretaryMessage({ mode = 'assistant', prefixOnly = true, listed = false, explicitCommand = false, ownChat = false, group = false } = {}) {
+  if (ownChat) return Boolean(explicitCommand);
+  if (prefixOnly) return Boolean(explicitCommand);
+  if (group) return false;
+  return Boolean(['assistant', 'secretary'].includes(String(mode).toLowerCase()) && listed);
+}
+
 /** Status (stories) chegam como 'status@broadcast' e, no Baileys 7, com remoteJidAlt = número de quem postou:
  * olhar só o chat "alternativo" fazia o status parecer conversa (2026-11-26). */
 export function isStatusKey(key) {
@@ -172,4 +262,17 @@ export function revokedId(message) {
   if (!proto || !proto.key?.id) return '';
   const type = proto.type;
   return type === 0 || type === 'REVOKE' || type == null ? proto.key.id : '';
+}
+
+/**
+ * Chat do usuário consigo mesmo (2026-12-18): o que fazer com uma mensagem que chegou ali.
+ * 'skip' = eco da própria Kira, repetida ou velha; 'command' = '/kira ...' (qualquer modo); 'note' = anotação dele
+ * (texto, foto ou áudio sem /kira): a Kira guarda no diário do dia e, se for áudio, escuta e vê se é com ela.
+ * Antes só valia type 'notify': o que ele mandou enquanto a ponte reconectava chegava como 'append' e sumia.
+ */
+export function ownChatDecision({ fromMe = false, type = 'notify', seconds = 0, nowSeconds = Date.now() / 1000, handled = false,
+  echo = false, explicitCommand = false } = {}) {
+  if (!fromMe || echo || handled) return 'skip';
+  if (type !== 'notify' && !(type === 'append' && nowSeconds - Number(seconds || 0) <= 15 * 60)) return 'skip';
+  return explicitCommand ? 'command' : 'note';
 }

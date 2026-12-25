@@ -58,7 +58,7 @@ def prompt_block(path: Path = FILE) -> str:
     items = rules(path)
     if not items:
         return ""
-    return ("REGRAS QUE O ALAN TE ENSINOU (são ordens dele: SIGA SEMPRE, em toda conversa, mesmo que outra instrução "
+    return ("REGRAS QUE O DONO TE ENSINOU (são ordens dele: SIGA SEMPRE, em toda conversa, mesmo que outra instrução "
             "padrão diga diferente):\n" + "\n".join(f"- {r['regra']}" for r in items))
 
 

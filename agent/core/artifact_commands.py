@@ -123,6 +123,9 @@ def detect_artifact_command(text: str) -> ArtifactCommand | None:
         return None
     if re.search(r"\b(abre o google|abre o youtube|abre o site)\b", n):
         return None
+    # 2026-12-22: missão / tarefa de várias etapas ("abre X e escreve... não salva o arquivo") é da missão, não daqui
+    if re.search(r"\bmiss(ao|oes)\b", n) or re.search(r"\b(abr[ea]|abrir)\b.{1,80}?\b(e|depois)\s+(escrev|digit|calcul|clic|preench|cri[ae])\w*", n):
+        return None
     # relato/reclamação sobre um pedido antigo não é um pedido novo
     if re.search(r"\b(eu pedi|pedi pra|pedi para|quando eu pedi|nao conseguiu|nao consegue|nao conseguir|tem um problema|ta com um problema|esta com um problema)\b", n):
         return None

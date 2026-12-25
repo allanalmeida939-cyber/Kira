@@ -57,7 +57,7 @@ def register(app: FastAPI, *, only_kira: Callable[[Request], bool], interface_di
     jobs = cj.CoderJobs(on_change=on_change)
 
     def deliver_apk(job: cj.Job) -> None:
-        apk = cj.APK_OUT if cj.APK_OUT.is_file() else Path("E:/KiraAndroid/build/app/outputs/apk/release/app-release.apk")
+        apk = cj.APK_OUT if cj.APK_OUT.is_file() else Path("D:/KiraAndroid/build/app/outputs/apk/release/app-release.apk")
         if not apk.is_file() or apk.stat().st_mtime < job.started:
             jobs._say(job, "Não achei o APK novo para mandar; parece que a compilação não terminou. Quer que eu tente de novo?")
             return
@@ -125,14 +125,9 @@ def register(app: FastAPI, *, only_kira: Callable[[Request], bool], interface_di
                     " Daqui pra frente os pedidos de código continuam NESTE projeto e na mesma sessão (lembro de tudo)."}
         if acao.startswith("desfa"):
             return await asyncio.to_thread(undo)
-        if acao.startswith("status"):
-            if cur and cur.state == "esperando":
-                return {"ok": True, "fala": f"O trabalho {cur.title} está parado esperando a resposta dele: {cur.question}"}
-            if not cur or cur.state not in ("rodando", "na fila"):
-                return {"ok": True, "fala": "Não estou fazendo nenhum trabalho de código agora."}
-            last = cur.lines[-1]["txt"] if cur.lines else "começando"
-            mins = int((time.time() - cur.started) // 60)
-            return {"ok": True, "fala": f"Estou fazendo {cur.title} há {mins} min. Agora: {last}"}
+        if acao.startswith("status") or acao.startswith("trabalhos") or acao.startswith("historico"):
+            # 2026-12-18: também conta o que já terminou (resultado/erro) e a fila, não só "não estou fazendo nada"
+            return {"ok": True, "fala": cj.status_text(jobs, historico=not acao.startswith("status"))}
         if acao.startswith("config") or acao.startswith("modelo") or acao.startswith("nivel"):
             cfg = cj.save_config(modelo=payload.get("modelo") if "modelo" in payload else None,
                                  nivel=str(payload.get("nivel") or "") or None)

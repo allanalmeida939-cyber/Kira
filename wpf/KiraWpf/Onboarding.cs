@@ -10,7 +10,7 @@ namespace KiraWpf;
 
 /// <summary>
 /// Instalador, passo 7: primeira abertura da Kira (só na WPF). Aparece por cima de tudo enquanto a configuração inicial
-/// não foi concluída: 1 boas-vindas, 2 chaves do Gemini, 3 nome e tratamento, 4 personalidade, 5 voz, 6 rosto, 7 pronto.
+/// não foi concluída: 1 boas-vindas, 2 chaves do Gemini, 3 nome e tratamento, 4 voz, 5 rosto, 6 pronto.
 /// Grava por /api/keys/*, /api/onboarding/* e /api/ui/settings; no fim reinicia o agente (ele subiu sem chave) e inicia a sessão.
 /// </summary>
 public static class Onboarding
@@ -80,8 +80,6 @@ public static class Onboarding
         var tratamento = "";
         var keyBoxes = new TextBox[4];
         var keyOk = new bool[4];
-        var preset = "padrao";
-        var sliders = new Dictionary<string, double>(PresetValores["padrao"]);
 
         var steps = new List<(Func<FrameworkElement> Build, Func<Task<bool>> Leave)>();
         var at = 0;
@@ -175,57 +173,6 @@ public static class Onboarding
             if (nome.Length == 0) { Flash("Escreva o seu nome."); return false; }
             var r = await Api.Send("/api/onboarding/profile", new { nome, apelido, tratamento });
             if (!r.At("success").Bool()) { Flash(r.At("error").Str("Não consegui salvar.")); return false; }
-            return true;
-        }));
-
-        // ---------- 4. personalidade ----------
-        steps.Add((() =>
-        {
-            var example = Text(Exemplo(sliders));
-            example.FontStyle = FontStyles.Italic;
-            example.FontSize = 14.5;
-            var exBox = new Border { Child = example, Padding = new Thickness(16, 12, 16, 12), Margin = new Thickness(0, 4, 0, 6), CornerRadius = new CornerRadius(14),
-                Background = new LinearGradientBrush(A(Pink, 0x22), A(Violet, 0x14), 0), BorderBrush = BA(Pink, 0x55), BorderThickness = new Thickness(1) };
-            var cards = new WrapPanel();
-            foreach (var (label, key, icon, color) in Estilos)
-            {
-                var k = key;
-                cards.Children.Add(StyleChip(icon, color, label, preset == k, () =>
-                {
-                    preset = k;
-                    foreach (var kv in PresetValores[k]) sliders[kv.Key] = kv.Value;
-                    Go(at);  // redesenha com os controles do estilo escolhido
-                }));
-            }
-            Radio(cards);
-            var s = Stack(Head(Ic.Heart, Pink, "#7C3AED", "De que jeito eu sou?"),
-                Text("Escolha um estilo e ajuste os detalhes. Dá para mudar quando quiser em Configurações > Personalidade."), cards,
-                Label("Exemplo de como eu falaria (muda conforme você ajusta):"), exBox);
-            var grid = new System.Windows.Controls.Grid();
-            grid.ColumnDefinitions.Add(new ColumnDefinition());
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition());
-            var n = 0;
-            foreach (var (key, label, color) in Tracos)
-            {
-                var k = key;
-                var cell = new StackPanel();
-                cell.Children.Add(Label(label));
-                ((TextBlock)cell.Children[0]).Foreground = B(color);
-                cell.Children.Add(Slider(sliders[k], color, "%", v => { sliders[k] = v; preset = "personalizado"; example.Text = Exemplo(sliders); }));
-                if (grid.RowDefinitions.Count <= n / 2) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                System.Windows.Controls.Grid.SetRow(cell, n / 2);
-                System.Windows.Controls.Grid.SetColumn(cell, n % 2 == 0 ? 0 : 2);
-                grid.Children.Add(cell);
-                n++;
-            }
-            s.Children.Add(grid);
-            return s;
-        }, async () =>
-        {
-            if (preset != "personalizado") await Api.Send("/api/ui/settings", new { personality = new { preset } }, "PUT");
-            var traits = sliders.ToDictionary(x => x.Key, x => (object)(int)Math.Round(x.Value * 100));
-            await Api.Send("/api/ui/settings", new { personality = traits }, "PUT");
             return true;
         }));
 

@@ -1,5 +1,70 @@
 from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
 from services.kira_user import kira_user_name  # instalador: nome do usuário (antes 'o usuário' fixo)
+import os as _os_mem
+# 2026-12-22 memória: a biblioteca de cálculo (OpenBLAS do numpy/scipy) reservava ~100 MB por cópia para usar os
+# 4 núcleos; as contas da Kira são pequenas (áudio, visão) e 1 núcleo basta — economiza 200+ MB por processo.
+for _k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    _os_mem.environ.setdefault(_k, "1")
+
+
+class _SemCv2PeloPyscreeze:
+    """2026-12-23: o pyautogui importa o pyscreeze, que puxa o OpenCV (~80 MB) só para 'locate' com confiança — a Kira
+    não usa isso. Bloqueia o cv2 SÓ quando quem pede é o pyscreeze; a visão da Kira importa o cv2 normalmente."""
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "cv2":
+            import sys as _s
+            f = _s._getframe(1)
+            while f is not None:
+                if "pyscreeze" in (f.f_code.co_filename or ""):
+                    raise ModuleNotFoundError("cv2 bloqueado para o pyscreeze")
+                f = f.f_back
+        return None
+
+
+import sys as _sys_cv2
+_sys_cv2.meta_path.insert(0, _SemCv2PeloPyscreeze())
+
+
+def _google_cloud_tardio() -> None:
+    """2026-12-23: o livekit.plugins.google importa o STT/TTS do Google Cloud (grpc, speech_v1/v2, texttospeech: ~18 s
+    de abertura e dezenas de MB) só por estar no pacote. A Kira fala pelo Gemini em tempo real; esses dois só carregam
+    de verdade se alguém criar um google.STT/google.TTS (modo console)."""
+    import importlib
+    import types
+
+    def stub(nome: str, nomes: tuple[str, ...]) -> None:
+        if nome in _sys_cv2.modules:
+            return
+        mod = types.ModuleType(nome)
+        real: dict = {}
+
+        def carregar():
+            if "m" not in real:
+                _sys_cv2.modules.pop(nome, None)
+                real["m"] = importlib.import_module(nome)
+            return real["m"]
+
+        for attr in nomes:
+            class _Tardio:  # vira a classe de verdade na primeira vez que for usada
+                _attr = attr
+
+                def __new__(cls, *a, **k):
+                    return getattr(carregar(), cls._attr)(*a, **k)
+            _Tardio.__name__ = attr
+            setattr(mod, attr, _Tardio)
+        def _ga(n):
+            if n.startswith("__"):  # o import do Python consulta __spec__ etc.: não pode carregar o real por isso
+                raise AttributeError(n)
+            return getattr(carregar(), n)
+        mod.__getattr__ = _ga
+        _sys_cv2.modules[nome] = mod
+
+    stub("livekit.plugins.google.stt", ("STT", "SpeechStream"))
+    stub("livekit.plugins.google.tts", ("TTS",))
+
+
+_google_cloud_tardio()
 import asyncio
 import builtins
 from collections import deque
@@ -424,7 +489,7 @@ from runtime.transcript_filter import is_empty_user_input, is_empty_user_input_w
 from runtime.transcript_normalizer import normalize_transcript_contextual
 from runtime.session_start import start_agent_session
 from runtime.pending_voice_bridge import deliver_pending_announcement
-from runtime.startup import build_greeting_context, build_startup_greeting, load_last_contact, save_last_contact
+from runtime.startup import build_greeting_context, build_startup_greeting, load_last_contact
 from runtime.response_cache import ResponseCache
 from runtime.simple_queries import SimpleQueryHandler
 from runtime.parallel_executor import ParallelExecutor
@@ -1629,27 +1694,31 @@ def _sanitize_generated_greeting_text(text: str) -> str:
 
 def _build_startup_greeting_jarvis_instructions(memory_block: str) -> str:
     memory_text = str(memory_block or "").strip()
+    memory_note = (
+        f" CONTEXTO REAL DE MEMORIA: {memory_text}. Use somente se houver um detalhe claro e relevante para retomar; "
+        "se a memoria nao disser como o periodo fora foi, nao invente."
+        if memory_text else
+        f" Nenhuma lembranca recente util foi encontrada; nao invente o que {kira_user_name()} fez enquanto esteve fora."
+    )
     base = (
         f"{build_greeting_context(last_contact=load_last_contact())} "
-        f"Cumprimente {kira_user_name()} de forma natural, confiante e curta. "
-        "FUNCTIONAL_READY ja aconteceu; nao diga que esta inicializando ou aguardando ficar pronta. "
-        "Use memorias reais se forem relevantes, sem inventar e sem dizer 'sistema de memoria'. "
-        "Nao faca discurso longo. "
-        # 2026-11-17 (o usuário): perguntava toda vez "deu certo aquele teste/refatorar mais cedo?" — coisa velha e técnica
-        "Saudacao padrao: so cumprimente e diga que esta online. NAO cite a ULTIMA CONVERSA, NAO pergunte se algo deu "
-        f"certo e NAO fale de testes, consertos, codigo, reinicios ou tarefas de antes (o {kira_user_name()} pediu, 2026-11-17). "
-        "Se nao houver memoria util, apenas cumprimente e diga que esta online. "
+        f"Cumprimente {kira_user_name()} de forma natural, confiante e curta. FUNCTIONAL_READY ja aconteceu; nao diga que esta inicializando. "
+        "Se houver contexto real que ajude, retome-o sem afirmar como terminou; se nao souber, pode perguntar de modo leve como foi. "
+        "Nao presuma trabalho, escola, compromissos ou motivos para a ausencia. Nao use a abertura 'olha quem apareceu' nem variantes repetidas. "
+        "Nao transforme toda saudacao numa pergunta ou curiosidade e nao faca o usuario se sentir culpado por ter ficado fora. "
+        f"Nao cite testes, consertos, codigo ou reinicios, a menos que {kira_user_name()} os traga. "
+        f"{memory_note} "
         "Nunca inclua STARTUP_GREETING, SYSTEM_NOTE_FOR_REASONING_ONLY, SYSTEM_NOTE ou metadados tecnicos. "
-        "Nao chame Manus, navegador, PC Operator, arquivos locais ou qualquer ferramenta. "
-        # 2026-11-11: ao reiniciar ela consultou lembretes/agenda, inventou "evento às 14h", se corrigiu e cumprimentou
-        # de novo (3 falas), e chamou de "ontem" o que foi horas antes.
-        f"AGORA sao {__import__('datetime').datetime.now().strftime('%H:%M de %d/%m/%Y')}. Use o 'terminou ha X' da ULTIMA CONVERSA para falar "
-        "do tempo: se foi hoje diga 'mais cedo'/'agora ha pouco'/'ha X horas', NUNCA 'ontem'. "
-        "UMA unica fala curta. Nao fale de lembretes nem agenda (voce nao consultou)."
+        "Nao chame ferramentas, navegador, PC Operator ou arquivos locais. "
+        f"AGORA sao {__import__('datetime').datetime.now().strftime('%H:%M de %d/%m/%Y')}. Uma ou duas frases, sem discurso longo."
     )
-    save_last_contact()
-    # 2026-11-17 (o usuário): saudação padrão, sem memórias (era delas que vinha "deu certo aquele teste mais cedo?")
-    del memory_text
+    try:  # 2026-12-18: motor emocional (ficou muito tempo desligada = reage a isso, sem frase pronta)
+        from runtime import kira_presence as _kp_emotion
+
+        if _kp_emotion.BOOT_EMOTION:
+            base = f"{base} {_kp_emotion.BOOT_EMOTION}"
+    except Exception:  # noqa: BLE001
+        pass
     return base
 
 
@@ -1661,9 +1730,9 @@ def _load_startup_greeting_jarvis_memory() -> tuple[str, int]:
         return "", 0
     try:
         payload = build_memory_context_for_reply(
-            f"{kira_user_name()} projeto Kira preferencias resposta",
+            f"assuntos recentes conversas planos em andamento trabalho semana rotina preferencias do {kira_user_name()}",
             source="startup_greeting",
-            max_items=3,
+            max_items=5,
         )
     except Exception as exc:
         logger.warning("STARTUP_GREETING_JARVIS_SKIPPED reason=memory_failed detail=%s", exc)
@@ -2295,7 +2364,9 @@ async def _publish_ui_transcription(
     # BLOCO 4 — fila persistente garantida (sobrevive a queda do backend)
     try:
         if _TRANSCRIPTION_QUEUE is not None:
-            _TRANSCRIPTION_QUEUE.enqueue(
+            # 2026-12-21: gravar no SQLite fora do loop da voz (travava ~0,5 s com o disco ocupado)
+            await asyncio.to_thread(
+                _TRANSCRIPTION_QUEUE.enqueue,
                 speaker=speaker,
                 text=cleaned_text,
                 source=normalized_source,
@@ -2620,11 +2691,14 @@ def _build_voice_session(*, runtime_mode: str, console_runtime: bool) -> tuple[A
     try:
         import httpx as _httpx
         async def _notify_gemini_ready():
-            async with _httpx.AsyncClient(timeout=2.0, verify=False) as _client:
-                await _client.post(
-                    "http://127.0.0.1:3000/api/runtime/readiness",
-                    json={"event": "gemini_ready", "value": True},
-                )
+            try:
+                async with _httpx.AsyncClient(timeout=2.0, verify=False) as _client:
+                    await _client.post(
+                        "http://127.0.0.1:3000/api/runtime/readiness",
+                        json={"event": "gemini_ready", "value": True},
+                    )
+            except _httpx.HTTPError as exc:  # servidor ainda subindo: é só um aviso
+                logger.info("GEMINI_READY_NOTIFY_SKIPPED reason=%s", type(exc).__name__)
         import asyncio as _asyncio
         try:
             loop = _asyncio.get_event_loop()
@@ -3016,6 +3090,8 @@ async def _bind_participant_to_room_io(
     await _subscribe_participant_audio(participant, reason=reason)
     if _room_io_linked_identity(session) == participant.identity:
         _HEARD_DEVICE[0] = "celular" if str(participant.identity) == PHONE_PARTICIPANT_IDENTITY else "pc"
+        from runtime.voice_gate import PHONE_MIC
+        PHONE_MIC[0] = _HEARD_DEVICE[0] == "celular"
     logger.info(
         "[PARTICIPANT_LINK] Status final: linked=%s ready=%s participant=%s",
         _room_io_linked_identity(session) == participant.identity,
@@ -3512,6 +3588,13 @@ def _entrypoint_release_stale_lock(*, job_id: str, room_name: str, reason: str) 
     logger.warning("ENTRYPOINT_STALE_CLEARED room=%s job_id=%s", room_name or "<none>", job_id or "<none>")
 
 
+def _room_state_name(state) -> str:
+    """Nome do estado da sala. O LiveKit manda um número (0 = desconectada), que antes virava texto vazio e era ignorado."""
+    if isinstance(state, int):
+        return {0: "disconnected", 1: "connected", 2: "reconnecting"}.get(int(state), str(int(state)))
+    return str(state or "").strip().lower().rsplit("conn_", 1)[-1]
+
+
 def _entrypoint_progress(*, job_id: str, room_name: str, stage: str) -> None:
     now = time.monotonic()
     with _ENTRYPOINT_BOOT_LOCK:
@@ -3583,6 +3666,12 @@ async def entrypoint(ctx: agents.JobContext):
     logger.info("BOOT_REAL_ENTRYPOINT_BEGIN room=%s job_id=%s", entry_room_name or "<none>", entry_job_id or "<none>")
     logger.info("AGENT_ENTRYPOINT_BEGIN room=%s job_id=%s", entry_room_name or "<none>", entry_job_id or "<none>")
     tracker.ensure_single_entrypoint()
+    try:
+        from terminal_logger import install_async_log_queue
+        if install_async_log_queue():
+            logger.info("ASYNC_LOG_QUEUE_INSTALLED")
+    except Exception as exc:  # noqa: BLE001
+        logger.info("ASYNC_LOG_QUEUE_SKIPPED reason=%s", type(exc).__name__)
     logger.info("ENTRYPOINT_CALLED job_id=%s room=%s", entry_job_id or "<none>", entry_room_name or "<none>")
     with _ENTRYPOINT_BOOT_LOCK:
         if _ENTRYPOINT_BOOT_ACTIVE:
@@ -4274,10 +4363,10 @@ async def entrypoint(ctx: agents.JobContext):
     if not console_runtime:
         @ctx.room.on("connection_state_changed")
         def _on_room_connection_state_changed(state) -> None:
-            state_name = str(state or "").strip().lower()
+            state_name = _room_state_name(state)
             logger.info("[ROOM] connection_state_changed state=%s", state_name or "<unknown>")
             reconnect_task = getattr(_on_room_connection_state_changed, "reconnect_task", None)
-            if "connected" in state_name and reconnect_task is not None and not reconnect_task.done():
+            if state_name == "connected" and reconnect_task is not None and not reconnect_task.done():
                 reconnect_task.cancel()
                 _on_room_connection_state_changed.reconnect_task = None
                 logger.info("[ROOM] Reconnect confirmado; janela de recuperacao cancelada")
@@ -4286,12 +4375,18 @@ async def entrypoint(ctx: agents.JobContext):
                 return
 
             async def _confirm_disconnect() -> None:
-                grace_seconds = _env_float(
-                    "KIRA_PARTICIPANT_RECONNECT_GRACE_SECONDS",
-                    default=45.0,
-                    minimum=10.0,
-                )
-                logger.warning("[ROOM] Room disconnected - mantendo agent por %.1fs", grace_seconds)
+                # "disconnected" do LiveKit é definitivo (a tentativa de voltar é o estado "reconnecting"): espera curta.
+                grace_seconds = 3.0
+                logger.warning("[ROOM] Room disconnected - confirmando em %.1fs", grace_seconds)
+                # Sem isto o servidor achava que a voz continuava na sala e a Kira ficava muda depois do "iniciar sessão".
+                with _ENTRYPOINT_BOOT_LOCK:
+                    if str(_ENTRYPOINT_STATE.get("job_id") or "") == entry_job_id:
+                        _ENTRYPOINT_STATE.update({"room_connected": False, "started_at": time.monotonic() - 9999.0,
+                                                  "last_progress_at": time.monotonic() - 9999.0})
+                try:
+                    await asyncio.wait_for(_post_ui_agent_event("/api/agent/room-lost", {"room_name": entry_room_name, "job_id": entry_job_id}), timeout=4.0)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("[ROOM] aviso de sala perdida falhou: %s", type(exc).__name__)
                 await asyncio.sleep(grace_seconds)
                 if shutdown_state["active"]:
                     return
@@ -7654,6 +7749,32 @@ async def entrypoint(ctx: agents.JobContext):
         logger.debug("[DEBUG_FLOW] Saindo de generate_reply - via=gemini")
         return result
 
+    # 2026-12-18: helper comum (NÃO é handler de evento). Estava logo abaixo do @session.on("user_input_transcribed"),
+    # roubando o registro: o handler real da fala do usuário nunca rodava e a transcrição só mostrava a Kira.
+    def _ask_repeat_after_wrong_language(turn_id: str) -> None:
+        # Fala transcrita em outro idioma: pede para repetir (curto, com cooldown) em vez de ficar calada.
+        try:
+            from runtime.transcript_filter import (
+                WRONG_LANGUAGE_REPEAT_INSTRUCTIONS,
+                should_ask_repeat_after_wrong_language,
+            )
+
+            if _is_agent_actually_speaking():
+                logger.info("STT_RETRY_PROMPT_VOICE_SKIPPED turn_id=%s reason=agent_speaking", turn_id or "none")
+                return
+            if not should_ask_repeat_after_wrong_language():
+                logger.info("STT_RETRY_PROMPT_VOICE_SKIPPED turn_id=%s reason=cooldown", turn_id or "none")
+                return
+            try:
+                reply = session.generate_reply(instructions=WRONG_LANGUAGE_REPEAT_INSTRUCTIONS, tool_choice="none")
+            except TypeError:
+                reply = session.generate_reply(instructions=WRONG_LANGUAGE_REPEAT_INSTRUCTIONS)
+            if inspect.isawaitable(reply):
+                asyncio.ensure_future(reply)
+            logger.info("STT_RETRY_PROMPT_VOICE_SENT turn_id=%s reason=wrong_language_non_latin", turn_id or "none")
+        except Exception as exc:
+            logger.info("STT_RETRY_PROMPT_VOICE_SKIPPED turn_id=%s reason=error detail=%s", turn_id or "none", exc)
+
     @session.on("user_input_transcribed")
     def _on_user_input_transcribed(event):
         transcript = str(getattr(event, "transcript", "") or "").strip()
@@ -7725,10 +7846,7 @@ async def entrypoint(ctx: agents.JobContext):
                     "VOICE_INPUT_RECOVERY_NOTICE_TEXT_ONLY turn_id=%s reason=wrong_language_non_latin",
                     visual_turn_id or "none",
                 )
-                logger.info(
-                    "STT_RETRY_PROMPT_VOICE_SKIPPED turn_id=%s reason=wrong_language_non_latin",
-                    visual_turn_id or "none",
-                )
+                _ask_repeat_after_wrong_language(visual_turn_id)
                 logger.info(
                     "USER_TRANSCRIPT_INVALID_VISUAL_ONLY turn_id=%s reason=invalid_transcript",
                     visual_turn_id or "none",
@@ -9995,6 +10113,68 @@ async def entrypoint(ctx: agents.JobContext):
 
     auxiliary_runtime.runtime.track_task(asyncio.create_task(_coder_voice_task()))
 
+    # 2026-12-22: missões no PC (services/missao_api.py + services/missao/): o processo da missão põe as falas em
+    # /api/missao/voice-pending; aqui elas saem pela voz dos avisos (rótulo MISSAO), sem gastar o limite proativo.
+    _mission_status = None
+
+    async def _speak_mission(message: str) -> bool:
+        if _papai_trigger_guard_active_now():
+            return False
+        return bool(await auxiliary_runtime.speech_coordinator.speak_proactive_message(
+            str(message or ""), label="MISSAO", add_to_chat_ctx=False))
+
+    async def _missao_voice_task() -> None:
+        try:
+            from runtime.coder_voice import coder_voice_loop
+            await coder_voice_loop(speak=_speak_mission, is_idle=_reminder_voice_is_idle, base_url=UI_AGENT_BASE_URL,
+                                   logger=logger, pending_path="/api/missao/voice-pending", ack_path="/api/missao/voice-ack",
+                                   poll_seconds=1.5, label="MISSAO")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("MISSAO_VOICE_TASK_STOPPED reason=%s", type(exc).__name__)
+
+    auxiliary_runtime.runtime.track_task(asyncio.create_task(_missao_voice_task()))
+
+    async def _vida_voice_task() -> None:
+        # 2026-12-24: quando a Kira DECIDE dizer algo ao usuário (services/vida.py), a fala sai pela conversa normal
+        try:
+            from runtime import kira_presence as _kp_vida
+            from runtime.coder_voice import coder_voice_loop
+
+            async def _falar(texto: str) -> bool:
+                atual = _kp_vida.CURRENT
+                return bool(atual is not None and await atual.falar_da_vida(texto))
+
+            await coder_voice_loop(speak=_falar, is_idle=_reminder_voice_is_idle, base_url=UI_AGENT_BASE_URL, logger=logger,
+                                   pending_path="/api/vida/voice-pending", ack_path="/api/vida/voice-ack", poll_seconds=5, label="VIDA")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("VIDA_VOICE_TASK_STOPPED reason=%s", type(exc).__name__)
+
+    auxiliary_runtime.runtime.track_task(asyncio.create_task(_vida_voice_task()))
+
+    async def _proactive_topics_task() -> None:
+        # Puxar assunto por conta própria com contexto (lembrete chegando, dúvida de código parada, madrugada...),
+        # respeitando conversa, reunião/jogo/tela cheia e cooldown (runtime/proactive_topics.py).
+        try:
+            from runtime.proactive_topics import proactive_topics_loop
+            await proactive_topics_loop(
+                speak=lambda message: _deliver_autonomous_voice(message, label="PROATIVO", add_to_chat_ctx=False),
+                is_idle=_reminder_voice_is_idle,
+                user_silence=lambda: time.monotonic() - float(turn_runtime_state.get("last_user_final_at") or 0.0),
+                base_url=UI_AGENT_BASE_URL,
+                mission_status=_mission_status,
+                logger=logger,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("PROACTIVE_TOPICS_TASK_STOPPED reason=%s", type(exc).__name__)
+
+    auxiliary_runtime.runtime.track_task(asyncio.create_task(_proactive_topics_task()))
+
     async def _browser_watch_task() -> None:
         # Estado real da aba Internet para o atalho de voz e fala das novidades da tarefa no navegador.
         try:
@@ -10312,6 +10492,8 @@ async def entrypoint(ctx: agents.JobContext):
                     # a sala desta sessão FECHOU: sem isso o próximo "Iniciar sessão" era recusado como duplicado de
                     # um agente que já não existia, e a tela ficava em "Kira iniciando..." (2026-11-07 22:57)
                     _ENTRYPOINT_STATE["room_connected"] = False
+                    # e "recente" também não vale mais: a voz nova pode entrar na hora
+                    _ENTRYPOINT_STATE["started_at"] = _ENTRYPOINT_STATE["last_progress_at"] = time.monotonic() - 9999.0
                 else:
                     _ENTRYPOINT_BOOT_ACTIVE = False
                     _ENTRYPOINT_CALLED = False
@@ -10415,6 +10597,7 @@ def _run_worker(worker_args: list[str] | None = None) -> None:
             )
 
         worker_options = {
+            "host": "127.0.0.1",  # a porta de saúde do agente (8081) escutava em toda a rede
             "entrypoint_fnc": entrypoint,
             "request_fnc": _accept_kira_session_job,
             "initialize_process_timeout": 60.0,

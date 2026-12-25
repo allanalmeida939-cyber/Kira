@@ -8,7 +8,16 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-import cv2
+class _Cv2Tardio:  # 2026-12-23: OpenCV (~80 MB) só carrega quando a Kira olha a tela/câmera de verdade
+    def __getattr__(self, nome):
+        import cv2 as _modulo
+        import logging as _lg, traceback as _tb
+        _lg.getLogger(__name__).info("CV2_CARREGADO_POR %s", " <- ".join(f"{f.name}:{f.lineno}" for f in _tb.extract_stack(limit=6)[:-1]))
+        globals()["cv2"] = _modulo
+        return getattr(_modulo, nome)
+
+
+cv2 = _Cv2Tardio()
 import numpy as np
 from PIL import Image
 from livekit import rtc

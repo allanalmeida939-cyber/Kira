@@ -75,7 +75,7 @@ def prompt_block(name: str, path: Path = PATH) -> str:
     allowed = get(name, path)
     if not allowed:
         return ""
-    lines = ["AÇÕES LIBERADAS PELO ALAN PARA ESTE CONTATO (exceção à regra 2; só estas, só na TV da sala):"]
+    lines = ["AÇÕES LIBERADAS PELO DONO PARA ESTE CONTATO (exceção à regra 2; só estas, só na TV da sala):"]
     for perm in allowed:
         lines.append(f"- {CATALOG[perm][1]}")
     lines.append("Quando a pessoa pedir uma delas, responda curto ('vou tirar a foto', 'colocando no volume 20') e coloque "

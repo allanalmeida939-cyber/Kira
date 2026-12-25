@@ -10,7 +10,7 @@ namespace KiraWpf;
 /// <summary>
 /// Olho de Deus na interface WPF (2026-11-22): o MESMO motor da web (globo 3D, mapa de satélite até as ruas, aviões,
 /// terremotos, satélites, chuva, raios, navios, eventos da NASA...) numa tela cheia por cima da WPF. Os comandos da Kira
-/// ("mostra os aviões em Fortaleza", "fecha o Olho de Deus") chegam pela fila /api/wpf/godseye/pending.
+/// ("mostra os aviões em São Paulo", "fecha o Olho de Deus") chegam pela fila /api/wpf/godseye/pending.
 /// </summary>
 public partial class MainWindow
 {

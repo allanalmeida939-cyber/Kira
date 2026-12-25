@@ -184,14 +184,17 @@ class VisualWatcherRegistry:
     async def _watch_loop(self) -> None:
         while True:
             try:
-                rows = self._list_observing_rows()
+                # 2026-12-21: a consulta ao banco ia direto no loop da voz a cada 1 s (travava com o disco lento);
+                # agora roda numa thread e, sem nenhum vigia ativo, confere só a cada 5 s.
+                rows = await asyncio.to_thread(self._list_observing_rows)
                 for row in rows:
                     await self._tick_watch(row.id)
             except asyncio.CancelledError:
                 raise
             except Exception:
+                rows = []
                 logger.exception("Falha no loop persistente de visual watches.")
-            await asyncio.sleep(WATCH_LOOP_SECONDS)
+            await asyncio.sleep(WATCH_LOOP_SECONDS if rows else 5.0)
 
     def _list_observing_rows(self) -> list[VisualWatchRecord]:
         with self._session_factory() as session:

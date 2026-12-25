@@ -23,6 +23,7 @@ APP_HEADERS = {"X-IG-App-ID": "936619743392459", "X-ASBD-ID": "129477"}
 LIST_LIMIT = 3000          # seguidores/seguindo lidos por vez (contas maiores: a comparação fica parcial)
 PAGE_PAUSE_S = 0.9         # entre páginas: devagar, como uma pessoa rolando a lista
 RELATIONS_TTL_S = 15 * 60  # listas guardadas em memória por 15 min (perguntas seguidas não relêem tudo)
+from services.instagram_direct import DIRECT_POLL_INTERVAL_S, DirectArchive  # noqa: E402  (espelho/backup do Direct)
 
 Getter = Callable[[str, dict[str, str]], Awaitable[tuple[int, Any]]]
 
@@ -33,16 +34,25 @@ class NotLoggedIn(Exception):
 
 class Instagram:
     def __init__(self, get: Getter, user_id: Callable[[], Awaitable[str]], state_path: Path, *,
+                 graphql: Callable[[str, dict[str, Any], str], Awaitable[tuple[int, Any]]] | None = None,
+                 direct_download: Any = None, direct_convert_audio: Any = None,
                  clock: Callable[[], float] = time.time, pause: Callable[[float], Awaitable[Any]] = asyncio.sleep) -> None:
         self._get = get
         self._user_id = user_id
         self._state_path = Path(state_path)
         self._clock = clock
         self._pause = pause
+        self._graphql = graphql
         self._relations: tuple[float, dict[str, list[dict[str, Any]]]] | None = None
         self._lock = asyncio.Lock()
         self._cooldown_until = 0.0  # 429: espera progressiva (não insistir piora o bloqueio)
         self._cooldown_s = 0.0
+        self._direct = DirectArchive(self._state_path.with_name("instagram_directs.json"), graphql, self._uid, clock,
+                                     download=direct_download, convert_audio=direct_convert_audio)
+
+    @property
+    def _direct_state(self) -> dict[str, Any]:
+        return self._direct.state
 
     # ---------- leitura ----------
     async def _json(self, path: str) -> dict[str, Any]:
@@ -115,6 +125,30 @@ class Instagram:
                 "text": _item_text(item, mine), "when": when, "unread": bool(not mine and when and when > seen),
             })
         return threads
+
+    async def capture_directs(self) -> dict[str, Any]:
+        """Atualiza o backup local do Direct (texto na hora, mídia logo em seguida, apagadas ficam marcadas)."""
+        return await self._direct.capture()
+
+    def direct_archive(self) -> dict[str, Any]:
+        return self._direct.archive()
+
+    def direct_audio_path(self, message_id: str) -> Path | None:
+        return self._direct.audio_path(message_id)
+
+    async def direct_avatar_path(self, thread_id: str) -> Path | None:
+        return await self._direct.avatar_path(thread_id)
+
+    def direct_media_info(self, message_id: str) -> tuple[Path, str] | None:
+        return self._direct.media_info(message_id)
+
+    async def migrate_legacy_direct_audio(self) -> int:
+        """Gera cópias com volume normalizado dos áudios já guardados (originais ficam)."""
+        try:
+            return await self._direct.normalize_saved_audio()
+        except Exception as exc:  # noqa: BLE001
+            logger.info("INSTAGRAM_DIRECT_AUDIO_NORMALIZE_FAILED reason=%s", type(exc).__name__)
+            return 0
 
     async def activity(self) -> list[dict[str, Any]]:
         body = await self._json("/api/v1/news/inbox/")

@@ -41,6 +41,8 @@ TRUST_SECONDS = 10 * 60
 # reconhecido, e um deles bloqueou o pedido de imagem que ele tinha acabado de fazer (4,7 s, nota 0,83).
 SHORT_SECONDS = 1.5
 SHORT_TRUST_SECONDS = 3 * 60
+# 2026-12-24: sem piso, trechos de TV de 1,1-1,4 s com nota 0,16-0,26 contavam como o usuário.
+SHORT_MIN_SIMILARITY = 0.28
 # Um único trecho ruim não deve bloquear um comando logo depois de várias confirmações
 # do dono. Só vale quando o próprio perfil do dono continua sendo o melhor candidato,
 # há pelo menos duas confirmações recentes e a semelhança ainda está acima deste piso.
@@ -54,6 +56,12 @@ LEARN_COOLDOWN_SECONDS = 30.0
 VERDICT_TTL_SECONDS = 45.0
 ASK_COOLDOWN_SECONDS = 20  # 2026-11-15 (o usuário): pergunta 2 vezes; na 3ª fala desconhecida a câmera grava escondida
 UNKNOWN_TURNS_TO_RECORD = 3
+# 2026-12-24: a câmera ligou sozinha com o usuário no PC: 3 trechos de 1,6 s da voz dele com nota 0,15-0,24 contaram como
+# "estranho insistindo". Câmera e bloqueio agora só com prova forte: fala comprida e nada parecida com a voz do dono.
+# Voz em dúvida continua sem poder pedir ações; só não vira gravação nem bloqueio.
+STRANGER_MIN_SECONDS = 2.5
+STRANGER_MAX_OWNER_SCORE = 0.12
+OWNER_PRESENT_SECONDS = 3 * 60  # dono confirmado há pouco: está na frente do PC, não há o que gravar
 # Cadastro: pelo menos 3 janelas boas e no mínimo metade da gravação com a mesma voz (o resto foi TV, outra pessoa).
 ENROLL_MIN_WINDOWS = 3
 ENROLL_MIN_CONSISTENT_SHARE = 0.5
@@ -123,6 +131,7 @@ class Verdict:
     kind: str
     at: float
     trusted: bool = False  # dono por tolerância (voz em dúvida logo depois de ter sido confirmado)
+    stranger: bool = False  # prova forte de que é outra pessoa: só isto conta para a câmera e o bloqueio
 
 
 class SpeakerGuard:
@@ -144,6 +153,7 @@ class SpeakerGuard:
         self._strikes = 0
         self._strike_at = -STRIKE_WINDOW_SECONDS
         self._struck_verdict: Verdict | None = None
+        self._stranger_strikes = 0
         self._unknown_turns = 0
         self._unknown_at = -STRIKE_WINDOW_SECONDS
         self.ask_level = 0
@@ -194,6 +204,17 @@ class SpeakerGuard:
             self._recent_owner_confirmations.popleft()
         return len(self._recent_owner_confirmations)
 
+    def owner_score(self, audio: np.ndarray) -> float | None:
+        """Nota da voz do dono neste trecho, sem mudar veredito nem aprender (portão de voz). None = não dá para conferir."""
+        owner = self._owner_profile()
+        if owner is None:
+            return None
+        with self._lock:
+            embedding = self._book.embed(audio)
+        score = owner.score(embedding)
+        own = self._own_voice_score(embedding)
+        return 0.0 if own >= OWN_VOICE_MIN_SIMILARITY and own > score + 0.05 else score  # eco da própria Kira
+
     def identify(self, audio: np.ndarray) -> Verdict | None:
         """Roda em thread. Áudio curto demais não muda o veredito anterior."""
         seconds = audio.size / SAMPLE_RATE
@@ -215,16 +236,17 @@ class SpeakerGuard:
             role, name, learn = "owner", owner[0].name, owner[0]
             self._owner_seen_at = now
             self._remember_owner_confirmation(now)
-            self._strikes = 0
+            self._strikes = self._stranger_strikes = self._unknown_turns = 0
         elif fold(best.name) != self._owner and best_score >= OWNER_MIN_SIMILARITY and best_score > owner_score + 0.05:
             role, name, learn = "known", best.name, best
         elif owner_score >= DOUBT_FLOOR and now - self._owner_seen_at <= TRUST_SECONDS:
             role, name, learn, trusted = "owner", owner[0].name, None, True
-        elif seconds < SHORT_SECONDS and owner[0] is not None and now - self._owner_seen_at <= SHORT_TRUST_SECONDS:
+        elif seconds < SHORT_SECONDS and owner[0] is not None and owner_score >= SHORT_MIN_SIMILARITY and now - self._owner_seen_at <= SHORT_TRUST_SECONDS:
             role, name, learn, trusted = "owner", owner[0].name, None, True
         elif (
             owner[0] is not None
             and fold(best.name) == self._owner
+            and seconds >= SHORT_SECONDS
             and owner_score >= OWNER_OUTLIER_MIN_SIMILARITY
             and now - self._owner_seen_at <= OWNER_OUTLIER_WINDOW_SECONDS
             and self._recent_owner_confirmation_count(now) >= OWNER_OUTLIER_MIN_CONFIRMATIONS
@@ -256,10 +278,12 @@ class SpeakerGuard:
             learned_profile = self._book.learn(learn, embedding)
             total = getattr(learned_profile, "samples_count", None)
             logger.info("SPEAKER_SAMPLE_LEARNED name=%s total=%s/1000", learn.name, total)
-        verdict = Verdict(role=role, name=name, similarity=float(score), kind="" if role != "unknown" else voice_kind(audio), at=now, trusted=trusted)
+        verdict = Verdict(role=role, name=name, similarity=float(score), kind="" if role != "unknown" else voice_kind(audio), at=now, trusted=trusted,
+                          stranger=(role == "unknown" and seconds >= STRANGER_MIN_SECONDS and owner_score <= STRANGER_MAX_OWNER_SCORE
+                                    and now - self._owner_seen_at > OWNER_PRESENT_SECONDS))
         self._verdict = verdict
-        logger.info("SPEAKER_VERDICT role=%s name=%s owner_score=%.3f best=%s:%.3f trusted=%s kind=%s seconds=%.1f",
-                    role, name or "-", owner_score, best.name, best_score, trusted, verdict.kind or "-", seconds)
+        logger.info("SPEAKER_VERDICT role=%s name=%s owner_score=%.3f best=%s:%.3f trusted=%s kind=%s seconds=%.1f stranger=%s",
+                    role, name or "-", owner_score, best.name, best_score, trusted, verdict.kind or "-", seconds, verdict.stranger)
         if self._on_label is not None:
             self._on_label(self.label(verdict))
         return verdict
@@ -295,12 +319,19 @@ class SpeakerGuard:
         now = self._clock()
         recent = now - self._strike_at <= STRIKE_WINDOW_SECONDS
         if not recent:
-            self._strikes = 0
+            self._strikes = self._stranger_strikes = 0
         self._strike_at = now
         # conhecida: 1 = explica, 2 = calada (nunca câmera/bloqueio); desconhecida sobe até 4
-        self._strikes = min(self._strikes + 1, 4) if verdict.role == "unknown" else (2 if recent and self._strikes else 1)
+        if verdict.role == "unknown":
+            self._stranger_strikes += verdict.stranger
+            # sem prova forte de estranho o nível para no 2 (calada): nem câmera nem bloqueio
+            self._strikes = min(self._strikes + 1, max(2, min(self._stranger_strikes, 4)))
+        else:
+            self._strikes = 2 if recent and self._strikes else 1
         level = self._strikes
         logger.info("SPEAKER_STRIKE level=%d role=%s", level, verdict.role)
+        if level == 3:
+            self.pending_report = now
         if level >= 3 and self._on_escalate is not None:
             self._on_escalate(level)
         return level
@@ -337,9 +368,9 @@ class SpeakerGuard:
         if now - self._unknown_at > STRIKE_WINDOW_SECONDS:
             self._unknown_turns = 0
         self._unknown_at = now
-        self._unknown_turns += 1
-        self.ask_level = self._unknown_turns
-        if self._unknown_turns == UNKNOWN_TURNS_TO_RECORD:
+        self._unknown_turns += verdict.stranger
+        self.ask_level = max(1, self._unknown_turns)
+        if verdict.stranger and self._unknown_turns == UNKNOWN_TURNS_TO_RECORD:
             logger.info("SPEAKER_UNKNOWN_RECORD turns=%d", self._unknown_turns)
             self.pending_report = now
             if self._on_escalate is not None:
@@ -355,8 +386,8 @@ class SpeakerGuard:
         when = time.strftime("%H:%M", time.localtime(self.pending_report)) if self.pending_report > 1e9 else "agora há pouco"
         self.pending_report = None
         self._unknown_turns = 0
-        return (f"Enquanto o {kira_user_name()} não estava, uma voz desconhecida conversou com você e a câmera de segurança gravou um vídeo "
-                f"(às {when}), salvo na pasta Vídeos, Kira Segurança. Conte isso a ele agora, em uma ou duas frases.")
+        return (f"Enquanto o {kira_user_name()} não estava, você ouviu uma voz que não reconheceu e ligou a webcam por segurança "
+                f"(às {when}); o vídeo está na pasta Vídeos, Kira Segurança. Conte isso a ele agora, em uma ou duas frases, e diga que se era ele mesmo o engano foi seu.")
 
     def cancel_ask(self) -> None:
         """A pergunta não saiu (era ruído): a próxima voz desconhecida de verdade ainda pode ser perguntada."""

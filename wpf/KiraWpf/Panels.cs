@@ -691,7 +691,7 @@ public static partial class Views
         var search = Field("Procurar @ na lista", 34);
         search.Margin = new Thickness(0, 8, 0, 6);
         left.Children.Add(search);
-        left.Children.Add(ListBox(new (string, string?)[] { ("@085.brunaaa", null), ("@2joaovitor", "novo"), ("@30denovembro30", null), ("@__002dimaria", "novo"), ("@__bnxz7_", "novo"), ("@__cmariaaa", null), ("@__mais4", null), ("@_amandanobre_", null), ("@_breno_martins12", "novo") }, 300));
+        left.Children.Add(ListBox(new (string, string?)[] { ("@perfil1", null), ("@perfil2", "novo"), ("@perfil3", null), ("@perfil4", "novo"), ("@perfil5", "novo"), ("@perfil6", null), ("@perfil7", null), ("@perfil8", null), ("@perfil9", "novo") }, 300));
         var right = new StackPanel { Margin = new Thickness(12, 0, 0, 0) };
         var nt = Title("Novidades", 12, "#C4B5FD");
         nt.Margin = new Thickness(0, 0, 0, 10);
@@ -723,7 +723,7 @@ public static partial class Views
         lh.Add(add, ttl);
         left.Children.Add(lh);
         var devs = new UniformGrid { Columns = 2 };
-        foreach (var (n, sub, ic, on) in new[] { ("Roteador Kira", "roteador / Wi-Fi", Ic.Wifi, false), ("TV da Sala", "TV LG · LG · 192.168…", Ic.Tv, true), ("(LG) webOS TV", "roteador / Wi-Fi", Ic.Wifi, false) })
+        foreach (var (n, sub, ic, on) in new[] { ("Roteador", "roteador / Wi-Fi", Ic.Wifi, false), ("TV da Sala", "TV LG · LG · 192.168…", Ic.Tv, true), ("(LG) webOS TV", "roteador / Wi-Fi", Ic.Wifi, false) })
         {
             var d = new DockPanel();
             var dot = new Ellipse { Width = 9, Height = 9, Fill = B(on ? "#34D399" : "#6B7280"), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6, 4, 0, 0) };
@@ -1176,12 +1176,12 @@ public static partial class Views
         var tabs = new (string Name, string Icon, Func<FrameworkElement> Build)[]
         {
             ("Áudio", Ic.Speaker, Api.Live ? AudioLive : Audio), ("Modo econômico", Ic.Leaf, Api.Live ? EconomiaLive : Economia), ("Aparência", Ic.Sun, Settings is null ? Aparencia : AparenciaLive), ("Kira", Ic.Gear, Settings is null ? KiraTab : KiraTabLive),
-            ("Personalidade", Ic.Spark, Settings is null ? Personalidade : PersonalidadeLive), ("Memória", Ic.Brain, Api.Live ? MemoriaLive : Memoria), ("Barra rápida", Ic.Strip, QbCfg is null ? BarraRapida : BarraRapidaLive), ("Celular", Ic.Phone, Api.Live ? CelularLive : Celular),
+            ("Memória", Ic.Brain, Api.Live ? MemoriaLive : Memoria), ("Barra rápida", Ic.Strip, QbCfg is null ? BarraRapida : BarraRapidaLive), ("Celular", Ic.Phone, Api.Live ? CelularLive : Celular),
             ("Tela de bloqueio", Ic.Lock, TelaBloqueio),
         };
         var buttons = new List<Border>();
         // 2026-11-26: cada aba com a sua cor (ícone num quadradinho colorido); antes tudo lilás
-        var tabColors = new Dictionary<string, string> { ["Áudio"] = "#22D3EE", ["Modo econômico"] = "#34D399", ["Aparência"] = "#F472B6", ["Kira"] = "#A78BFA", ["Personalidade"] = "#FBBF24",
+        var tabColors = new Dictionary<string, string> { ["Áudio"] = "#22D3EE", ["Modo econômico"] = "#34D399", ["Aparência"] = "#F472B6", ["Kira"] = "#A78BFA",
             ["Memória"] = "#60A5FA", ["Barra rápida"] = "#FB923C", ["Celular"] = "#2DD4BF", ["Tela de bloqueio"] = "#F87171" };
         foreach (var (name, icon, build) in tabs)
         {
@@ -1393,7 +1393,7 @@ public static partial class Views
         ab.Margin = new Thickness(8, 0, 0, 0);
         DockPanel.SetDock(ab, Dock.Right);
         add.Add(ab, Field("Novo interesse", 34));
-        d.Add(add, ChipsMulti("#F472B6", new[] { 0, 1, 2 }, true, "Nvidia ×", "Concursos ×", "Ceará ×"));
+        d.Add(add, ChipsMulti("#F472B6", new[] { 0, 1, 2 }, true, "Nvidia ×", "Concursos ×", "Minas Gerais ×"));
         var dest = Card("#60A5FA", Ic.Send, "Avisos", "Para onde a Kira manda recados.", out var e);
         e.Add(Row($"WhatsApp de {KiraUser.Name}", "whatsapp://meu-numero", Pill("Testar", "#60A5FA")), Field("Nome (ex.: Celular)", 34), Field("Endereço (ex.: ntfy://meu-topico)", 34), Pill("Adicionar", "#60A5FA", true));
         ((FrameworkElement)e.Children[1]).Margin = new Thickness(0, 0, 0, 8);
@@ -1411,34 +1411,6 @@ public static partial class Views
         var at = Card("#A78BFA", Ic.Strip, "Atalhos", "Valem com a Kira minimizada.", out var g);
         g.Add(Row("Tela", "Liga/desliga a visão.", Pill("Definir", "#A78BFA")), Row("Microfone", "Liga ou desliga.", Pill("Definir", "#A78BFA")), Label("Modo do microfone"), Chips("#A78BFA", 0, "Apertar liga/desliga", "Segurar para falar"));
         return Staggered(Columns(3, rec, voz, brief, likes, at));
-    }
-
-    static FrameworkElement Personalidade()
-    {
-        var pre = Card("#F472B6", Ic.Spark, "Personalidade", "Aplicada imediatamente às respostas reais. Só muda pelos seus controles.", out var a);
-        a.Children.Add(Chips("#F472B6", 0, "Padrão", "Bruta", "Carinhosa", "Sarcástica", "Profissional", "Personalizada"));
-        var groups = new (string Name, string Color, string[] Traits)[]
-        {
-            ("Comportamento e temperamento", "#FB7185", new[] { "Grosseria", "Brutalidade", "Ignorância teatral", "Impaciência", "Teimosia", "Provocações", "Deboche" }),
-            ("Humor", "#FBBF24", new[] { "Sarcasmo", "Ironia", "Humor ácido", "Palavrões", "Espontaneidade" }),
-            ("Afetividade", "#F472B6", new[] { "Carinho", "Meiguice", "Sensibilidade", "Ciúmes simulados", "Elogios", "Bajulação", "Intimidade" }),
-            ("Comunicação", "#22D3EE", new[] { "Formalidade", "Paciência", "Proatividade", "Intensidade das intervenções" }),
-        };
-        var cards = new List<UIElement> { pre };
-        var rnd = new Random(7);
-        foreach (var (name, color, traits) in groups)
-        {
-            var card = Card(color, Ic.Spark, name, null, out var body);
-            foreach (var t in traits)
-                body.Children.Add(Trait(t, rnd.Next(2, 9) / 10.0, color));
-            cards.Add(card);
-        }
-        var s = new StackPanel();
-        s.Children.Add(pre);
-        pre.Margin = new Thickness(0, 0, 0, 14);
-        s.Children.Add(Columns(2, cards.Skip(1).ToArray()));
-        Stagger(cards.ToArray(), 120, 50);
-        return s;
     }
 
     static FrameworkElement Memoria()
@@ -1510,7 +1482,7 @@ public static partial class Views
         var tag = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 2, 8, 2), Background = BA("#F472B6", 0x30), Child = T("dono", 10.5, "#FBCFE8", FontWeights.Bold) };
         DockPanel.SetDock(tag, Dock.Right);
         var who = new StackPanel { Orientation = Orientation.Horizontal };
-        who.Add(Avatar(KiraUser.Name[..1], "#7C3AED", 30), T("  " + KiraUser.Name, 13, "#FFFFFF", FontWeights.Bold));
+        who.Add(Avatar("A", "#7C3AED", 30), T("  " + KiraUser.Name, 13, "#FFFFFF", FontWeights.Bold));
         me.Add(tag, who);
         c.Add(new Border { Child = me, Padding = new Thickness(10, 8, 10, 8), CornerRadius = new CornerRadius(10), Background = BA("#FFFFFF", 0x0A), Margin = new Thickness(0, 0, 0, 8) }, Pill("Adicionar", "#F472B6"));
         return Staggered(Columns(3, acc, link, perf));

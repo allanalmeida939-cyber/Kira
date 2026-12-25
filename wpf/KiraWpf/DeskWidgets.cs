@@ -24,7 +24,7 @@ public partial class MainWindow
     {
         public double X { get; set; }
         public double Y { get; set; }
-        public string City { get; set; } = "Fortaleza";
+        public string City { get; set; } = "São Paulo";
         public string Contact { get; set; } = "";  // widget "Conversa do WhatsApp"
         public bool Solto { get; set; }
         public int Style { get; set; }  // 1 Vidro, 2 Neon, 3 Cor, 4 Solto (0 = antigo: usa Solto)
@@ -32,7 +32,10 @@ public partial class MainWindow
 
     private static readonly (string Kind, string Title)[] DeskKinds =
     {
-        ("pc", "Monitor do PC"), ("instagram_meu", "Meu Instagram"), ("instagram", "Instagram vigiado"),
+        // 2026-12-20: widgets no estilo Overview (DeskOverview.cs); "Monitor do PC" virou processador/placa/memória/internet/armazenamento
+        ("cpu", "Processador"), ("gpu", "Placa de vídeo"), ("ram", "Memória"), ("rede", "Internet"), ("disco", "Armazenamento"),
+        ("hoje", "Hoje"), ("kira", "Kira"), ("celular", "Celular"),
+        ("instagram_meu", "Meu Instagram"), ("instagram", "Instagram vigiado"),
         ("casa", "Casa inteligente"), ("lembretes", "Próximos lembretes"), ("clima", "Clima"),
         ("relogio", "Relógio grande"), ("musica", "Tocando agora"), ("noticias", "Notícias"), ("cotacoes", "Cotações"),
         ("jogos", "Jogos de hoje"), ("historia", "Hoje na história"), ("lua", "Lua"),
@@ -104,13 +107,13 @@ public partial class MainWindow
         var items = new List<(string? Label, Action? Run)>();
         if (Transcript.Visibility != Visibility.Visible) items.Add(("Mostrar transcrição", ShowTranscriptBack));
         // Olho de Deus NÃO fica aqui: ele só abre pedindo à Kira
-        var sub = DeskKinds.Select(k => { var kind = k.Kind; return ((string?)("+ " + k.Title), (Action?)(() => AddDesk(kind, at))); }).ToList();
+        var sub = DeskKinds.Select(k => { var kind = k.Kind; return ((string?)("+ " + k.Title), (Action?)(() => AddDesk(kind, at, DefaultStyle(kind)))); }).ToList();
         // passar o mouse num widget da lista mostra a prévia dele ao lado, com os modelos em páginas (◀ ▶)
         FrameworkElement? Preview(int i)
         {
             var (kind, _) = DeskKinds[i];
             var demo = new DeskItem("previa", kind);
-            return DeskPager(demo, 1, "Adicionar este", st => { _homeMenu!.IsOpen = false; AddDesk(kind, at, st); });
+            return DeskPager(demo, DefaultStyle(kind), "Adicionar este", st => { _homeMenu!.IsOpen = false; AddDesk(kind, at, st); });
         }
         ShowMenu(items, null, ("Adicionar widget", sub), Preview);
         e.Handled = true;
@@ -174,7 +177,8 @@ public partial class MainWindow
                 sb.MouseLeftButtonUp += (_, _) => { _homeMenu.IsOpen = false; run?.Invoke(); };
                 subList.Children.Add(sb);
             }
-            var box2 = Box(subList);
+            // 2026-12-20: com os widgets novos a lista ficou alta: rola por dentro (o menu não pula mais para baixo)
+            var box2 = Box(new ScrollViewer { Content = subList, MaxHeight = Math.Min(430, Math.Max(200, Root.ActualHeight - 120)), VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
             box2.Margin = new Thickness(4, 0, 0, 0);
             box2.Visibility = Visibility.Hidden;  // Hidden (não Collapsed): o tamanho já conta na hora de abrir e o menu não pula de lugar
             subBox = box2;
@@ -273,6 +277,7 @@ public partial class MainWindow
     /// <summary>Monta a moldura do widget no modelo pedido. Devolve o cartão, o cabeçalho (arrastar) e o corpo.</summary>
     private (Border Node, DockPanel Head, StackPanel Body, StackPanel HeadRight) BuildDeskFrame(DeskItem w, int style)
     {
+        if (style == 5 || OverviewOnly.Contains(w.Kind)) return BuildOverviewFrame(w);
         var (icon, color) = DeskLook.GetValueOrDefault(w.Kind, ("✦", "#C084FC"));
         var title = DeskTitle(w);
         var body = new StackPanel();
@@ -329,7 +334,7 @@ public partial class MainWindow
 
     private void MountDesk(DeskItem w)
     {
-        var style = Math.Clamp(w.Style == 0 ? (w.Solto ? 4 : 1) : w.Style, 1, 4);
+        var style = OverviewOnly.Contains(w.Kind) ? 5 : Math.Clamp(w.Style == 0 ? (w.Solto ? 4 : 1) : w.Style, 1, OverviewToo.Contains(w.Kind) ? 5 : 4);
         var (node, head, body, right) = BuildDeskFrame(w, style);
         var title = DeskTitle(w);
         // ao passar o mouse: setinha dos modelos (abre a prévia dos 4 ao lado) e o X
@@ -357,7 +362,7 @@ public partial class MainWindow
         PlaceDesk(node, w);
         DeskDrag(node, head, w);
 
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(w.Kind switch { "pc" => 2, "relogio" => 1, "musica" => 5, "cotacoes" => 60, "jogos" => 60, "noticias" => 600, "lembretes" => 30, "casa" => 60, "instagram" => 60, "instagram_meu" => 120, _ => 900 }) };
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(w.Kind switch { "pc" or "cpu" or "gpu" or "ram" or "rede" => 2, "kira" => 10, "celular" => 15, "hoje" => 30, "disco" => 60, "relogio" => 1, "musica" => 5, "cotacoes" => 60, "jogos" => 60, "noticias" => 600, "lembretes" => 30, "casa" => 60, "instagram" => 60, "instagram_meu" => 120, _ => 900 }) };
         var normal = timer.Interval;
         async void Tick()
         {
@@ -375,7 +380,7 @@ public partial class MainWindow
     /// <summary>Setinha do widget: a prévia paginada (◀ ▶) ao lado dele; "Usar este" troca o modelo.</summary>
     private void ShowDeskModels(DeskItem w, Border node)
     {
-        var current = Math.Clamp(w.Style == 0 ? (w.Solto ? 4 : 1) : w.Style, 1, 4);
+        var current = OverviewOnly.Contains(w.Kind) ? 5 : Math.Clamp(w.Style == 0 ? (w.Solto ? 4 : 1) : w.Style, 1, OverviewToo.Contains(w.Kind) ? 5 : 4);
         var pop = new Popup { PlacementTarget = node, Placement = PlacementMode.Right, HorizontalOffset = 10, StaysOpen = false, AllowsTransparency = true, PopupAnimation = PopupAnimation.Fade };
         pop.Child = DeskPager(w, current, "Usar este modelo", st => { pop.IsOpen = false; w.Style = st; w.Solto = false; SaveDesk(); RemountDesk(w); });
         pop.IsOpen = true;
@@ -492,6 +497,7 @@ public partial class MainWindow
 
     private async Task FillDesk(DeskItem w, StackPanel body, int style = 1)
     {
+        if (style == 5 || OverviewOnly.Contains(w.Kind)) { await FillOverview(w, body); return; }
         var items = new List<UIElement>();
         switch (w.Kind)
         {

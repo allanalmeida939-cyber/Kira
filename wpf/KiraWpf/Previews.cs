@@ -72,7 +72,14 @@ public static class Previews
     {
         var rot = new RotateTransform(0, cx, cy);
         el.RenderTransform = rot;
-        rot.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(reverse ? 360 : 0, reverse ? 0 : 360, TimeSpan.FromSeconds(seconds)) { RepeatBehavior = RepeatBehavior.Forever });
+        var anim = new DoubleAnimation(reverse ? 360 : 0, reverse ? 0 : 360, TimeSpan.FromSeconds(seconds)) { RepeatBehavior = RepeatBehavior.Forever };
+        rot.BeginAnimation(RotateTransform.AngleProperty, anim);
+        // 2026-12-20 desempenho: fora da tela (painel fechado) a miniatura para de girar; volta quando reaparece
+        if (el is FrameworkElement fe)
+        {
+            fe.Unloaded += (_, _) => rot.BeginAnimation(RotateTransform.AngleProperty, null);
+            fe.Loaded += (_, _) => rot.BeginAnimation(RotateTransform.AngleProperty, anim);
+        }
     }
 
     /// <summary>Orb pequeno no estilo pedido (usado no Orbe e na Interface).</summary>

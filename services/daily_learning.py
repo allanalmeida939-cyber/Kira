@@ -38,7 +38,7 @@ Extraia SOMENTE o que vale lembrar para sempre sobre o usuário e o mundo dele. 
 Ignore comandos do momento ("abre o YouTube", "aumenta o volume") e falas da própria Kira, a não ser que confirmem algo dito pelo usuário.
 Devolva APENAS um JSON neste formato:
 {{"fatos": ["frase curta e completa sobre o usuário, ex.: 'Trabalha no Exército como soldado'"],
-  "pessoas": [{{"nome": "Maria", "relacao": "irmã", "detalhes": "mora em Fortaleza, faz faculdade de direito"}}],
+  "pessoas": [{{"nome": "Maria", "relacao": "irmã", "detalhes": "mora em São Paulo, faz faculdade"}}],
   "preferencias": ["ex.: 'Gosta de ser chamado de chefe'", "ex.: 'Prefere respostas curtas'"],
   "procedimentos": [{{"titulo": "como colocar a série X na TV", "passos": ["abrir o app ZX", "descer até Continuar assistindo", "escolher a 2ª capa"]}}]}}
 Já se sabe (não repita):
@@ -180,9 +180,17 @@ def study_now(today: date | None = None, extract=None) -> int:
 def learned_context(limit: int = 4000) -> str:
     """Bloco para o começo da sessão: tudo o que a Kira aprendeu sozinha nas conversas."""
     s = load_store()
-    if not any(s.values()):
-        return ""
     parts = []
+    try:  # 2026-11-29: arquivos soltos na tela (PDF, imagem, .txt...) que ela estudou
+        from services.knowledge_drop import known_files_context
+
+        files = known_files_context()
+        if files:
+            parts.append(files)
+    except Exception:  # noqa: BLE001
+        pass
+    if not any(s.values()) and not parts:
+        return ""
     if s["preferencias"]:
         parts.append("Preferências: " + "; ".join(x["texto"] for x in s["preferencias"][-40:]))
     if s["pessoas"]:

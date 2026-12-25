@@ -37,7 +37,7 @@
     const w = container.clientWidth || 380;
     const h = container.clientHeight || 380;
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(2, globalThis.devicePixelRatio || 1));
+    renderer.setPixelRatio(Math.min(1.25, globalThis.devicePixelRatio || 1)); // 2x custava 2,5x mais pixels em notebook
     renderer.setSize(w, h, false);
     container.appendChild(renderer.domElement);
     Object.assign(renderer.domElement.style, { width: '100%', height: '100%', display: 'block' });
@@ -135,9 +135,24 @@
   }
   let lastColorKey = '';
 
+  // Limite de quadros (2026-12-18): antes rodava na taxa total do monitor (60-144 q/s).
+  // Segue a escolha 'kira.fps' da aparência: 'seguro' = 40 q/s falando/pensando, 20 parada.
+  let lastPaint = 0;
+  function frameBudgetMs(state) {
+    let c = 'seguro';
+    try { c = globalThis.localStorage?.getItem('kira.fps') || 'seguro'; } catch (_) { /* sem storage */ }
+    const busy = state === 'speaking' || state === 'thinking' || state === 'listening';
+    return c === 'seguro' ? 1000 / (busy ? 40 : 20) : 1000 / (Number(c) || 30);
+  }
+
   function frame(now) {
     raf = 0;
     if (!active()) { return; }
+    if (lastPaint && now - lastPaint < frameBudgetMs(globalThis.kiraVoiceState || 'idle') - 2) {
+      raf = requestAnimationFrame(frame);
+      return;
+    }
+    lastPaint = now;
     const dt = Math.min(0.05, (now - (last || now)) / 1000); last = now;
     const view = globalThis.kiraOrbView || { yaw: 0, pitch: 0, moving: false };
     const state = globalThis.kiraVoiceState || 'idle';
@@ -160,7 +175,7 @@
 
   function active() {
     const orb = document.documentElement.dataset.kiraOrb;
-    return started && orb === 'globo' && !document.hidden && container?.offsetParent !== null;
+    return started && orb === 'globo' && !document.hidden && !document.documentElement.classList.contains('kira-hidden') && container?.offsetParent !== null;
   }
   function kick() { if (active() && !raf) { last = 0; raf = requestAnimationFrame(frame); } }
 

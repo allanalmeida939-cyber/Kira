@@ -18,6 +18,7 @@ import { createVideoPanel } from '../views/VideoPanel.js';
 import { createPresentationPanel } from '../views/PresentationPanel.js';
 import { createSmartHomePanel } from '../views/SmartHomePanel.js';
 import { createTutorPanel } from '../views/TutorPanel.js';
+import { createJogoPanel } from '../views/JogoPanel.js';
 import { createQuadroPanel } from '../views/QuadroPanel.js';
 
 /**
@@ -67,6 +68,7 @@ export function createPanelRegistry({ logger = globalThis.console } = {}) {
   register('download', createDownloadPanel());
   register('tutor', createTutorPanel());
   register('quadro', createQuadroPanel()); // painéis que a Kira cria na hora
+  register('jogo', createJogoPanel()); // damas, xadrez, velha, Stop e 7 erros com a Kira
   register('creation', createCreationPanel());
   register('presentation', createPresentationPanel());
   register('smart_home', createSmartHomePanel());

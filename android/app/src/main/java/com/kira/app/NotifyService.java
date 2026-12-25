@@ -25,7 +25,11 @@ import java.net.URL;
 /**
  * 2026-11-10: a Kira fica sempre rodando no celular. O aviso fixo que o Android exige para isso vai para um canal
  * SILENCIADO (sem "Ligada para te avisar" na tela) e o serviço também manda a localização do celular para a Kira
- * (/api/phone/location) a cada 30 min ou quando a Kira pede (leitura única, sem GPS contínuo), para ela saber se o Alan está em casa ou no trabalho.
+ * (/api/phone/location) a cada 30 min ou quando a Kira pede (leitura única, sem GPS contínuo), para ela saber se o usuário está em casa ou no trabalho.
+ *
+ * 2026-12-24: o aviso fixo aparecia vazio ("Kira", sem texto). Com o Acesso a notificações ligado, quem segura este
+ * serviço vivo é o leitor de notificações (KiraNotifListener, por bind) e NÃO existe aviso fixo. Sem esse acesso o
+ * Android obriga a mostrar um, e aí ele diz para que serve.
  *
  * Avisos da Kira no celular mesmo com o app fechado (o app não recebe o "web push" do site): a cada 30 s pergunta à
  * Kira (/api/phone/inbox, com o login do app) se chegou aviso novo e mostra a notificação com o nome e o ícone dela.
@@ -38,8 +42,34 @@ public class NotifyService extends Service {
     private HandlerThread thread;
     private Handler handler;
 
-    @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
+    private boolean fixo;          // o aviso fixo está de pé (startForeground já foi chamado)
+    static volatile boolean held;  // preso ao leitor de notificações: roda sem aviso fixo
+
+    static boolean hasNotifAccess(android.content.Context ctx) {
+        String on = android.provider.Settings.Secure.getString(ctx.getContentResolver(), "enabled_notification_listeners");
+        return on != null && on.contains(ctx.getPackageName() + "/");
+    }
+
+    /** Liga a Kira em segundo plano: pelo leitor de notificações (sem aviso) ou, se ele não vier, com o aviso fixo. */
+    static void ensure(android.content.Context c) {
+        final android.content.Context ctx = c.getApplicationContext();
+        if (held) { refreshControls(ctx); return; }
+        if (!hasNotifAccess(ctx)) { startWithNotice(ctx); return; }
+        try {
+            android.service.notification.NotificationListenerService.requestRebind(
+                    new android.content.ComponentName(ctx, KiraNotifListener.class));
+        } catch (Exception ignored) { }
+        new Handler(android.os.Looper.getMainLooper()).postDelayed(() -> { if (!held) startWithNotice(ctx); }, 10_000);
+    }
+
+    private static void startWithNotice(android.content.Context ctx) {
+        try {
+            Intent n = new Intent(ctx, NotifyService.class);
+            if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(n); else ctx.startService(n);
+        } catch (Exception ignored) { }
+    }
+
+    private void createChannels() {
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (Build.VERSION.SDK_INT >= 26) {
             try { nm.deleteNotificationChannel(CH_OLD); } catch (Exception ignored) { }
@@ -54,10 +84,51 @@ public class NotifyService extends Service {
                 nm.createNotificationChannel(c);
             }
         }
+    }
+
+    /** Avisos e localização: a mesma rotina nos dois modos. */
+    private void startLoop() {
+        if (thread == null) {
+            thread = new HandlerThread("kira-avisos");
+            thread.start();
+            handler = new Handler(thread.getLooper());
+            handler.post(this::poll);
+        }
+        if (hasLocation()) startLocation();
+        refreshControls(this);
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        held = true;
+        createChannels();
+        startLoop();
+        if (fixo) semAviso();  // se o pedido com aviso ainda está a caminho, o onStartCommand é que encerra
+        return new android.os.Binder();
+    }
+
+    /** Tira o aviso fixo; o serviço continua vivo pelo bind. */
+    private void semAviso() {
+        fixo = false;
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
+    }
+
+    @Override
+    public boolean onUnbind(Intent intent) {
+        held = false;
+        return false;
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        createChannels();
         Notification on = new Notification.Builder(this, CH_ON)
-                .setContentTitle("Kira")
-                .setSmallIcon(R.drawable.kira_notify).setColor(0xFFA855F7)
-                .setLargeIcon(android.graphics.BitmapFactory.decodeResource(getResources(), R.drawable.kira_icon)).setContentIntent(openApp()).setOngoing(true).build();
+                .setContentTitle("Kira em segundo plano")
+                .setContentText("Toque e ligue o Acesso a notificações da Kira para este aviso sumir.")
+                .setSmallIcon(R.drawable.kira_notify).setColor(0xFFA855F7).setOngoing(true)
+                .setContentIntent(PendingIntent.getActivity(this, 60, new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build();
         boolean loc = hasLocation();
         try {
             if (Build.VERSION.SDK_INT >= 34) startForeground(41, on, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
@@ -69,14 +140,12 @@ public class NotifyService extends Service {
             if (Build.VERSION.SDK_INT >= 34) startForeground(41, on, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(41, on);
         }
-        if (thread == null) {
-            thread = new HandlerThread("kira-avisos");
-            thread.start();
-            handler = new Handler(thread.getLooper());
-            handler.post(this::poll);
+        fixo = true;
+        startLoop();
+        if (held) { // o leitor de notificações assumiu no meio do caminho
+            semAviso();
+            return START_NOT_STICKY;
         }
-        if (loc) startLocation();
-        refreshControls(this);
         return START_STICKY;
     }
 
@@ -90,7 +159,7 @@ public class NotifyService extends Service {
                 || checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
 
-    // 2026-11-10 (Alan): nada de GPS ligado o tempo todo (a luz verde ficava acesa). Agora é UMA leitura rápida
+    // 2026-11-10 (o usuário): nada de GPS ligado o tempo todo (a luz verde ficava acesa). Agora é UMA leitura rápida
     // a cada 30 min, ou quando a Kira pede (campo "want_location" do /api/phone/inbox). Rede primeiro (Wi-Fi/antena,
     // poupa bateria); GPS só se a rede não estiver disponível. Cada leitura dura no máximo 25 s.
     private static final long LOC_EVERY_MS = 30 * 60_000L;
@@ -231,6 +300,7 @@ public class NotifyService extends Service {
                         JSONObject it = items.getJSONObject(i);
                         JSONObject file = it.optJSONObject("arquivo");
                         if (file != null) { download(root, file); continue; } // arquivo do PC: o próprio Android avisa o download
+                        if (it.optString("body").trim().isEmpty()) continue; // aviso sem texto não vira notificação vazia
                         int nid = (int) (it.optLong("id") % 100000);
                         Notification.Builder nb = new Notification.Builder(this, CH_MSG)
                                 .setContentTitle(it.optString("title", "Kira"))
@@ -252,7 +322,7 @@ public class NotifyService extends Service {
                         nm.notify(nid, nb.build());
                     }
                     since = Math.max(since, r.optLong("now", since));
-                    if (r.optBoolean("want_location", false)) fixOnce(); // a Kira precisa saber onde o Alan está agora
+                    if (r.optBoolean("want_location", false)) fixOnce(); // a Kira precisa saber onde o usuário está agora
                 }
                 c.disconnect();
                 prefs.edit().putLong("inbox_since", since).apply();
@@ -290,8 +360,8 @@ public class NotifyService extends Service {
     public void onDestroy() {
         try { if (lm != null && listener != null) lm.removeUpdates(listener); } catch (Exception ignored) { }
         if (thread != null) thread.quitSafely();
+        thread = null;
+        handler = null;
         super.onDestroy();
     }
-
-    @Override public IBinder onBind(Intent intent) { return null; }
 }

@@ -86,7 +86,7 @@ class ReminderToolsMixin:
     async def snooze_reminder(self, minutes: int = 10, query: str = "") -> str:
         return await _call("/api/reminders/internal/snooze", {"minutes": int(minutes), "query": query})
 
-    @function_tool(name="get_current_time", description="Devolve a data e a hora atuais (America/Fortaleza).")
+    @function_tool(name="get_current_time", description="Devolve a data e a hora atuais (horário local).")
     async def get_current_time(self) -> str:
         now = datetime.now(LOCAL_TZ)
         return f"Agora são {now:%H:%M} de {WEEKDAYS[now.weekday()]}, {now:%d/%m/%Y}."

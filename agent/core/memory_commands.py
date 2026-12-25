@@ -11,7 +11,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from agent.core.personality_response import build_personality_response
+try:  # na voz "agent" é o agent.py, não a pasta: sem isto a ferramenta memoria falhava sempre
+    from core.personality_response import build_personality_response
+except ImportError:
+    from agent.core.personality_response import build_personality_response
 from services.memory_guard import classify_memory_text, is_sensitive, mask_sensitive_preview
 from services.memory_store import (
     _connect,
@@ -888,23 +891,22 @@ def _handle_query(cmd: MemoryCommand, *, db_path: str | Path | None = None) -> M
         return _handle_sensitive_vault_reveal_confirm(cmd)
     if _mem0_primary_enabled():
         logger.info("MEM0_EXPLICIT_QUERY_BEGIN type=%s subject=%s", cmd.memory_type, cmd.subject or cmd.content)
-        provider = _mem0_provider()
+        results = []
         try:
-            query = " ".join(part for part in (cmd.subject, cmd.content) if part).strip() or cmd.raw_text
-            results = provider.search(query, user_id=provider.user_id, top_k=5)
-        finally:
-            provider.close()
+            provider = _mem0_provider()
+            try:
+                query = " ".join(part for part in (cmd.subject, cmd.content) if part).strip() or cmd.raw_text
+                results = provider.search(query, user_id=provider.user_id, top_k=5) or []
+            finally:
+                provider.close()
+        except Exception as exc:  # nuvem fora do ar: ainda existe o caderno local
+            logger.warning("MEM0_EXPLICIT_QUERY_FAILED error=%s", type(exc).__name__)
         logger.info("MEM0_EXPLICIT_QUERY_RESULTS count=%s", len(results))
-        if not results:
-            subject_text = f" sobre {cmd.subject}" if cmd.subject else ""
-            return MemoryCommandResult(
-                True,
-                "query",
-                cmd.memory_type,
-                cmd.subject,
-                _ack(f"Nao achei memoria no Mem0{subject_text} ainda, chefe.", source="memory"),
-                result_count=0,
-            )
+        # As pessoas e o resto do caderno local nem sempre estão na nuvem: o que for de lá entra primeiro.
+        pessoas = search_people(cmd.subject, db_path=db_path, limit=2) if cmd.subject and results else []
+        locais = [{"memory": _summary_line({**row, "_table": "people"})} for row in pessoas]
+        results = locais + list(results)
+    if _mem0_primary_enabled() and results:
         lines = []
         seen = set()
         for row in results:

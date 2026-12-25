@@ -323,7 +323,7 @@
     var pages = el('div', 'ktv-pages');
     (c.pages.length ? c.pages : [{ head: null, blocks: [{ t: 'note', v: 'Sem conteúdo.' }] }]).forEach(function (pg, k) {
       var sec = el('section', 'ktv-page' + (k === 0 ? ' is-on' : '')), inner = el('div', 'ktv-scroll');
-      // uma página só: o subtítulo repetiria a categoria/título ("Clima" em "Clima em Fortaleza")
+      // uma página só: o subtítulo repetiria a categoria/título ("Clima" em "Clima em São Paulo")
       if (pg.head && c.pages.length > 1) { var h = el('h3', 'ktv-ph'); h.appendChild(icon(pg.head.ic)); h.appendChild(el('span', '', pg.head.v)); inner.appendChild(h); }
       pg.blocks.forEach(function (b) { inner.appendChild(block(b)); });
       sec.appendChild(inner); pages.appendChild(sec);
@@ -599,7 +599,7 @@
   var DEMO = [
     { t: 'state', state: 'listening', level: 0.5 }, { t: 'state', state: 'thinking' },
     { t: 'state', state: 'speaking', level: 0.8 },
-    { t: 'ui', action: { type: 'open_panel', kind: 'quadro', id: 'd1', title: 'Clima em Fortaleza', props: { tipo: 'info', resumo: 'Sol com poucas nuvens o dia todo, brisa do mar à tarde.', itens: [{ rotulo: 'Agora', valor: '29°' }, { rotulo: 'Máxima', valor: '31°' }, { rotulo: 'Chuva', valor: '10%' }], destaque: 'Leve protetor: índice UV alto.' } } },
+    { t: 'ui', action: { type: 'open_panel', kind: 'quadro', id: 'd1', title: 'Clima em São Paulo', props: { tipo: 'info', resumo: 'Sol com poucas nuvens o dia todo, brisa do mar à tarde.', itens: [{ rotulo: 'Agora', valor: '29°' }, { rotulo: 'Máxima', valor: '31°' }, { rotulo: 'Chuva', valor: '10%' }], destaque: 'Leve protetor: índice UV alto.' } } },
     { t: 'state', state: 'idle' },
     { t: 'music', title: 'Lua de Cristal', artist: 'Xuxa', cover: '', playing: true },
     { t: 'ui', action: { type: 'open_panel', kind: 'quadro', id: 'd2', title: 'Português · PM', props: { tipo: 'questoes', questoes: [{ enunciado: 'Assinale a frase com crase correta.', alternativas: ['Vou à praia.', 'Vou à pé.', 'Refiro-me à você.'], resposta: 0, explicacao: 'Antes de palavra feminina regida por "a".' }] } } },

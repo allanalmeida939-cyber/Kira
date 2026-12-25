@@ -24,6 +24,10 @@ public sealed class KiraLink : IDisposable
     public event Action<UiState>? StateChanged;
     /// <summary>"idle", "listening", "thinking", "speaking".</summary>
     public event Action<string>? VoiceChanged;
+    /// <summary>2026-12-22: forma da Kira na tela ('orb' ou 'humanoide'), decidida por ela ou pedida pelo usuário.</summary>
+    public event Action<string>? FormChanged;
+    /// <summary>A Kira ligou a webcam por vontade própria para ver a sala.</summary>
+    public event Action<bool>? LookingChanged;
     /// <summary>(papel, texto, por voz?): papel "user" ou "assistant".</summary>
     public event Action<string, string, bool>? Transcript;
 
@@ -104,6 +108,9 @@ public sealed class KiraLink : IDisposable
         }
     }
 
+    private int _formSeq = -1;
+    private bool _olhando;
+
     private async Task VoiceLoop()
     {
         await WaitReady();
@@ -114,6 +121,18 @@ public sealed class KiraLink : IDisposable
             {
                 using var doc = JsonDocument.Parse(await _http.GetStringAsync("/api/quickbar/voz", _stop.Token));
                 var v = doc.RootElement.TryGetProperty("estado", out var e) ? e.GetString() ?? "idle" : "idle";
+                if (doc.RootElement.TryGetProperty("forma_seq", out var fs) && fs.TryGetInt32(out var seq) && seq != _formSeq
+                    && doc.RootElement.TryGetProperty("forma", out var fm))
+                {
+                    _formSeq = seq;
+                    FormChanged?.Invoke(fm.GetString() ?? "orb");
+                }
+                var olha = doc.RootElement.TryGetProperty("olhando", out var ol) && ol.ValueKind == JsonValueKind.True;
+                if (olha != _olhando)
+                {
+                    _olhando = olha;
+                    LookingChanged?.Invoke(olha);
+                }
                 if (v != last)
                 {
                     last = v;
@@ -235,6 +254,22 @@ public sealed class KiraLink : IDisposable
         }
     }
 
+    private static string? _deviceFile;
+    /// <summary>runtime/kira_active_device (gravado pelo servidor): "pc", "celular" ou "tv".</summary>
+    private static bool OutroAparelhoAtivo()
+    {
+        try
+        {
+            if (_deviceFile is null)
+                for (var d = new System.IO.DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
+                    if (System.IO.Directory.Exists(System.IO.Path.Combine(d.FullName, "interface"))) { _deviceFile = System.IO.Path.Combine(d.FullName, "runtime", "kira_active_device"); break; }
+            if (_deviceFile is null || !System.IO.File.Exists(_deviceFile)) return false;
+            var dev = System.IO.File.ReadAllText(_deviceFile).Trim().ToLowerInvariant();
+            return dev.Length > 0 && dev != "pc";
+        }
+        catch { return false; }
+    }
+
     private void Handle(string json)
     {
         try
@@ -256,7 +291,8 @@ public sealed class KiraLink : IDisposable
             var role = r.TryGetProperty("role", out var ro) ? ro.GetString() ?? "" : "";
             var text = r.TryGetProperty("text", out var tx) ? tx.GetString() ?? "" : "";
             var source = r.TryGetProperty("source", out var so) ? so.GetString() ?? "" : "";
-            if (final && text.Length > 0 && (role == "user" || role == "assistant"))
+            // 2026-12-23: falando pelo celular/TV, a conversa fica lá; a transcrição do PC não mostra
+            if (final && text.Length > 0 && (role == "user" || role == "assistant") && !OutroAparelhoAtivo())
                 Transcript?.Invoke(role, text, source.Contains("voice", StringComparison.OrdinalIgnoreCase));
         }
         catch (Exception)

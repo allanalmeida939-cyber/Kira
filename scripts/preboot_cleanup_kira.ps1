@@ -12,6 +12,7 @@ $UnknownCriticalPortOwners = @()
 $CleanupStartedAt = Get-Date
 $CurrentPid = $PID
 $CurrentParentPid = 0
+$CurrentAncestors = @($CurrentPid)
 
 function Write-CleanupLog {
     param([string]$Message)
@@ -42,6 +43,13 @@ try {
         $currentProcCim = Get-CimInstance Win32_Process -Filter "ProcessId = $CurrentPid" -ErrorAction SilentlyContinue
         if ($null -ne $currentProcCim) {
             $CurrentParentPid = [int]$currentProcCim.ParentProcessId
+            $ancestorId = $CurrentParentPid
+            for ($depth = 0; $depth -lt 8 -and $ancestorId -gt 0; $depth++) {
+                $CurrentAncestors += $ancestorId
+                $ancestor = Get-CimInstance Win32_Process -Filter "ProcessId = $ancestorId" -ErrorAction SilentlyContinue
+                if ($null -eq $ancestor -or [int]$ancestor.ParentProcessId -eq $ancestorId) { break }
+                $ancestorId = [int]$ancestor.ParentProcessId
+            }
         }
     }
 } catch {
@@ -91,10 +99,15 @@ function Stop-KiraProcess {
     if ($null -eq $info) {
         return
     }
-    if ($info.Pid -eq $CurrentPid -or ($CurrentParentPid -gt 0 -and $info.Pid -eq $CurrentParentPid)) {
+    if ($info.Pid -in $CurrentAncestors) {
         $script:SkippedCount++
         Write-CleanupLog ("PREBOOT_SKIP_CURRENT_TREE pid={0} reason=current_boot" -f $info.Pid)
         Write-CleanupLog ("KIRA_BOOT_DUPLICATE_PROCESS_SKIPPED pid={0} reason=current_boot" -f $info.Pid)
+        return
+    }
+    if ($info.Name -ieq "cmd.exe" -and $info.CommandLine -match '(?i)Kira(?:\s+WPF)?\.bat') {
+        $script:SkippedCount++
+        Write-CleanupLog ("PREBOOT_SKIP_LAUNCHER pid={0} reason=current_kira_boot_launcher" -f $info.Pid)
         return
     }
     Write-CleanupLog ("PREBOOT_CLEANUP_PROCESS_FOUND pid={0} name={1} reason={2}" -f $info.Pid, $info.Name, $Reason)
@@ -170,7 +183,9 @@ foreach ($candidatePid in $candidatePids) {
         continue  # vigia da atualização: precisa sobreviver ao reinício para voltar a versão se a nova não abrir
     }
     if (
-        $cmdLower.Contains($ProjectRootLower) -or
+        # Um cmd.exe que apenas executa este preboot pode ter o diretório do projeto
+        # no comando. Não é uma instância antiga da Kira e precisa sobreviver à limpeza.
+        ($cmdLower.Contains($ProjectRootLower) -and $cmdLower -notmatch 'preboot_cleanup_kira\.ps1') -or
         # python do venv da Kira só morre se for filho do agente (multiprocessing); antes qualquer script que usasse o
         # venv (testes, ferramentas) era derrubado ao abrir a Kira
         ($exeLower.Contains($ProjectRootLower) -and $cmdLower.Contains("multiprocessing")) -or

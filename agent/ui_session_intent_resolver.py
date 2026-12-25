@@ -37,7 +37,7 @@ def _has_any(text: str, terms: tuple[str, ...]) -> bool:
 
 def _config_target(normalized: str) -> str:
     """"Abre as configurações na parte de economia" -> config:economia (a sub-aba abre junto, 2026-11-07)."""
-    for terms, sub in ((("econom",), "economia"), (("memoria", "memória"), "memoria"), (("personalidade",), "personalidade"),
+    for terms, sub in ((("econom",), "economia"), (("memoria", "memória"), "memoria"),
                        (("aparencia", "aparência", "visual"), "aparencia"), (("acesso remoto", "remoto"), "remoto")):
         if _has_any(normalized, terms):
             return f"config:{sub}"

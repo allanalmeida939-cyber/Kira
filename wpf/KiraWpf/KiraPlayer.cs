@@ -32,7 +32,24 @@ public static class KiraPlayer
     static readonly string VolFile = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KiraWpf", "player-volume.txt");
     static int LoadVolume() { try { return Math.Clamp(int.Parse(System.IO.File.ReadAllText(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KiraWpf", "player-volume.txt")).Trim()), 0, 100); } catch (Exception) { return 55; } }
     /// <summary>Volume que vai para o player: curva (o ouvido percebe o volume assim); 50 no controle = 25% do som.</summary>
-    static int Effective => (int)Math.Round(Volume * Volume / 100.0);
+    static int Effective => (int)Math.Round((_ducked ? Volume * DuckLevel / 100.0 : Volume) * (_ducked ? Volume * DuckLevel / 100.0 : Volume) / 100.0);
+
+    // 2026-11-29: "Abaixar quando a Kira fala" (Ajustes > Áudio > Música e vídeos) agora vale no player de verdade
+    public static bool DuckOn { get; private set; } = LoadSetting("duck-on", 1) == 1;
+    public static int DuckLevel { get; private set; } = LoadSetting("duck-level", 30);
+    static bool _ducked;
+    static int LoadSetting(string name, int fb) { try { return int.Parse(System.IO.File.ReadAllText(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KiraWpf", "player-" + name + ".txt")).Trim()); } catch (Exception) { return fb; } }
+    static void SaveSetting(string name, int v) { try { var p = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KiraWpf", "player-" + name + ".txt"); System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(p)!); System.IO.File.WriteAllText(p, v.ToString()); } catch (Exception) { } }
+    public static void SetDuck(bool on) { DuckOn = on; SaveSetting("duck-on", on ? 1 : 0); if (!on) KiraSpeaking(false); }
+    public static void SetDuckLevel(int v) { DuckLevel = Math.Clamp(v, 0, 100); SaveSetting("duck-level", DuckLevel); if (_ducked) Run($"window.kp && kp.volume({Effective})"); }
+    /// <summary>A tela principal avisa quando a Kira começa/para de falar: abaixa a música e depois volta.</summary>
+    public static void KiraSpeaking(bool speaking)
+    {
+        var want = speaking && DuckOn;
+        if (want == _ducked) return;
+        _ducked = want;
+        if (Current is not null) Run($"window.kp && kp.volume({Effective})");
+    }
     static Grid? _volSlider;
     public static bool VideoVisible { get; private set; } = true;
     public static event Action? Changed;
@@ -105,7 +122,8 @@ public static class KiraPlayer
         _pendingJs.Clear();
         _trackAudioOnly = forceAudio;
         Layout();
-        if (VideoVisible && !forceAudio)
+        // 2026-12-18: abre sempre a página com vídeo (escondida = 1 px) para mostrar/esconder o vídeo sem recarregar o áudio
+        if (!forceAudio)
         {
             _mode = "video";
             Navigate($"https://www.youtube.com/watch?v={Uri.EscapeDataString(t.VideoId)}" + (start > 1 ? $"&t={(int)start}s" : ""));
@@ -134,6 +152,8 @@ public static class KiraPlayer
     public static void Previous() { if (Position > 5 || Index == 0) Seek(0); else if (Index > 0) Load(Index - 1); }
     public static void Seek(double s) => Run($"window.kp && kp.seek({s.ToString(System.Globalization.CultureInfo.InvariantCulture)})");
     public static void SetVolume(int v) => SetVolume(v, true);
+    /// <summary>Ajustes > Áudio > Música e vídeos (sem mexer no controle do cartão do player, que é redesenhado).</summary>
+    public static void SetVolumeFromSettings(int v) => SetVolume(v, true);
     static void SetVolume(int v, bool moveSlider)
     {
         Volume = Math.Clamp(v, 0, 100);
@@ -159,8 +179,9 @@ public static class KiraPlayer
     {
         var changed = VideoVisible != show;
         VideoVisible = show;
-        Layout();
-        if (changed && Current is not null) Open(Position); // troca vídeo <-> só áudio no mesmo ponto
+        // 2026-12-18: só mostra/esconde (o WebView2 fica com 1 px e continua tocando no mesmo ponto). Antes reabria a
+        // página aqui (Open), o que pausava e recarregava a música a cada clique.
+        if (changed) Layout();
     }
 
     static void Run(string js)
@@ -173,7 +194,7 @@ public static class KiraPlayer
     {
         if (_win is not null)
         {
-            FloatPanels.Show(_win, _win, -24, -24);
+            FloatPanels.Show(_win, _win, -24, -24, "music-player", snap: true);
             Layout();
             return;
         }
@@ -244,7 +265,13 @@ public static class KiraPlayer
             Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Opacity = 0.55, Color = C("#EC4899") } };
         shell.Width = 504;
         _win = shell;
-        FloatPanels.Show(shell, shell, -24, -24); // arrastável para qualquer lugar da tela da Kira
+        // 2026-12-18: arrasta só pela faixa de cima (capa + título); solta perto de um canto/borda = encaixa e a posição fica salva.
+        // O vídeo e o volume não arrastam mais o cartão.
+        row.Background = Brushes.Transparent;
+        _cover.Cursor = Cursors.SizeAll;
+        txt.Cursor = Cursors.SizeAll;
+        _cover.ToolTip = "Segure aqui para mover o player";
+        FloatPanels.Show(shell, row, -24, -24, "music-player", snap: true);
         Layout();
         _ = InitView();
     }
@@ -305,7 +332,11 @@ public static class KiraPlayer
             stop: () => v()?.pause(), seek: (s) => { const x = v(); if (x) x.currentTime = s; },
             volume: (n) => { volume = n; const x = v(); if (x) x.volume = Math.max(0, Math.min(1, n / 100)); try { const p = document.getElementById('movie_player'); p && p.setVolume && p.setVolume(n); } catch (e) {} },
             load: () => {},
+            rate1: () => { const x = v(); if (x) x.playbackRate = 1; try { const p = document.getElementById('movie_player'); p && p.setPlaybackRate && p.setPlaybackRate(1); } catch (e) {} },
           };
+          // 2026-12-18: bloqueia os atalhos de velocidade/quadro do YouTube (< > , .) e o clique no vídeo não faz nada estranho
+          window.addEventListener('keydown', (e) => { if (['<', '>', ',', '.'].includes(e.key) || ((e.code === 'Comma' || e.code === 'Period') && e.shiftKey)) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+          try { localStorage.removeItem('yt-player-playback-rate'); sessionStorage.removeItem('yt-player-playback-rate'); } catch (e) {}
           setInterval(() => {
             addCss();
             const x = v();
@@ -316,7 +347,8 @@ public static class KiraPlayer
               if (x) { x.muted = true; if (isFinite(x.duration) && x.duration > 0) x.currentTime = Math.max(0, x.duration - 0.1); try { x.playbackRate = 16; } catch (e) {} }
             } else if (x) {
               // 2026-11-29: anúncio pulado pelo botão deixava o vídeo MUDO (e os botões do YouTube estão escondidos): desmuta sempre
-              if (x.playbackRate > 1) x.playbackRate = 1;
+              // 2026-12-18: velocidade SEMPRE 1x (o atalho Shift+> do YouTube deixava em 2x sem como voltar)
+              if (x.playbackRate !== 1) { x.playbackRate = 1; try { const p = document.getElementById('movie_player'); p && p.setPlaybackRate && p.setPlaybackRate(1); } catch (e) {} }
               if (x.muted && volume !== 0) { x.muted = false; try { const p = document.getElementById('movie_player'); p && p.unMute && p.unMute(); } catch (e) {} }
             }
             if (x && volume != null) x.volume = Math.max(0, Math.min(1, volume / 100));
@@ -376,7 +408,7 @@ public static class KiraPlayer
     {
         if (_videoHost is null || _win is null) return;
         // escondido o vídeo continua tocando (o WebView2 fica com 1 px)
-        var show = VideoVisible && !_trackAudioOnly;
+        var show = VideoVisible && !_trackAudioOnly && _mode == "video";
         _videoHost.Height = show ? 270 : 1;
         _videoHost.Opacity = show ? 1 : 0;
         _win.Width = show ? 504 : 444;

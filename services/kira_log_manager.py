@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import queue
+import threading
 import logging
 import os
 import re
@@ -132,10 +134,44 @@ def _log_file_for(category: str, is_jsonl: bool) -> Path:
     return path
 
 
-def _append_line(path: Path, line: str) -> None:
+def _append_line_now(path: Path, line: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as f:
         f.write(line + "\n")
+
+
+# 2026-12-21: as linhas de log de eventos são gravadas por uma thread de fundo (antes cada evento abria o arquivo
+# dentro do loop da voz; com a RAM cheia o disco demora e a fala engasgava).
+_WRITE_QUEUE: "queue.SimpleQueue[tuple[Path, str]]" = queue.SimpleQueue()
+_WRITER_LOCK = threading.Lock()
+_WRITER_STARTED = False
+
+
+def _writer_loop() -> None:
+    while True:
+        path, line = _WRITE_QUEUE.get()
+        batch: dict[Path, list[str]] = {path: [line]}
+        while True:
+            try:
+                p2, l2 = _WRITE_QUEUE.get_nowait()
+            except queue.Empty:
+                break
+            batch.setdefault(p2, []).append(l2)
+        for target, lines in batch.items():
+            try:
+                _append_line_now(target, "\n".join(lines))
+            except Exception:
+                pass
+
+
+def _append_line(path: Path, line: str) -> None:
+    global _WRITER_STARTED
+    if not _WRITER_STARTED:
+        with _WRITER_LOCK:
+            if not _WRITER_STARTED:
+                threading.Thread(target=_writer_loop, name="kira-log-writer", daemon=True).start()
+                _WRITER_STARTED = True
+    _WRITE_QUEUE.put((path, line))
 
 
 def log_event(category, event, data=None, level="INFO"):
@@ -264,10 +300,17 @@ def initialize_log_session() -> str:
         return run_id
     ensure_log_directories()
     write_readme()
-    if _env_bool("KIRA_LOG_COMPRESS_OLD", True):
-        archive_old_sessions()
-        retain_latest_backend_session(keep_sessions=1)
     _INITIALIZED_ROOTS.add(root_key)
+    if _env_bool("KIRA_LOG_COMPRESS_OLD", True):
+        # 2026-12-21: compactar logs antigos (zip) rodava na 1ª fala, dentro do loop da voz (travava ~0,5 s).
+        # Agora vai para uma thread de fundo; a sessão atual nunca entra no arquivo.
+        def _compress_old() -> None:
+            try:
+                archive_old_sessions()
+                retain_latest_backend_session(keep_sessions=1)
+            except Exception:
+                logging.getLogger(__name__).warning("LOG_ARCHIVE_BACKGROUND_FAILED", exc_info=True)
+        threading.Thread(target=_compress_old, name="kira-log-archive", daemon=True).start()
     return run_id
 
 

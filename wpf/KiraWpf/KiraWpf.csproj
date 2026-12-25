@@ -12,6 +12,7 @@
     <ApplicationIcon>kira.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Emoji.Wpf" Version="0.3.4" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <PackageReference Include="NAudio.WinMM" Version="3.3.0" />
   </ItemGroup>

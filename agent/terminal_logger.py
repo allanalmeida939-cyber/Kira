@@ -243,3 +243,30 @@ def log_warning(message: str, tag: str = "WARN"):
 
 def log_error(message: str, exc_info=False, tag: str = "ERROR"):
     logging.getLogger().error(message, exc_info=exc_info, extra={"tag": tag})
+
+
+_ASYNC_LOG_LISTENER = None
+
+
+def install_async_log_queue() -> bool:
+    """2026-12-21: as mensagens de log passam a ser escritas (terminal + arquivo, com flush) por uma thread própria.
+    Antes cada logger.info no loop da voz escrevia direto no pipe/arquivo e, com o PC cheio (RAM/disco), travava a fala."""
+    global _ASYNC_LOG_LISTENER
+    if _ASYNC_LOG_LISTENER is not None:
+        return False
+    import logging.handlers
+    import queue as _queue
+    root = logging.getLogger()
+    handlers = [h for h in root.handlers if not isinstance(h, logging.handlers.QueueHandler)]
+    if not handlers:
+        return False
+    log_queue: "_queue.SimpleQueue[logging.LogRecord]" = _queue.SimpleQueue()
+    listener = logging.handlers.QueueListener(log_queue, *handlers, respect_handler_level=True)
+    for h in handlers:
+        root.removeHandler(h)
+    root.addHandler(logging.handlers.QueueHandler(log_queue))
+    listener.start()
+    _ASYNC_LOG_LISTENER = listener
+    import atexit
+    atexit.register(listener.stop)
+    return True
