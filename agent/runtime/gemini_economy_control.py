@@ -395,6 +395,11 @@ class GeminiEconomyControlServer:
             _kp.touch(from_user=True, text=text)
         except Exception:  # noqa: BLE001
             pass
+        try:  # texto digitado também solta a trava do "terminei" (2026-12-25: "coloca fogos" logo após o aviso era barrado)
+            from core.realtime import release_announcement_hold
+            release_announcement_hold()
+        except Exception:  # noqa: BLE001
+            pass
         try:
             generate_reply(user_input=text)
         except Exception as exc:

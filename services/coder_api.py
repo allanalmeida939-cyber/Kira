@@ -36,7 +36,7 @@ def register(app: FastAPI, *, only_kira: Callable[[Request], bool], interface_di
             if not state.get("shown"):
                 state["shown"] = True
                 threading.Thread(target=_safe_open, daemon=True).start()
-        elif not timer:  # terminou: a telinha mostra o fim por 40 s e some
+        elif not timer and job.state != "pausado":  # terminou: a telinha mostra o fim por 40 s e some
             state["close_timer"] = threading.Timer(40.0, _safe_close)
             state["close_timer"].start()
 
@@ -101,6 +101,23 @@ def register(app: FastAPI, *, only_kira: Callable[[Request], bool], interface_di
     app.state.coder_restarted = cj.pending_restart() is not None  # a UI inicia a sessão sozinha
     jobs.say_after_restart()  # voltou de um reinício pedido por ela: a fala espera a sessão começar
     app.state.coder_jobs = jobs
+    if jobs.retomar_pausados():
+        logger.info("CODER_PAUSADOS_RETOMADOS")
+
+    def abrir_resultado(job_id: str = "") -> dict:
+        """Abre na tela o que ela fez (a página do projeto, o .bat que inicia ou a pasta)."""
+        import os
+
+        alvo = jobs.resultado(job_id)
+        if alvo is None:
+            return {"ok": False, "fala": "Não tem nada pronto para abrir."}
+        if alvo.suffix.lower() == ".bat":
+            subprocess.Popen(["cmd.exe", "/c", "start", "", str(alvo)], cwd=str(alvo.parent), creationflags=0x08000000)
+        elif alvo.suffix.lower() in (".html", ".htm") and cj.ck._navegador():  # sem o "como você deseja abrir este arquivo?"
+            subprocess.Popen([cj.ck._navegador(), "--new-window", alvo.resolve().as_uri()])
+        else:
+            os.startfile(str(alvo))  # noqa: S606 - arquivo que ela mesma criou
+        return {"ok": True, "fala": f"Abri {alvo.name}."}
 
     @app.post("/api/claude/tarefa")
     async def coder_task(request: Request, payload: dict = Body(default={})) -> dict:
@@ -123,6 +140,8 @@ def register(app: FastAPI, *, only_kira: Callable[[Request], bool], interface_di
             brief = cj.project_brief(folder)
             return {"ok": True, "fala": (brief or f"Projeto {folder.name} aberto; ainda não fizemos nada nele juntos.") +
                     " Daqui pra frente os pedidos de código continuam NESTE projeto e na mesma sessão (lembro de tudo)."}
+        if acao.startswith("mostr"):
+            return await asyncio.to_thread(abrir_resultado)
         if acao.startswith("desfa"):
             return await asyncio.to_thread(undo)
         if acao.startswith("status") or acao.startswith("trabalhos") or acao.startswith("historico"):
@@ -156,13 +175,21 @@ def register(app: FastAPI, *, only_kira: Callable[[Request], bool], interface_di
             return {"ok": True, "fala": "Passei a resposta e o trabalho continuou. Diga só que vai continuar; você avisa quando terminar."}
         pedido = " ".join(str(payload.get("pedido") or payload.get("resposta") or "").split())[:6000]
         if not pedido:  # veio vazio: vale o que ele acabou de dizer
-            pedido = cj.last_user_text()
+            pedido = await asyncio.to_thread(cj.last_user_text)
+            if cj.so_quer_ver(pedido):
+                return await asyncio.to_thread(abrir_resultado)
             if pedido:
                 pedido = f"O {kira_user_name()} disse: \"{pedido}\""
         if not pedido:
             return {"ok": False, "fala": "NÃO COMEÇOU: diga o que é para fazer."}
         waiting = jobs.waiting()
-        job = jobs.start(pedido, str(payload.get("tipo") or "projeto"), str(payload.get("nome") or ""), str(payload.get("pasta") or ""), images)
+        tipo, nome, pasta = str(payload.get("tipo") or "projeto"), str(payload.get("nome") or ""), str(payload.get("pasta") or "")
+        if tipo == "projeto" and not pasta and (feito := cj.e_mudanca_em(pedido)):
+            tipo, pasta, nome = "editar", str(feito), ""
+        logger.info("CODER_PEDIDO tipo=%s nome=%s pasta=%s", tipo, nome or "-", pasta or "-")
+        jobs.last_activity = time.time()  # já estou cuidando: o começo automático não abre outro enquanto ela decide
+        decisoes = await asyncio.to_thread(jobs.pensar_antes, pedido, tipo, nome, pasta)
+        job = jobs.start(pedido, tipo, nome or str(decisoes.get("nome") or ""), pasta, images, decisoes=decisoes)
         if isinstance(job, str):
             if job.startswith("JÁ ESTOU"):
                 return {"ok": True, "fala": job}
@@ -176,7 +203,12 @@ def register(app: FastAPI, *, only_kira: Callable[[Request], bool], interface_di
             mostrar = (" AGORA chame criar_painel (acao='mostrar', tipo='info', titulo='Vai ficar assim') com um exemplo "
                        "concreto de como vai ficar (a frase exata, o que aparece na tela, passo a passo), e diga que quando "
                        "terminar o relatório aparece no painel do canto.")
-        return {"ok": True, "fala": f"Começou{fila}. Diga só que vai fazer e continue a conversa; você avisa quando terminar.{mostrar}"}
+        if job.decisoes:
+            d = job.decisoes
+            return {"ok": True, "fala": f"Começou{fila}. A Kira (você, não o {kira_user_name()}) escolheu sozinha; fale \"eu escolhi\": chama {job.title}; {d.get('ideia', '')} Visual: {d.get('visual', '')} "
+                                        f"Seu toque: {d.get('toque_meu', '-')} Conte isso com o seu jeito em 1 ou 2 frases, sem prometer outro "
+                                        "visual nem outra coisa; você avisa quando terminar."}
+        return {"ok": True, "fala": f"Começou{fila}. Diga só que vai fazer (sem inventar visual, cor ou detalhe) e continue a conversa; você avisa quando terminar.{mostrar}"}
 
     @app.get("/api/coder/restarted")
     async def coder_restarted():
@@ -205,6 +237,21 @@ def register(app: FastAPI, *, only_kira: Callable[[Request], bool], interface_di
         data.pop("pedido", None)
         data["linhas"] = data.get("linhas", [])[max(0, since):]
         return {"ok": True, "job": data}
+
+    @app.get("/api/coder/foto/{job_id}")
+    async def coder_foto(job_id: str):
+        from fastapi.responses import FileResponse
+
+        foto = cj.DATA / f"{job_id}.png"
+        if not job_id.isalnum() or not foto.is_file():
+            raise HTTPException(status_code=404)
+        return FileResponse(foto, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/coder/abrir")
+    async def coder_abrir(request: Request):
+        if not only_kira(request):
+            raise HTTPException(status_code=403)
+        return await asyncio.to_thread(abrir_resultado)
 
     @app.post("/api/coder/cancel")
     async def coder_cancel(request: Request):

@@ -80,12 +80,35 @@ def evidence() -> str:
 
 
 def server_pid() -> int:
-    out = subprocess.run(["netstat", "-ano"], capture_output=True, text=True, check=False, creationflags=0x08000000).stdout
+    out = subprocess.run(["netstat", "-ano"], capture_output=True, text=True, errors="replace", check=False, creationflags=0x08000000).stdout
+    preso = 0
     for line in out.splitlines():
         cols = line.split()
-        if len(cols) >= 5 and cols[1].endswith(":3000") and cols[3] == "LISTENING":
-            return int(cols[4])
-    return 0
+        if len(cols) >= 5 and cols[1].endswith(":3000"):
+            if cols[3] == "LISTENING":
+                return int(cols[4])
+            if cols[3] == "ESTABLISHED":
+                preso = int(cols[4])  # 2026-12-24: vivo mas sem escutar (porta fechada): também é ele
+    return preso
+
+
+def fecha_travado(pid: int) -> None:
+    """Fecha o servidor travado e os filhos dele, MENOS o médico (que é filho dele: taskkill /T fechava os dois)."""
+    import psutil
+
+    eu = {os.getpid(), *(p.pid for p in psutil.Process().parents())} - {pid}
+    try:
+        velho = psutil.Process(pid)
+        alvos = [p for p in velho.children(recursive=True) if p.pid not in eu]
+        pai = velho.parent()  # o python.exe da venv é só um lançador do verdadeiro
+        alvos += [velho, *([pai] if pai and "python" in pai.name().lower() else [])]
+    except psutil.Error:
+        return
+    for p in alvos:
+        try:
+            p.kill()
+        except psutil.Error:
+            pass
 
 
 def allowed() -> bool:
@@ -122,7 +145,7 @@ def heal(reason: str) -> None:
     summary = ""
     if exe:
         try:
-            out = subprocess.run([exe, "-p", "--output-format", "json", "--dangerously-skip-permissions"], input=prompt, cwd=ROOT,
+            out = subprocess.run([exe, "-p", "--output-format", "json", "--dangerously-skip-permissions", "--model", "opus", "--effort", "medium"], input=prompt, cwd=ROOT,
                                  capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1500,
                                  creationflags=0x08000000)
             result = str(json.loads(out.stdout or "{}").get("result") or "")
@@ -140,7 +163,7 @@ def heal(reason: str) -> None:
     # 2026-11-22: fecha a cópia travada antes de reabrir (senão ficam duas e a nova também trava)
     hung = server_pid()
     if hung:
-        subprocess.run(["taskkill", "/PID", str(hung), "/T", "/F"], capture_output=True, check=False, creationflags=0x08000000)
+        fecha_travado(hung)
         log(f"fechei a cópia travada (pid {hung})")
         time.sleep(3)
     subprocess.Popen(["cmd.exe", "/d", "/c", str(ROOT / "scripts" / "restart_kira.cmd")], cwd=str(ROOT), creationflags=0x00000008 | 0x00000200,

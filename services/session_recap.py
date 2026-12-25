@@ -76,6 +76,9 @@ class SessionRecap:
         who = f"{kira_user_name()}" if speaker == "user" else "Kira"
         with self._lock:
             line = {"t": round(self._clock(), 1), "who": who, "text": cleaned}
+            last = self._lines[-1] if self._lines else {}
+            if last.get("who") == who and last.get("text") == cleaned and 0 <= line["t"] - float(last.get("t") or 0) < 3:
+                return  # o texto digitado chega pela tela e pela sessão: a mesma fala entrava duas vezes na memória
             self._lines.append(line)
             self._unsaved.append(line)
             if self._path is not None and self._timer is None:

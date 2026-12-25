@@ -86,6 +86,7 @@ class Reminder:
     interval_minutes: int = 0
     until: str | None = None
     avisar: str = "auto"  # onde avisar: auto (onde ele estiver) ou lista "celular,pc,tv" (2026-11-08)
+    aviso: bool = False  # aviso de algo que acabou de acontecer (vigia, trabalho): não é "lembrete" na fala
     notify_phone: bool = False  # também notificação no celular (pedido "me avisa no celular" ou feito pelo celular)
 
     def as_dict(self) -> dict:
@@ -148,6 +149,7 @@ class ReminderService:
     def create(
         self, text: str, due_at: str, kind: str = "reminder", repeat: str = "none", *,
         interval_minutes: int = 0, until: str | None = None, notify_phone: bool = False, avisar: str = "auto",
+        aviso: bool = False,
     ) -> Reminder:
         clean = " ".join(str(text or "").split())
         if not clean:
@@ -177,6 +179,7 @@ class ReminderService:
                 interval_minutes=int(interval_minutes or 0) if repeat == "interval" else 0,
                 until=_iso(_parse(until)) if until else None,
                 notify_phone=bool(notify_phone),
+                aviso=bool(aviso),
                 avisar=",".join(w for w in str(avisar or "auto").split(",") if w in {"auto", "celular", "pc", "tv"}) or "auto",
             )
             self._items[item.id] = item

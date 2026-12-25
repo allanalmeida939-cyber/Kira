@@ -171,8 +171,11 @@ def detect_creation_task_command(text: str) -> CreationTaskCommand | None:
         # sem o Manus (chave paga que passou a dar 401 e deixava a Kira dizendo que não dava para criar)
         logger.info("CREATION_TASK_NOT_MANUS reason=local_document_tool kind=%s", task_type)
         return None
-    if task_type in {"python", "html", "javascript", "csharp"}:
-        task_type = "code"
+    if task_type in {"code", "python", "html", "javascript", "csharp"}:
+        # programar é com ela (fazer_projeto): "melhora uma coisa no seu código" respondia "o Manus não está disponível"
+        # e o pedido morria ali (2026-12-25)
+        logger.info("CREATION_TASK_NOT_MANUS reason=own_coder kind=%s", task_type)
+        return None
     logger.info("CREATION_TASK_KIND_DETECTED kind=%s", "slide" if task_type == "slides" else task_type)
     collect = task_type in {"pdf", "slides"}
     if task_type == "text" and re.search(r"\b(?:com a frase|com o texto)\b", normalized):

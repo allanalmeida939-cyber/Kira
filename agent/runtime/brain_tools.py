@@ -13,7 +13,7 @@ try:
 except ImportError:  # pragma: no cover - execução como pacote agent.*
     from agent.runtime.media_tools import _post_local
 
-ACTIONS = ("documentos", "ler_documentos", "anotar", "estrategia", "curiosidade", "refletir", "opiniao", "vontade", "pensar", "esquecer", "o_que_sabe", "pasta", "vida", "vida_pausar", "vida_ligar", "vida_papel", "vida_tirar", "vida_sugerir", "mostrar", "sala", "sala_parar", "sala_ligar", "instalar_ligar", "instalar_parar")
+ACTIONS = ("documentos", "ler_documentos", "anotar", "estrategia", "curiosidade", "refletir", "opiniao", "vontade", "pensar", "esquecer", "o_que_sabe", "pasta", "vida", "vida_pausar", "vida_ligar", "vida_papel", "vida_tirar", "vida_sugerir", "melhorias", "melhorias_ajustar", "mostrar", "sala", "sala_parar", "sala_ligar", "instalar_ligar", "instalar_parar")
 UNAVAILABLE = "O cérebro não respondeu agora."
 
 
@@ -55,6 +55,8 @@ class BrainToolsMixin:
             "'o que você aprendeu?'); 'vida' (o que VOCÊ andou fazendo por conta própria, suas obras e projetos: 'o que você fez "
             "hoje?', 'desenhou alguma coisa?', 'tá fazendo o quê?'. SEMPRE consulte antes de contar algo que fez sozinha); "
             "'vida_pausar' ('para de brincar', 'não usa o PC agora'; texto = minutos, ou vazio até ele mandar voltar); "
+            "'melhorias' (o que você mudou em si mesma sozinha, o limite e quanto da cota de código já foi: 'o que você aprendeu sozinha?', 'quanto já gastou?'); "
+            "'melhorias_ajustar' (ele muda o limite: texto = 'pausa', 'liga', '2 por semana', '1 por dia', 'até 40%'); "
             "'vida_ligar' ('pode voltar às suas coisas'); 'vida_papel' (devolve o papel de parede que era dele, se você trocou de brincadeira); "
             "'vida_tirar' (desinstala um programa que VOCÊ instalou; texto = nome); 'vida_sugerir' (ele sugere algo para VOCÊ fazer sozinha: 'treina o desenho do Einstein', 'escuta essa música', 'vai ler um livro'; texto = a sugestão); 'instalar_ligar'/'instalar_parar' (a pessoa deixa ou proíbe você de instalar programas grátis por conta própria; começa proibido); 'mostrar' (abre na tela um desenho SEU; texto = o que ele pediu para ver, ex.: 'gato persa'; vazio SÓ se ele não disse qual: 'deixa eu ver o desenho', ou quando você quiser exibir); 'sala' (quantas vezes VOCÊ olhou a sala pela webcam por conta própria e quem viu: 'alguém entrou aqui?', 'você olhou a sala?'. Consulte antes de contar); 'sala_parar' ('não liga a câmera sozinha'); 'sala_ligar' ('pode olhar a sala'). Para conversas antigas use lembrar_contexto_diario."
         ),
@@ -62,7 +64,7 @@ class BrainToolsMixin:
     async def cerebro(self, acao: str, texto: str = "") -> str:
         action = str(acao or "").strip().lower()
         if action not in ACTIONS:
-            return "Ação desconhecida: use documentos, ler_documentos, pasta, anotar, estrategia, curiosidade, refletir, opiniao, vontade, pensar, esquecer, o_que_sabe, vida, vida_pausar, vida_ligar, vida_papel, vida_tirar, vida_sugerir, mostrar, sala, sala_parar, sala_ligar, instalar_ligar ou instalar_parar."
+            return "Ação desconhecida: use documentos, ler_documentos, pasta, anotar, estrategia, curiosidade, refletir, opiniao, vontade, pensar, esquecer, o_que_sabe, vida, vida_pausar, vida_ligar, vida_papel, vida_tirar, vida_sugerir, melhorias, melhorias_ajustar, mostrar, sala, sala_parar, sala_ligar, instalar_ligar ou instalar_parar."
         result = await ask_brain(action, texto)
         return str(result.get("summary") or UNAVAILABLE)
 

@@ -1,4 +1,4 @@
-"""Ações programadas e vigia de tela (2026-11-10): services/scheduled_actions.py e services/screen_watch.py."""
+"""Ações programadas (services/scheduled_actions.py) e avisos "me avisa quando" (services/vigias.py)."""
 
 from __future__ import annotations
 from services.kira_user import kira_user_name  # instalador: nome escolhido pelo usuário
@@ -15,7 +15,7 @@ except ImportError:  # pragma: no cover - execução como pacote agent.*
 
 async def _call(path: str, payload: dict) -> str:
     try:
-        result = await _post_local(path, payload, read_timeout=30.0)
+        result = await _post_local(path, payload, read_timeout=45.0)
     except Exception as exc:  # noqa: BLE001
         return json.dumps({"ok": False, "erro": f"backend indisponível ({type(exc).__name__})"}, ensure_ascii=False)
     return json.dumps(result, ensure_ascii=False)[:3000]
@@ -66,23 +66,24 @@ class ScheduledToolsMixin:
                                             "condicoes": condicoes, "passos": passos, "qual": qual})
 
     @function_tool(
-        name="vigiar_tela",
+        name="me_avisa_quando",
         description=(
-            "Fica de olho num MONITOR e avisa quando algo acontecer: 'no monitor 2 tá baixando um filme, me avisa quando "
-            "terminar' (esperar='o download do filme terminar', monitor=2). Também para 'presta atenção nisso e me avisa quando "
-            "carregar/terminar/acabar/instalar/renderizar' (esperar = o que ele quer, com as palavras dele). Ela estuda a tela "
-            "na primeira olhada para entender como aquilo mostra que terminou. Se ele não disser o monitor e você estiver vendo "
-            "a tela dele, use o monitor que está compartilhado; senão pergunte qual. Avisa por voz no PC e notificação no celular "
-            "(celular=false se ele disser só por voz). Se ele pedir 'quando terminar manda mensagem pra Carla avisando', "
-            "whatsapp_para='Carla' e mensagem = o texto. Monitor 1 = principal. acao='listar' mostra o que está sendo "
-            "vigiado; acao='parar' (qual = palavra ou vazio = tudo). Confirme só com ok=true; a resposta de 'pronto' vem "
-            "sozinha depois, não fique perguntando."
+            "Fica de olho em QUALQUER coisa do computador e avisa sozinha (voz + celular) quando acontecer ou der errado: 'me avisa "
+            "quando o Claude Code terminar', 'quando esse download acabar', 'quando instalar', 'quando a Fulana responder no "
+            "WhatsApp/Instagram', 'quando o jogo fechar', 'quando a renderização/o vídeo acabar', 'quando esse site voltar', 'quando a "
+            "internet voltar', 'presta atenção nisso na tela'. Não é para hora marcada (isso é lembrete). pedido = as palavras DELE "
+            "completas, com nomes, programa, projeto, site ou monitor que ele disse ou que você está vendo na tela (nunca só "
+            "'isso'). depois = o que VOCÊ deve fazer no PC quando acontecer, se ele pediu ('quando baixar, instala'). "
+            "whatsapp_para + mensagem se for para avisar outra pessoa. celular=false se ele quiser só voz. acao='listar' = no que você "
+            "está de olho e como está cada coisa ('já terminou?', 'como tá o download?'); acao='parar' com qual = palavra (vazio = "
+            "tudo). Confirme em uma frase curta só com ok=true, dizendo o que entendeu; se vier 'pergunta', pergunte isso. O aviso sai "
+            "sozinho depois: não prometa nem invente que já aconteceu."
         ),
     )
-    async def vigiar_tela(self, esperar: str = "", monitor: int = 2, celular: bool = True, whatsapp_para: str = "",
-                          mensagem: str = "", acao: str = "vigiar", qual: str = "") -> str:
-        return await _call("/api/vigiar-tela", {"acao": acao, "qual": qual, "esperar": esperar, "monitor": monitor,
-                                                 "celular": celular, "whatsapp_para": whatsapp_para, "mensagem": mensagem})
+    async def me_avisa_quando(self, pedido: str = "", acao: str = "avisar", qual: str = "", depois: str = "", celular: bool = True,
+                              whatsapp_para: str = "", mensagem: str = "") -> str:
+        return await _call("/api/vigias", {"acao": acao, "pedido": pedido, "qual": qual, "depois": depois, "celular": celular,
+                                           "whatsapp_para": whatsapp_para, "mensagem": mensagem})
 
 
 class InstagramWatchToolsMixin:
@@ -127,7 +128,7 @@ class ClaudeCodeToolsMixin:
             "diga que vai fazer. "
             "acao='zip' + contato: compacta o projeto em zip e manda no WhatsApp ('põe em zip e manda pro Pedro'; sem "
             "contato só compacta). acao='modelo' com modelo ('opus', 'sonnet', 'fable', 'haiku' ou vazio=padrão) e/ou nivel "
-            "('low','medium','high','xhigh','max'): muda como você programa daqui pra frente. acao='abrir' + pasta: começar ou RETOMAR um projeto ('vamos mexer no Radial', 'vamos voltar a mexer no Radial'): ela lembra das sessões anteriores e conta o que foi feito; depois todos os pedidos de código continuam nele. acao='projetos': lista os projetos com memória. acao='status' (o que está rodando/esperando ou o último que acabou, com resultado ou erro), acao='trabalhos' (histórico dos últimos trabalhos e a fila), 'cancelar', "
+            "('low','medium','high','xhigh','max'): muda como você programa daqui pra frente. acao='abrir' + pasta: começar ou RETOMAR um projeto ('vamos mexer no Radial', 'vamos voltar a mexer no Radial'): ela lembra das sessões anteriores e conta o que foi feito; depois todos os pedidos de código continuam nele. acao='projetos': lista os projetos com memória. acao='mostrar': abre na tela o que você acabou de fazer ('me mostra', 'abre aí'). acao='status' (o que está rodando/esperando ou o último que acabou, com resultado ou erro), acao='trabalhos' (histórico dos últimos trabalhos e a fila), 'cancelar', "
             "'desfazer' (desfaz a última mudança em você). Roda em segundo plano com um painel no canto da tela: responda "
             "só 'vou fazer'/'vou dar uma olhada' e continue conversando; você mesma avisa quando terminar. NUNCA diga que "
             "outra IA ou o Claude está fazendo: é você."

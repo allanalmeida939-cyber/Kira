@@ -81,6 +81,8 @@ if _loaded_services_pkg is not None:
                 sys.modules.pop(_module_name, None)
 
 from dotenv import load_dotenv
+from services.porta_firme import instalar as _porta_firme
+_porta_firme()  # conexão que desiste não fecha mais a porta 3000
 from services.agent_restart_policy import AgentRestartPolicy
 from services.livekit_key_manager import (
     LiveKitCredential,
@@ -8122,9 +8124,9 @@ def build_app():
     app.state.whatsapp_secretary_stop = asyncio.Event()
     app.state.whatsapp_secretary_task = None
 
-    # ---------- Ações programadas e vigia de tela (2026-11-10) ----------
+    # ---------- Ações programadas (2026-11-10) e avisos "me avisa quando" (2026-12-24, services/vigias.py) ----------
     from services.scheduled_actions import ScheduledActions, create_scheduled_router
-    from services.screen_watch import JUDGE_PROMPT, ScreenWatch, create_screen_watch_router, parse_verdict
+    from services import vigias as _vigias
 
     def _only_kira(request: Request) -> bool:
         return request.headers.get("x-kira-internal") == KIRA_INTERNAL_TOKEN
@@ -8146,7 +8148,7 @@ def build_app():
 
     def _speak_now(text: str) -> None:
         """A Kira fala agora no PC (e o sininho/celular seguem a regra do lembrete)."""
-        app.state.reminder_service.create(text, datetime.now().isoformat(timespec="seconds"), "reminder", "none")
+        app.state.reminder_service.create(text, datetime.now().isoformat(timespec="seconds"), "reminder", "none", aviso=True)
 
     async def _scheduled_run(item: dict) -> str:
         kind = item["tipo"]
@@ -8261,35 +8263,38 @@ def build_app():
     app.state.routines = Routines(_routine_step, _routine_probe)
     app.include_router(create_routines_router(app.state.routines, _only_kira))
 
-    def _watch_judge_sync(jpeg: bytes, goal: str) -> dict:
-        from google import genai
-        from google.genai import types as genai_types
-        key, _ = activate_current_gemini_api_key(logger_override=logger, reason="screen_watch", key_type="text", update_env=False)
-        client = genai.Client(api_key=key, http_options=genai_types.HttpOptions(timeout=30000))
-        response = client.models.generate_content(
-            model="gemini-2.5-flash-lite",
-            contents=[genai_types.Part.from_bytes(data=jpeg, mime_type="image/jpeg"), JUDGE_PROMPT.format(goal=goal)])
-        return parse_verdict(_extract_gemini_response_text(response) or "")
-
-    async def _watch_judge(jpeg: bytes, goal: str) -> dict:
-        return await asyncio.to_thread(_watch_judge_sync, jpeg, goal)
-
-    async def _watch_done(item: dict, summary: str) -> None:
-        if item.get("desistiu"):
-            text = f"Parei de vigiar o monitor {item['monitor']}: {summary}"
-        else:
-            text = f"{kira_user_name()}, pronto: {item['objetivo']}." + (f" {summary}" if summary else "")
-        _speak_now(text[:300])
+    async def _vigia_avisar(item: dict, resumo: str, detalhe: str) -> None:
+        texto = _vigias.frase(item, resumo, detalhe)
+        _speak_now(texto[:420])
         if item.get("celular"):
             try:
-                await app.state.web_push.send("Kira: aconteceu", text[:180], tag="vigia")
+                await app.state.web_push.send("Kira: deu errado" if item.get("falhou") else "Kira: aconteceu", resumo[:180], tag="vigia")
             except Exception:  # noqa: BLE001 - sem celular inscrito
                 pass
-        if item.get("whatsapp_para") and not item.get("desistiu"):
+        if item.get("whatsapp_para") and not item.get("falhou"):
             try:
-                await _whatsapp_text(item["whatsapp_para"], item.get("mensagem") or f"Kira: {item['objetivo']} — já aconteceu.")
+                await _whatsapp_text(item["whatsapp_para"], item.get("mensagem") or f"Kira: {resumo}")
             except Exception:  # noqa: BLE001
-                logger.info("SCREEN_WATCH_WHATSAPP_FAILED")
+                logger.info("VIGIAS_WHATSAPP_FALHOU")
+
+    _direct_vistos: dict[str, float] = {}
+
+    async def _vigia_directs(arquivo: dict) -> None:
+        """Mensagem nova no Direct do Instagram -> quem pediu "me avisa quando fulana responder"."""
+        primeira = not _direct_vistos
+        _direct_vistos.setdefault("inicio", time.time())
+        for conversa in (arquivo or {}).get("threads") or []:
+            for m in conversa.get("messages") or []:
+                mid = str(m.get("id") or "")
+                if m.get("mine") or not mid or mid in _direct_vistos:
+                    continue
+                _direct_vistos[mid] = float(m.get("timestamp") or 0)
+                if primeira or float(m.get("timestamp") or 0) < _direct_vistos["inicio"] - 60:
+                    continue
+                quem = next((p for p in conversa.get("participants") or [] if p.get("id") == m.get("from")), {})
+                nome = " ".join(x for x in (quem.get("full_name"), quem.get("username") or conversa.get("name")) if x)
+                texto = str(m.get("text") or (f"[{m['media_kind']}]" if m.get("media_kind") else "") or m.get("link_title") or "")
+                await app.state.vigias.mensagem("instagram", nome, texto, float(m.get("timestamp") or 0))
 
     from services.instagram_watch import BrowserInstagramApi, InstagramWatch
 
@@ -8482,7 +8487,7 @@ def build_app():
     async def _instagram_direct_capture_loop() -> None:
         while True:
             try:
-                await app.state.instagram.capture_directs()
+                await _vigia_directs(await app.state.instagram.capture_directs())
             except Exception as exc:  # noqa: BLE001
                 logger.info("INSTAGRAM_DIRECT_CAPTURE_SKIPPED reason=%s detail=%s", type(exc).__name__, str(exc)[:180])
             await asyncio.sleep(DIRECT_POLL_INTERVAL_S)
@@ -8594,13 +8599,22 @@ def build_app():
 
     _missao_m.avisar = _missao_avisar
 
-    app.state.screen_watch = ScreenWatch(_watch_judge, _watch_done)
-    app.include_router(create_screen_watch_router(app.state.screen_watch, _only_kira))
+    async def _vigia_fazer(objetivo: str) -> None:
+        r = _missao_m.iniciar(objetivo)  # "quando baixar, instala": a KiraSky assume daqui
+        logger.info("VIGIAS_DEPOIS ok=%s", r.get("ok"))
+
+    async def _vigia_preparar(item: dict) -> None:
+        if any(f["tipo"] == "mensagem" and f["alvo"].get("canal") != "instagram" for f in item["fontes"]):
+            await asyncio.to_thread(ensure_whatsapp_started)  # a ponte liga sob demanda
+
+    _vigia_gerar, _vigia_olhar = _vigias.olhos_do_gemini()
+    app.state.vigias = _vigias.Vigias(_vigia_gerar, _vigia_olhar, _vigia_avisar, fazer=_vigia_fazer, preparar=_vigia_preparar)
+    app.include_router(_vigias.criar_rotas(app.state.vigias, _only_kira))
 
     @app.on_event("startup")
     async def _start_scheduled_and_watch() -> None:
         app.state.scheduled_task = asyncio.create_task(app.state.scheduled_actions.run_forever())
-        app.state.screen_watch_task = asyncio.create_task(app.state.screen_watch.run_forever())
+        app.state.vigias_task = asyncio.create_task(app.state.vigias.rodar())
         app.state.routines_task = asyncio.create_task(app.state.routines.run_forever())
         app.state.instagram_watch_task = asyncio.create_task(app.state.instagram_watch.run_forever())
         app.state.instagram_direct_audio_migration_task = asyncio.create_task(app.state.instagram.migrate_legacy_direct_audio())
@@ -9385,6 +9399,17 @@ def build_app():
 
     def _v_loop():
         return app.state.vida_loop
+
+    # 2026-12-24: ela melhora a si mesma com o programa de código, com limite (services/aperfeicoar.py)
+    from services import aperfeicoar as _aperfeicoar
+
+    def _ninguem_usando() -> bool:
+        return (float(_v.pc().get("idle_s") or 0) > 600 and time.time() - _v._ultima_conversa()[0] > 600 and not app.state.missoes.rodando()
+                and not app.state.vigias.itens)
+
+    _v.aperfeicoar = _aperfeicoar.Aperfeicoar(app.state.coder_jobs, dizer=_v.dizer, livre=_ninguem_usando, brain=app.state.brain,
+                                              reiniciar=lambda: request_full_restart(reason="melhoria_propria"))
+    _v.aperfeicoar.ao_ligar(_v)
 
     _v.musica = _vida_musica
     _v.tocar = lambda busca: bool(asyncio.run_coroutine_threadsafe(_post_self("/api/music/play-runtime", {"query": busca}), _v_loop()).result(60).get("success"))
@@ -15329,7 +15354,7 @@ def build_app():
         from services import day_journal
 
         while True:
-            await asyncio.sleep(10.0)
+            await asyncio.sleep(3.0 if any(f["tipo"] == "mensagem" for i in app.state.vigias.itens for f in i["fontes"]) else 10.0)
             if not is_whatsapp_enabled() or not _is_whatsapp_process_running():
                 continue
             try:
@@ -15340,6 +15365,8 @@ def build_app():
                 continue
             for item in items:
                 try:
+                    if not item.get("fromMe"):
+                        await app.state.vigias.mensagem("whatsapp", str(item.get("contact") or ""), str(item.get("text") or ""))
                     await asyncio.to_thread(day_journal.note_whatsapp_message, item)
                 except Exception as exc:  # noqa: BLE001
                     logger.info("DAY_JOURNAL_WRITE_FAILED reason=%s", type(exc).__name__)
@@ -15401,7 +15428,7 @@ def build_app():
     @app.post("/api/wpf/coder/{what}")
     async def wpf_coder_action(what: str, request: Request) -> dict:
         """2026-11-22: telinha de programação da WPF: Parar / Fechar relatório (só do próprio PC)."""
-        if (request.client.host if request.client else "") not in ("127.0.0.1", "::1") or what not in ("cancel", "close"):
+        if (request.client.host if request.client else "") not in ("127.0.0.1", "::1") or what not in ("cancel", "close", "abrir"):
             raise HTTPException(status_code=403, detail="so local")
         return await _post_self(f"/api/coder/{what}", {}, timeout=20.0)
 

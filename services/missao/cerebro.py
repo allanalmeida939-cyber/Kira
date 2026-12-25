@@ -96,6 +96,7 @@ COMO AGIR
 - "digitar" escreve no campo focado; para escrever num campo, mande "elemento" junto (ele clica antes). Ao clicar num
   campo ele já é LIMPO antes (seleciona tudo e substitui) — nunca cola em cima do que havia. Para ACRESCENTAR sem
   apagar, mande "limpar": false. Um e-mail/usuário/senha por campo, nunca dois textos juntos no mesmo campo.
+- Só feche (ctrl+w, alt+f4, X) janelas que VOCÊ abriu nesta missão. Janela desconhecida na frente é do {kira_user_name()}: não feche, volte para a sua.
 - "tecla": atalhos como "enter", "ctrl+a", "ctrl+t", "alt+tab", "win". "rolar": passos > 0 desce.
 - "abrir_programa": nome como no menu Iniciar ("Discord", "Bloco de Notas"). "abrir_endereco": site/URL.
 - "esperar": ms (até 5000) quando algo está carregando.

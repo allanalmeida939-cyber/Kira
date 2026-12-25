@@ -31,6 +31,8 @@ def _message(item: dict[str, Any]) -> str:
         # Passou da hora (Kira fechada ou ocupada): avisa e pergunta se já foi feito (ex.: remédio).
         # Só o dado: a pergunta "já fez?" está nas instruções do aviso, nunca dentro do texto do usuário.
         return f"Lembrete perdido, passou da hora: {text}" if text else "Lembrete perdido."
+    if item.get("aviso") and text:
+        return f"Aviso: {text}"
     prefix = "Alarme" if str(item.get("kind") or "reminder") == "alarm" else "Lembrete"
     return f"{prefix}: {text}" if text else f"{prefix}: você tem um aviso agendado."
 

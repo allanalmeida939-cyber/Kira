@@ -411,6 +411,8 @@ def _maximiza_navegador_pequeno() -> None:
 
 
 def _ciclo(mid: str, objetivo: str, lig: Ligacao, esc: VigiaEsc, overlay) -> dict:
+    from services.missao.donas import Donas, no_x_da_janela
+    donas = Donas(objetivo, PROPRIA)  # o que já estava aberto não é dela para fechar
     cerebro = Cerebro()
     global _CEREBRO
     _CEREBRO = cerebro
@@ -555,11 +557,17 @@ def _ciclo(mid: str, objetivo: str, lig: Ligacao, esc: VigiaEsc, overlay) -> dic
                 if esc.disparou:
                     break
                 motivo_barrado = _barrado(a, visao) if PROPRIA else ""
+                if not motivo_barrado and a.get("tipo") in ("tecla", "clicar"):
+                    frente = tela.janela_da_frente()[0]
+                    ponto = _xy(a, visao) if a["tipo"] == "clicar" else None
+                    motivo_barrado = donas.recusa(a, frente, bool(ponto) and no_x_da_janela(frente, *ponto))
                 if motivo_barrado:
                     resultados.append(f"RECUSADO: {motivo_barrado}")
                     continue
                 try:
+                    donas.antes_de(a)
                     resultados.append(executar(a, visao, overlay, esc))
+                    donas.depois_de(a)
                 except agir.Recusado as exc:
                     resultados.append(f"RECUSADO pela segurança: {exc}")
                 except Exception as exc:  # noqa: BLE001

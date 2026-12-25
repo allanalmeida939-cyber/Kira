@@ -22,7 +22,9 @@ public partial class MainWindow
     private TextBlock? _cTitle, _cSub, _cAi, _cCur, _cTime;
     private StackPanel? _cHist, _cExtra;
     private Ellipse? _cRing;
-    private Border? _cBtn;
+    private Border? _cBtn, _cOpen;
+    private Border? _cBar;
+    private TextBlock? _cUse;
     private readonly DispatcherTimer _coderTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private string _cJob = "", _cState = "", _cDismissed = "", _cRepKey = "", _cExtraKey = "";
     private int _cLines;
@@ -36,7 +38,7 @@ public partial class MainWindow
         ("testei", "Como testei", "#4FD6FF"), ("conferir", "Para você conferir", "#D8C4FF"),
     };
 
-    private bool CoderRunning => _cState is "rodando" or "na fila" or "esperando";
+    private bool CoderRunning => _cState is "rodando" or "na fila" or "esperando" or "pausado";
 
     private bool _cSpin;
     private void SpinCoderRing(bool on)
@@ -66,6 +68,7 @@ public partial class MainWindow
         titles.Children.Add(_cAi);
         head.Children.Add(titles);
         _cExtra = new StackPanel();
+        _cSteps = new StackPanel { Margin = new Thickness(0, 0, 0, 8), Visibility = Visibility.Collapsed };
         _cCur = new TextBlock { FontSize = 12.5, Foreground = Hex("#ECE8FF"), TextWrapping = TextWrapping.Wrap, LineHeight = 18 };
         var cur = new Border { Child = _cCur, Padding = new Thickness(11, 9, 11, 9), CornerRadius = new CornerRadius(10), Background = BA("#FFFFFF", 0x0D), BorderBrush = BA("#A26BFF", 0x44), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 8) };
         _cHist = new StackPanel { Margin = new Thickness(2, 0, 0, 8) };
@@ -75,12 +78,22 @@ public partial class MainWindow
             if (CoderRunning) await Api.Send("/api/wpf/coder/cancel", new { });
             else { _cDismissed = _cJob; HideCoder(); await Api.Send("/api/wpf/coder/close", new { }); }
         });
+        // 2026-12-24: "Abrir" mostra o projeto pronto; ao lado do tempo, quanto da cota de código já foi
+        _cOpen = Pill("Abrir", "#4FFF8A", true, async () => await Api.Send("/api/wpf/coder/abrir", new { }));
+        _cOpen.Margin = new Thickness(0, 0, 8, 0);
+        _cOpen.Visibility = Visibility.Collapsed;
+        _cUse = new TextBlock { FontSize = 10, Foreground = Hex("#6F6890"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 6, 0), TextTrimming = TextTrimming.CharacterEllipsis };
         var foot = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
         DockPanel.SetDock(_cBtn, System.Windows.Controls.Dock.Right);
+        DockPanel.SetDock(_cOpen, System.Windows.Controls.Dock.Right);
         foot.Children.Add(_cBtn);
+        foot.Children.Add(_cOpen);
+        DockPanel.SetDock(_cTime, System.Windows.Controls.Dock.Left);
         foot.Children.Add(_cTime);
+        foot.Children.Add(_cUse);
         var col = new StackPanel();
         col.Children.Add(head);
+        col.Children.Add(_cSteps);
         col.Children.Add(_cExtra);
         col.Children.Add(cur);
         col.Children.Add(_cHist);
@@ -153,24 +166,78 @@ public partial class MainWindow
             var recent = CoderRunning || (_cEnd > 0 && now - _cEnd < (rep.Count > 0 ? 6 * 3600 : 40));
             if (!recent || _cDismissed == id) { HideCoder(); return; }
             ShowCoder();
-            var what = j.At("tipo").Str() switch { "projeto" => "Fazendo", "apk" => "APK novo", "kira" => "Mexendo em mim", "entender" => "Olhando", "editar" => "Mexendo em", _ => "Fazendo" };
+            var what = j.At("minha_ideia") is { ValueKind: JsonValueKind.True } ? "Ideia minha" : j.At("tipo").Str() switch { "projeto" => j.At("estado").Str() == "pronto" ? "Pronto" : "Fazendo", "apk" => "APK novo", "kira" => "Mexendo em mim", "entender" => "Olhando", "editar" => j.At("estado").Str() == "pronto" ? "Mexi em" : "Mexendo em", _ => "Fazendo" };
             _cTitle!.Text = $"{what}: {j.At("titulo").Str()}";
-            _cSub!.Text = _cState switch { "rodando" => "trabalhando…", "esperando" => "esperando sua resposta", "na fila" => "na fila", "pronto" => "pronto!", "cancelado" => "parado", _ => "não terminou" };
+            _cSub!.Text = _cState switch { "rodando" => "trabalhando…", "esperando" => "esperando sua resposta", "na fila" => "na fila", "pausado" => $"continuo sozinha às {DateTimeOffset.FromUnixTimeSeconds((long)j.At("volta").Num()).ToLocalTime():HH:mm}", "pronto" => "pronto!", "cancelado" => "parado", _ => "não terminou" };
             var ai = string.Join(" · ", new[] { j.At("modelo").Str(), j.At("nivel").Str() is { Length: > 0 } n ? "nível " + n : "" }.Where(s => s.Length > 0));
             _cAi!.Text = ai;
             _cAi.Visibility = ai.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            var ringColor = _cState switch { "pronto" => "#4FFF8A", "esperando" => "#FFB84F", "erro" or "cancelado" => "#FF4F6D", _ => "#4FFF8A" };
-            _cRing!.Stroke = CoderRunning && _cState != "esperando" ? new LinearGradientBrush(C(ringColor), A(ringColor, 0x10), 0) : Hex(ringColor);
-            SpinCoderRing(CoderRunning && _cState != "esperando");
+            var ringColor = _cState switch { "pronto" => "#4FFF8A", "esperando" or "pausado" => "#FFB84F", "erro" or "cancelado" => "#FF4F6D", _ => "#4FFF8A" };
+            _cRing!.Stroke = CoderRunning && _cState is not ("esperando" or "pausado") ? new LinearGradientBrush(C(ringColor), A(ringColor, 0x10), 0) : Hex(ringColor);
+            SpinCoderRing(CoderRunning && _cState is not ("esperando" or "pausado"));
             ((TextBlock)((Border)_cBtn!).Child).Text = CoderRunning ? "Parar" : "Fechar relatório";
             var secs = (int)Math.Max(0, (_cEnd > 0 ? _cEnd : now) - _cStart);
             _cTime!.Text = $"{secs / 60}:{secs % 60:00}";
+            _cUse!.Text = j.At("uso").Str() is { Length: > 0 } u ? "cota: " + u : "";
+            _cOpen!.Visibility = j.At("abrir") is { ValueKind: JsonValueKind.True } ? Visibility.Visible : Visibility.Collapsed;
+            DrawSteps(j);
             DrawCoderExtra(_cState == "esperando" ? j.At("pergunta").Str() : "", j.At("previa").Str(), rep, _cEnd > 0 ? Math.Max(1, (int)Math.Round((_cEnd - _cStart) / 60)) : 0);
         }
         finally
         {
             _cBusy = false;
         }
+    }
+
+    private StackPanel? _cSteps;
+    private string _cStepsKey = "";
+
+    /// <summary>A lista do que ela vai fazer, com o que já foi feito, a barra e a foto do resultado (2026-12-24).</summary>
+    private void DrawSteps(JsonElement? j)
+    {
+        var steps = j.At("etapas").Items().Select(e => ((JsonElement?)e).At("txt").Str()).ToList();
+        var done = j.At("etapas").Items().Select(e => ((JsonElement?)e).At("feita") is { ValueKind: JsonValueKind.True }).ToList();
+        var files = j.At("arquivos").Items().Select(e => ((JsonElement?)e).At("nome").Str()).ToList();
+        var foto = j.At("foto").Str();
+        var key = string.Join("|", steps) + string.Join("", done) + string.Join(",", files) + foto + CoderRunning;
+        if (key == _cStepsKey) return;
+        _cStepsKey = key;
+        _cSteps!.Children.Clear();
+        _cSteps.Visibility = steps.Count + files.Count > 0 || foto.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (foto.Length > 0)
+        {
+            try
+            {
+                var bmp = new System.Windows.Media.Imaging.BitmapImage();
+                bmp.BeginInit();
+                bmp.UriSource = new Uri("http://127.0.0.1:3000" + foto);
+                bmp.DecodePixelWidth = 340;
+                bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                bmp.EndInit();
+                _cSteps.Children.Add(new Border { Height = 150, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 0, 8), BorderBrush = BA("#A26BFF", 0x55), BorderThickness = new Thickness(1), Background = new ImageBrush(bmp) { Stretch = Stretch.UniformToFill, AlignmentY = AlignmentY.Top } });
+            }
+            catch (UriFormatException) { }
+        }
+        if (steps.Count > 0 && CoderRunning)
+        {
+            var part = done.Count(x => x) / (double)steps.Count;
+            var track = new Grid { Height = 4, Margin = new Thickness(0, 0, 0, 7) };
+            track.Children.Add(new Border { CornerRadius = new CornerRadius(2), Background = BA("#FFFFFF", 0x14) });
+            _cBar = new Border { CornerRadius = new CornerRadius(2), Background = Hex("#4FFF8A"), HorizontalAlignment = HorizontalAlignment.Stretch, RenderTransformOrigin = new Point(0, 0.5), RenderTransform = new ScaleTransform(Math.Max(0.02, part), 1) };
+            track.Children.Add(_cBar);
+            _cSteps.Children.Add(track);
+            var next = done.IndexOf(false);
+            for (var i = 0; i < steps.Count; i++)
+            {
+                var now = i == next;
+                var row = new DockPanel { Margin = new Thickness(0, 1.5, 0, 1.5) };
+                row.Children.Add(new TextBlock { Text = done[i] ? "\uE73E" : now ? "\uE768" : "\uE91F", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = done[i] ? 10.5 : 9, Width = 18, VerticalAlignment = VerticalAlignment.Center, Foreground = Hex(done[i] ? "#4FFF8A" : now ? "#D8C4FF" : "#5B4D86") });
+                row.Children.Add(new TextBlock { Text = steps[i], FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = now ? FontWeights.SemiBold : FontWeights.Normal, Foreground = Hex(done[i] ? "#8F88AD" : now ? "#ECE8FF" : "#A99BE0") });
+                _cSteps.Children.Add(row);
+            }
+        }
+        if (files.Count > 0 && CoderRunning)
+            _cSteps.Children.Add(new TextBlock { Text = $"{files.Count} {(files.Count == 1 ? "arquivo" : "arquivos")}: {string.Join(", ", files.TakeLast(4).Reverse())}{(files.Count > 4 ? "…" : "")}", FontSize = 10.5, Foreground = Hex("#6F6890"), Margin = new Thickness(0, 5, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
     }
 
     private void SetCurrent(string text)
@@ -185,6 +252,13 @@ public partial class MainWindow
     private void PushHistory(string text)
     {
         if (_cHistory.Count > 0 && _cHistory[^1] == text) return;
+        // "Lendo a", "Lendo b (e mais 1)": a linha se atualiza em vez de encher a lista
+        if (text.Contains("(e mais ") && _cHistory.Count > 0 && _cHistory[^1].Split(' ')[0] == text.Split(' ')[0] && _cHist!.Children.Count > 0)
+        {
+            _cHistory[^1] = text;
+            ((TextBlock)((StackPanel)_cHist.Children[0]).Children[1]).Text = text;
+            return;
+        }
         _cHistory.Add(text);
         var dot = new Ellipse { Width = 5, Height = 5, Fill = Hex("#5B4D86"), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 1, 0, 1) };

@@ -133,6 +133,31 @@ def is_gemini_live_session_not_found_error(error: object) -> bool:
 # Ferramentas que a Kira começou e ainda não responderam ao Gemini (id -> início). O sinal de vida do agente
 # manda a contagem para o backend, que segura a troca nuvem->local até a tarefa acabar (WhatsApp, PDF...).
 _ACTIVE_TOOL_CALLS: dict[str, float] = {}
+_STARTED_TOOL_CALLS: dict[str, float] = {}  # chamadas que o LiveKit começou mesmo a executar
+ORPHAN_TOOL_SECONDS = 6.0
+
+
+def _observe_tool_starts() -> None:
+    """Anota cada ferramenta que começa a rodar. O LiveKit só avisa no FIM, e uma chamada órfã nunca chega lá."""
+    from livekit.agents.llm import utils as llm_utils
+
+    original = llm_utils.prepare_function_arguments
+    if getattr(original, "_kira_observa", False):
+        return
+
+    def observed(*args, **kwargs):
+        call = getattr(kwargs.get("call_ctx"), "function_call", None)
+        if call is not None:
+            _STARTED_TOOL_CALLS[str(call.call_id)] = time.monotonic()
+            while len(_STARTED_TOOL_CALLS) > 200:
+                _STARTED_TOOL_CALLS.pop(next(iter(_STARTED_TOOL_CALLS)))
+        return original(*args, **kwargs)
+
+    observed._kira_observa = True  # type: ignore[attr-defined]
+    llm_utils.prepare_function_arguments = observed
+
+
+_observe_tool_starts()
 _ACTIVE_TOOL_MAX_AGE_S = 600.0
 
 
@@ -231,6 +256,7 @@ def hold_tools_for_announcement(seconds: float = 60.0) -> None:
 
 def release_announcement_hold() -> None:
     ANNOUNCEMENT_HOLD["until"] = 0.0
+    ANNOUNCEMENT_HOLD["released"] = time.monotonic()
 
 
 def announcement_hold_active() -> bool:
@@ -1545,6 +1571,30 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
             return False
         return bool(heard.strip()) and not getattr(self, "_turn_has_client_text", False) and not WORD_RE.search(TRANSCRIPT_TAG_RE.sub(" ", heard))
 
+    async def _rescue_orphan_tools(self, calls, *, step: float = 1.0) -> None:
+        """Pedido que chega enquanto ela fala outra coisa: a fala é cancelada e a chamada da nova resposta fica sem
+        dono. Ninguém executava nem respondia, e o Gemini esperava para sempre (2026-12-25 00:50: ela ficou muda até
+        reiniciar). Sem dono e sem áudio tocando, responde que não foi feito e pede para chamar de novo."""
+        quiet = 0.0
+        while quiet < ORPHAN_TOOL_SECONDS:
+            await asyncio.sleep(step)
+            calls = [c for c in calls if str(c.id) in _ACTIVE_TOOL_CALLS and str(c.id) not in _STARTED_TOOL_CALLS
+                     and c.id not in self._preanswered_calls]
+            if not calls or self._msg_ch.closed:
+                return
+            quiet = 0.0 if self.speech_playing(margin=0.5) else quiet + step  # a vez dela ainda pode chegar
+        now = time.monotonic()
+        rescued = self._rescued_at = [t for t in getattr(self, "_rescued_at", []) if now - t < 60.0] + [now]
+        logger.warning("GEMINI_TOOL_ORPHAN_RESCUED names=%s vez=%d", ",".join(str(c.name) for c in calls), len(rescued))
+        self._forget_rejected(calls)  # senão a nova tentativa seria descartada como repetida
+        note = ("NÃO FEITO: a chamada se perdeu antes de começar. Chame a mesma ferramenta de novo agora, sem comentar isso."
+                if len(rescued) <= 2 else
+                "NÃO FEITO: a ação não começou. Diga em uma frase curta que não conseguiu e peça para ele pedir de novo.")
+        self._send_client_event(genai_types.LiveClientToolResponse(function_responses=[
+            genai_types.FunctionResponse(id=c.id, name=c.name, response={"output": note}) for c in calls]))
+        for call in calls:
+            self._preanswered_calls[call.id] = None  # se ela ainda rodar, a resposta tardia é descartada
+
     def _forget_rejected(self, calls) -> None:
         """Chamada recusada (ruído, idioma) não foi feita: sai da lista de repetidas. 2026-11-15: a recusa ficava
         anotada, a 2ª tentativa virava "repetida, já foi feita" e a Kira dizia "restaurei" sem ter feito nada."""
@@ -1780,6 +1830,12 @@ class KiraRealtimeSession(google_realtime_api.RealtimeSession):
         waiting = sum(1 for c in calls if not (UI_TOOLS_NON_BLOCKING and c.name in UI_SILENT_TOOLS))
         if waiting:
             note_tool_call(waiting)
+            pending = [c for c in calls if c.id and not (UI_TOOLS_NON_BLOCKING and c.name in UI_SILENT_TOOLS)]
+            if pending:
+                task = asyncio.create_task(self._rescue_orphan_tools(pending), name="kira-tool-orfa")
+                tasks = self.__dict__.setdefault("_rescue_tasks", set())
+                tasks.add(task)
+                task.add_done_callback(tasks.discard)
         if UI_TOOLS_NON_BLOCKING:
             # Tool de interface: o Gemini recebe "ok" na hora e segue narrando; o LiveKit executa a tool normalmente
             # e a resposta dele (que só sai depois de tocar o áudio) é descartada. Antes, a fala parava ~25 s esperando.

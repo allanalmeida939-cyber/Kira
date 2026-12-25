@@ -27,6 +27,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from services import coder_kira as ck
+
 logger = logging.getLogger("kira.app.coder")
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,7 +40,9 @@ APK_OUT = Path.home() / "Desktop" / "Kira.apk"
 KINDS = ("projeto", "editar", "entender", "apk", "kira")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 EFFORT_PT = {"low": "baixo", "medium": "médio", "high": "alto", "xhigh": "muito alto", "max": "máximo"}
-MODELS = {"opus": "claude-opus-5-5", "sonnet": "sonnet", "haiku": "haiku", "fable": "claude-fable-5-2"}
+# 2026-12-24: apelidos = sempre o mais novo de cada família. O padrão da conta (Fable) exige créditos e fazia tudo falhar.
+MODELS = {"opus": "opus", "sonnet": "sonnet", "haiku": "haiku", "fable": "fable"}
+RESERVAS = ("opus", "sonnet", "haiku")  # se o modelo escolhido não estiver liberado
 CONFIG = ROOT / "data" / "coder_config.json"
 SKIP_ZIP = {"node_modules", ".git", "venv", ".venv", "__pycache__", "dist", "build", ".gradle", ".idea"}
 MAX_LINES = 400
@@ -79,6 +83,9 @@ STYLE = f"""Regras de comunicação (importante):
 - Se o pedido muda algo que o {kira_user_name()} vê ou ouve (tela, painel, fala, comportamento), LOGO NO COMEÇO, depois de entender e
   antes de mexer, escreva uma linha começando com "PRÉVIA:" mostrando como vai ficar: a frase exata que vai aparecer ou
   ser falada, ou o que ele vai ver na tela, num exemplo concreto (o painel mostra isso em destaque para ele).
+- ETAPAS (o painel mostra como uma lista com o que já foi feito): logo no começo escreva uma linha
+  "ETAPAS: primeira | segunda | terceira" (3 a 6, curtas, como leigo entende). Ao terminar cada uma, escreva uma linha
+  "FEITA: 1" (o número dela). Marque só depois de feita de verdade.
 - No fim, escreva um RELATÓRIO curto para o painel (o {kira_user_name()} lê na tela), uma linha por item, nestes rótulos exatos:
   RELATÓRIO:
   FIZ: <o que mudou/criou, frase curta> (pode repetir a linha FIZ)
@@ -97,6 +104,13 @@ def _slug(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9]+", " ", plain).strip().title().replace(" ", " ")[:48] or "Projeto"
 
 
+def _so_o_pedido(text: str) -> str:
+    """'O usuário disse: "Kira, cria uma página X"' -> 'uma página X' (nome de pasta e título, não a frase crua)."""
+    t = re.sub(rf'^O {re.escape(kira_user_name())} disse:\s*"|"$', "", str(text or "").strip())
+    t = re.sub(r"^(kira\W+)?((por favor|cria|crie|faz|faça|faca|monta|monte|desenvolve|programa|quero|um projeto|pra mim|para mim|novo)\W+)*", "", t, flags=re.I)
+    return t or str(text or "")
+
+
 def pretty_model(model: str) -> str:
     """claude-opus-4-8 -> Opus 4.8; claude-fable-5-2 -> Fable 5.2."""
     m = re.match(r"claude-([a-z]+)-(\d+)-(\d+)", str(model or ""))
@@ -108,7 +122,7 @@ def load_config() -> dict[str, str]:
         data = json.loads(CONFIG.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
-    return {"modelo": str(data.get("modelo") or ""), "nivel": str(data.get("nivel") or "high")}
+    return {"modelo": str(data.get("modelo") or "opus"), "nivel": str(data.get("nivel") or "high")}
 
 
 def save_config(modelo: str | None = None, nivel: str | None = None) -> dict[str, str]:
@@ -249,11 +263,33 @@ def find_existing_project(text: str) -> Path | None:
             continue
         for d in b.iterdir():
             n = _fold(d.name)
-            if not d.is_dir() or len(n) < 4 or d.name in ("Kira V8", "Kira"):
+            if not d.is_dir() or len(n) < 4 or d.name in ("Kira V8", "Kira") or n in BASE_NAMES:
                 continue
             if n in words or (" " in n and n in _fold(text)) or difflib.get_close_matches(n, words, n=1, cutoff=0.8):
                 return d
     return None
+
+
+_COMUNS = set("para pagina projeto kira coloca colocar botao tela quando fazer faz cria criar quero voce como esse essa nesse nessa naquele naquela "
+              "aquele aquela antes depois mais menos tudo todo toda disse minha meus agora tambem deixa mudar muda design cores jeito "
+              "escolhe mostra abrir pasta documentos codigos codigo cliques dois sobre onde isso ainda pela pelo uma aplicativo programa".split())
+
+
+def projeto_lembrado(text: str) -> Path | None:
+    """'naquela contagem coloca fogos' -> o projeto que ela já fez sobre contagem, mesmo sem o nome da pasta. Sem isso o
+    trabalho começava do zero, em outra sessão (2026-12-25)."""
+    ditas = {w for w in re.findall(r"[a-z0-9]{4,}", _fold(text)) if w not in _COMUNS}
+    melhor: tuple[float, float, Path] | None = None
+    for pasta, v in projects_memory().items():
+        p = Path(pasta)
+        if not p.is_dir() or p.name in BASES or p in (ROOT, Path.home()):
+            continue
+        nome = set(re.findall(r"[a-z0-9]{4,}", _fold(p.name)))
+        resto = _fold(" ".join(f"{h.get('pedido', '')} {h.get('resumo', '')}" for h in (v.get("historico") or [])[:6]))
+        pontos = 3 * len(ditas & nome) + len(ditas & set(re.findall(r"[a-z0-9]{4,}", resto)))
+        if pontos and (melhor is None or (pontos, float(v.get("ultimo") or 0)) > melhor[:2]):
+            melhor = (pontos, float(v.get("ultimo") or 0), p)
+    return melhor[2] if melhor else None
 
 
 def zip_folder(folder: Path, out_dir: Path) -> Path:
@@ -305,9 +341,40 @@ def recent_conversation(lines: int = 50) -> str:
     return "\nCONVERSA RECENTE (a mais nova embaixo):\n" + "\n".join(out)
 
 
-def last_user_text(max_age: float = 300.0) -> str:
+_CRIAR = re.compile(r"\b(cri(a|e|ar|ando)|do zero|projeto novo|novo projeto|(faz|faca|fazer|monta|monte|desenvolve|programa) (pra mim |para mim |ai )?(um|uma|outro|outra))\b")
+_MUDAR = re.compile(r"\b(troc\w+|mud[ae]\w*|coloc\w+|deix[ae]\w*|poe|ponha|bota\w*|tir[ae]\w*|remov\w+|aument\w+|diminu\w+|adicion\w+|acrescent\w+|"
+                    r"consert\w+|arrum\w+|corrig\w+|melhor[ae]\w*|faz|termin\w+|continu\w+)\b")
+
+
+def e_mudanca_em(text: str) -> Path | None:
+    """O Gemini às vezes manda só a fala crua, sem dizer que é edição: 'na contagem do ano novo deixa a frase menor' abria
+    um projeto novo e vazio (2026-12-25). Verbo de mudar + assunto de projeto que já existe = é nele."""
+    t = _fold(text)
+    return projeto_lembrado(text) if _MUDAR.search(t) and not _CRIAR.search(t) else None
+
+
+def so_quer_ver(text: str) -> bool:
+    """'me mostra como ficou', 'abre aí': é para abrir o que está pronto, nunca um trabalho novo."""
+    t = _fold(text)
+    return len(t.split()) <= 9 and bool(re.match(r"^(kira\W+)?(me |deixa eu |quero |posso )?(mostra|mostrar|ver|abre|abrir)\b", t)) \
+        and not re.search(r"\b(cria|faz|coloca|troca|muda|adiciona|conserta|arruma|tira|poe)\w*\b", t)
+
+
+def last_user_text(max_age: float = 90.0) -> str:
     """Última fala/mensagem do usuário (o Gemini às vezes chama a ferramenta com o pedido vazio: 2026-11-17 18:27)."""
     import datetime as _dt
+
+    # A fala mais nova está na memória; o arquivo do dia é gravado com atraso e devolvia a fala ANTERIOR (2026-12-25:
+    # pediu para trocar a frase e o trabalho começou com "me mostra como ficou"). A transcrição pode chegar logo depois.
+    try:
+        from services.session_recap import get_session_recap
+        for _ in range(6):
+            dele = next((x for x in reversed(get_session_recap().last_conversation()) if str(x.get("who")) != "Kira"), None)
+            if dele and time.time() - float(dele.get("t") or 0) < min(25.0, max_age):
+                return " ".join(str(dele.get("text") or "").split())
+            time.sleep(0.4)
+    except Exception:  # noqa: BLE001 - sem a memória viva, vale o arquivo
+        pass
 
     path = ROOT / "memory" / "local" / "conversas" / f"{_dt.date.today().isoformat()}.jsonl"
     try:
@@ -327,7 +394,7 @@ def last_user_text(max_age: float = 300.0) -> str:
     return ""
 
 
-def build_prompt(kind: str, request: str, folder: Path, images: list[str] | None = None) -> str:
+def build_prompt(kind: str, request: str, folder: Path, images: list[str] | None = None, decisoes: str = "") -> str:
     parts = [STYLE]
     if kind in ("editar", "entender") and (folder == Path.home() or folder.name in BASES and folder.parent == Path.home()):
         # ele disse só "na minha pasta Downloads"/"na área de trabalho": achar o projeto lá dentro pelo que ele contou
@@ -343,12 +410,14 @@ def build_prompt(kind: str, request: str, folder: Path, images: list[str] | None
                      "depois faça o pedido abaixo sem quebrar o resto, e teste.")
     elif kind == "projeto":
         parts.append(f"Crie o projeto pedido abaixo na pasta atual ({folder}). Faça funcionar de verdade e teste. Se for algo "
-                     "para abrir com dois cliques, crie um .bat que inicia. Escreva um LEIA-ME.txt curto em pt-BR.")
+                     "para abrir com dois cliques, crie um .bat que inicia (página simples: `start msedge \"%~dp0index.html\"`, sem depender do programa padrão). Escreva um LEIA-ME.txt curto em pt-BR.")
     else:
         parts.append(KIRA_GUIDE)
     if kind == "apk":
         parts.append(APK_GUIDE)
     parts.append("PEDIDO DO DONO:\n" + request.strip())
+    if decisoes:
+        parts.append(decisoes)
     if images:
         parts.append("IMAGENS (olhe com Read):\n" + "\n".join(images))
     if kind in ("kira", "apk"):
@@ -386,7 +455,8 @@ def _clean_voice(text: str) -> str:
 
 
 TOOL_WORDS = {
-    "Edit": "Editando", "MultiEdit": "Editando", "Write": "Criando", "Read": "Lendo", "NotebookEdit": "Editando",
+    "Edit": "Editando", "MultiEdit": "Editando", "Write": "Criando", "Read": "Lendo", "NotebookEdit": "Editando", "ToolSearch": "", "Skill": "",
+    "TaskCreate": "", "TaskUpdate": "", "TaskList": "", "Monitor": "Esperando terminar", "TaskStop": "",
     "Grep": "Procurando no código", "Glob": "Procurando arquivos", "WebSearch": "Pesquisando na internet",
     "WebFetch": "Lendo uma página", "TodoWrite": "", "Task": "Dividindo o trabalho", "Agent": "Dividindo o trabalho",
 }
@@ -401,8 +471,7 @@ def describe_tool(name: str, data: dict[str, Any]) -> str:
         target = Path(str(data.get("file_path") or data.get("notebook_path") or "")).name
         return f"{word} {target}" if target else word
     if name in ("Bash", "PowerShell"):
-        desc = str(data.get("description") or "").strip()
-        return _short(desc, 90) if desc else "Rodando um comando"
+        return _short(ck.frase_do_comando(str(data.get("command") or ""), str(data.get("description") or "")), 90)
     return word or "Trabalhando"
 
 
@@ -427,26 +496,55 @@ class Job:
         self.followup = ""  # resposta/pedido seguinte que vai para a mesma sessão
         self.report: list[dict[str, str]] = []
         self.preview = ""
+        self.etapas: list[dict[str, Any]] = []   # [{"txt", "feita"}] a lista do painel
+        self.tocados: set[str] = set()           # nomes de arquivo citados em qualquer passo (inclusive comandos)
+        self.arquivos: dict[str, str] = {}       # nome -> "novo" | "mexi"
+        self.decisoes: dict[str, Any] = {}       # o que ELA escolheu (visual, cores, o que entra)
+        self.foto = ""                           # imagem do resultado
+        self.revisoes = 0
+        self.respondidas = 0
+        self.volta = 0.0                         # pausado pela cota: quando continua
+        self.auto = False                        # ideia dela mesma (services/aperfeicoar.py)
+        self.custo = 0.0
+        self.modelo_reserva = ""
+        self.ao_terminar: Callable[[Job], None] | None = None
 
     def add(self, text: str, kind: str = "fala") -> None:
         text = _short(_clean_voice(text))
         if not text or (self.lines and self.lines[-1]["txt"] == text):
             return
+        ult = self.lines[-1] if self.lines else None
+        if kind == "passo" and ult and ult["tipo"] == "passo":  # "Lendo a", "Lendo b"... vira uma linha só
+            verbo = text.split(" ")[0]
+            if verbo in ("Lendo", "Editando", "Criando") and ult["txt"].split(" ")[0] == verbo and time.time() - ult["t"] < 90:
+                ult["n"] = ult.get("n", 1) + 1
+                self.lines.append({"t": time.time(), "txt": f"{text} (e mais {ult['n'] - 1})", "tipo": kind, "n": ult["n"], "junta": True})
+                return
         self.lines.append({"t": time.time(), "txt": text, "tipo": kind})
         if len(self.lines) > MAX_LINES:
             del self.lines[: len(self.lines) - MAX_LINES]
+
+    def decidiu(self, d: dict) -> None:
+        """As escolhas dela viram a lista de etapas e aparecem no painel."""
+        self.decisoes = d
+        self.etapas = [{"txt": _short(x, 70), "feita": False} for x in d.get("etapas", [])[:6]]
+        self.add(f"Decidi: {d.get('ideia', '')}", "fala")
+        self.add(f"O visual vai ser {_clean_voice(d.get('visual', ''))}", "fala")
 
     def public(self, since: int = 0) -> dict[str, Any]:
         return {"id": self.id, "tipo": self.kind, "titulo": self.title, "estado": self.state, "pasta": str(self.folder),
                 "inicio": self.started, "fim": self.finished, "resumo": self.summary, "erro": self.error,
                 "linhas": self.lines[since:], "total": len(self.lines),
                 "modelo": pretty_model(self.model), "nivel": EFFORT_PT.get(self.effort, self.effort),
-                "relatorio": self.report, "previa": self.preview, "pergunta": self.question}
+                "relatorio": self.report, "previa": self.preview, "pergunta": self.question,
+                "etapas": self.etapas, "arquivos": [{"nome": n, "como": c} for n, c in list(self.arquivos.items())[-12:]],
+                "decisoes": self.decisoes, "foto": f"/api/coder/foto/{self.id}?v={self.revisoes}" if self.foto else "", "uso": ck.uso_texto(),
+                "volta": self.volta, "minha_ideia": self.auto, "abrir": self.state == "pronto" and self.kind in ("projeto", "editar")}
 
     def save(self) -> None:
         DATA.mkdir(parents=True, exist_ok=True)
         data = self.public()
-        data["pedido"] = self.request
+        data["pedido"], data["sessao"], data["continuar"] = self.request, self.session, self.followup
         (DATA / f"{self.id}.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
@@ -466,7 +564,7 @@ class CoderJobs:
 
     # ---------- pedidos ----------
     def start(self, request: str, kind: str = "projeto", name: str = "", folder_hint: str = "",
-              images: list[str] | None = None) -> Job | str:
+              images: list[str] | None = None, auto: bool = False, decisoes: dict | None = None) -> Job | str:
         kind = kind if kind in KINDS else "projeto"
         if kind == "projeto":
             # 2026-11-17: "no projeto da BeAssist tem uns porém, resolve" virou projeto NOVO ("Beassist Melhorias" em
@@ -475,35 +573,47 @@ class CoderJobs:
             existing = existing if existing and existing.name not in BASES and existing != Path.home() else None
             existing = existing or find_existing_project(f"{name} {request}")
             if existing is not None and PROJECTS not in existing.parents:
-                kind, folder_hint, name = "editar", str(existing), ""
-        title = name.strip() or ("o APK novo" if kind == "apk" else "as mudanças em mim" if kind == "kira" else _short(request, 40))
+                kind, folder_hint, name, decisoes = "editar", str(existing), "", None
+        title = name.strip() or ("o APK novo" if kind == "apk" else "as mudanças em mim" if kind == "kira" else _short(_so_o_pedido(request), 40))
         asked = request
         if kind in ("editar", "entender"):
-            folder = find_folder(folder_hint) if folder_hint.strip() else (find_existing_project(request) or self.last_folder)
+            folder = find_folder(folder_hint) if folder_hint.strip() else (find_existing_project(request) or projeto_lembrado(request) or self.last_folder)
+            lembrado = projeto_lembrado(f"{folder_hint if folder is None else ''} {request}")
+            if lembrado is not None and lembrado != folder and (folder is None or _fold(folder.name) not in _fold(request)):
+                # 2026-12-25: a ferramenta veio com pasta='Radial' (o último projeto citado na memória) para um pedido que
+                # falava da contagem do ano novo. O assunto do pedido vale mais que o palpite de pasta.
+                logger.info("CODER_PASTA_PELO_ASSUNTO veio=%s usei=%s", folder_hint or "-", lembrado.name)
+                folder = lembrado
             if folder is None:
                 # 2026-11-17: recusar aqui fazia ela dizer "vou dar uma olhada" e nada acontecer. O trabalho acha a pasta.
                 folder = Path.home()
                 request += f"\n(A Kira não achou a pasta pelo nome '{folder_hint}': procure o projeto em Desktop, Downloads e Documentos.)"
             title = name.strip() or (folder.name if folder != Path.home() and folder.name not in BASES else _short(asked, 40))
         elif kind == "projeto":
-            folder = PROJECTS / _slug(name or request[:40])
+            folder = PROJECTS / _slug(name or _so_o_pedido(request)[:40])
             folder.mkdir(parents=True, exist_ok=True)
         else:
             folder = ROOT
         if kind in ("projeto", "editar", "entender"):
             self.last_folder = folder
         with self.lock:  # o mesmo pedido repetido (mensagem duplicada, Gemini insistindo) não abre outro trabalho
-            same = next((j for j in self.jobs.values() if j.state in ("rodando", "na fila") and j.folder == folder
-                         and j.kind == kind), None)
+            same = next((j for j in self.jobs.values() if j.state in ("rodando", "na fila") and j.kind == kind
+                         and (j.folder == folder or j.request == request)), None)
             if same is not None:
                 self.last_activity = time.time()
                 return f"JÁ ESTOU NESSE TRABALHO ({same.title}); não abri outro. Diga só que já está fazendo, sem reclamar."
         if kind in ("editar", "entender") and folder != Path.home() and folder.name not in BASES:
             _save_last_folder(folder)
         job = Job(kind, request, title, folder)
+        job.auto = auto
+        if decisoes:
+            job.decidiu(decisoes)
         job.images = [p for p in (images or []) if p]
         # 2026-11-22: projeto que já tem memória: continua a MESMA sessão do Claude Code (lembra de tudo que foi feito)
         saved = projects_memory().get(str(folder)) if kind in ("editar", "entender", "projeto") else None
+        if kind in ("kira", "apk"):
+            saved = projects_memory().get(str(ROOT)) or {}
+            saved = saved if not auto and time.time() - float(saved.get("ultimo") or 0) < 6 * 3600 else None
         if saved and saved.get("sessao"):
             job.session = str(saved["sessao"])
             job.followup = request
@@ -523,6 +633,27 @@ class CoderJobs:
         else:
             self._launch(job)
 
+    def pensar_antes(self, request: str, kind: str, name: str = "", folder_hint: str = "", espera: float = 14.0) -> dict:
+        """Projeto NOVO: ela decide nome e visual ANTES de responder. 2026-12-25: anunciou "roxo neon com galáxia" e o
+        projeto saiu preto e laranja, numa pasta chamada "O usuário Disse Kira Cria Um Projeto"."""
+        if kind != "projeto" or (folder_hint.strip() and find_folder(folder_hint)) or find_existing_project(f"{name} {request}"):
+            return {}
+        with self.lock:
+            if any(j.state in ("rodando", "na fila") and j.request == request for j in self.jobs.values()):
+                return {}
+        saida: dict = {}
+
+        def vai() -> None:
+            try:
+                saida.update(ck.decidir(request, "", kind))
+            except Exception as exc:  # noqa: BLE001 - sem cota do Gemini o trabalho decide sozinho depois
+                logger.info("CODER_DECIDIR_FALHOU reason=%s", type(exc).__name__)
+
+        t = threading.Thread(target=vai, daemon=True)
+        t.start()
+        t.join(espera)
+        return dict(saida)
+
     def watch_user_text(self, text: str, grace: float = 12.0) -> bool:
         """O o usuário pediu algo de código e a Kira disse 'vou dar uma olhada' SEM chamar a ferramenta (2026-11-17, duas vezes):
         se em `grace` segundos nenhum trabalho começou nem recebeu resposta, começa sozinho com as palavras dele."""
@@ -537,7 +668,9 @@ class CoderJobs:
             kind, hint = found
             logger.info("CODER_AUTOSTART kind=%s pasta=%s", kind, hint or "-")
             place = {"Desktop": "da área de trabalho", "Downloads": "dos Downloads", "Documents": "dos Documentos"}.get(hint, "")
-            job = self.start(f"O {kira_user_name()} disse: \"{text.strip()}\"", kind, f"projeto {place}".strip() if place else "", hint)
+            pedido = f"O {kira_user_name()} disse: \"{text.strip()}\""
+            d = self.pensar_antes(pedido, kind, "", hint)
+            job = self.start(pedido, kind, f"projeto {place}".strip() if place else str(d.get("nome") or ""), hint, decisoes=d)
             if isinstance(job, Job):  # ela pode ter respondido outra coisa: avisa que já está trabalhando
                 verb = "olhar o" if kind == "entender" else "mexer no"
                 self._say(job, f"Já comecei a {verb} projeto {place}; o andamento está no painel do canto e te conto quando "
@@ -550,6 +683,55 @@ class CoderJobs:
         """Trabalho parado numa dúvida para o usuário."""
         with self.lock:
             return next((j for j in self.jobs.values() if j.state == "esperando"), None)
+
+    def _reserva(self, job: Job) -> str:
+        """Próximo modelo a tentar quando o escolhido não está liberado na conta."""
+        atual = job.modelo_reserva or load_config()["modelo"]
+        resto = RESERVAS[RESERVAS.index(atual) + 1:] if atual in RESERVAS else RESERVAS
+        return resto[0] if resto else ""
+
+    def _depois(self, segundos: float, job: Job) -> None:
+        """Cota acabou: guarda o trabalho e continua sozinha quando voltar."""
+        def vai() -> None:
+            if job.state == "pausado":
+                job.volta, job.error, job.finished = 0.0, "", None
+                self._enqueue(job)
+                self.on_change(job)
+        t = threading.Timer(max(30.0, segundos), vai)
+        t.daemon = True
+        t.start()
+
+    def retomar_pausados(self) -> int:
+        """Reiniciou com trabalho esperando a cota: ele volta para a espera (ou continua já, se a hora passou)."""
+        n = 0
+        for f in DATA.glob("*.json") if DATA.is_dir() else ():
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if d.get("estado") != "pausado" or time.time() - float(d.get("inicio") or 0) > 3 * 86400:
+                continue
+            job = Job(d["tipo"], d.get("pedido", ""), d.get("titulo", ""), Path(d["pasta"]))
+            job.id, job.state, job.session, job.volta = d["id"], "pausado", d.get("sessao", ""), float(d.get("volta") or 0)
+            job.followup, job.auto = d.get("continuar", ""), bool(d.get("minha_ideia"))
+            job.decisoes, job.etapas, job.lines = d.get("decisoes") or {}, d.get("etapas") or [], d.get("linhas") or []
+            self.jobs[job.id] = job
+            self._depois(max(120.0, job.volta - time.time()), job)
+            n += 1
+        return n
+
+    def resultado(self, job_id: str = "") -> Path | None:
+        """O que abrir para ver pronto: a página, o .bat que inicia, ou a pasta."""
+        job = self.jobs.get(job_id) or self.current()
+        pasta = job.folder if job else self.last_folder
+        if not pasta or not pasta.is_dir() or pasta == ROOT:
+            return None
+        bat, pagina = next(iter(sorted(pasta.glob("*.bat"))), None), ck.pagina_do_projeto(pasta)
+        if bat and pagina:  # .bat que só abre a página: vai direto nela; .bat que liga servidor continua valendo
+            texto = bat.read_text(encoding="utf-8", errors="ignore").lower()
+            if not re.search(r"\b(node|npm|npx|python|py|dotnet|uvicorn|flask)\b|localhost|127\.0\.0\.1", texto):
+                return pagina
+        return bat or pagina or pasta
 
     def reply(self, text: str, images: list[str] | None = None) -> Job | str:
         """Resposta do usuário à dúvida, ou pedido seguinte no mesmo trabalho ('agora muda também a cor'): continua a MESMA
@@ -574,15 +756,15 @@ class CoderJobs:
 
     def current(self) -> Job | None:
         with self.lock:
-            running = [j for j in self.jobs.values() if j.state in ("rodando", "na fila", "esperando")]
+            running = [j for j in self.jobs.values() if j.state in ("rodando", "na fila", "esperando", "pausado")]
             if running:
-                return sorted(running, key=lambda j: j.state == "esperando")[0]
+                return sorted(running, key=lambda j: j.state in ("esperando", "pausado"))[0]
             done = sorted(self.jobs.values(), key=lambda j: j.finished or 0)
             return done[-1] if done else None
 
     def cancel(self, job_id: str) -> bool:
         job = self.jobs.get(job_id)
-        if not job or job.state not in ("rodando", "na fila", "esperando"):
+        if not job or job.state not in ("rodando", "na fila", "esperando", "pausado"):
             return False
         if job.proc and job.proc.poll() is None:
             subprocess.run(["taskkill", "/PID", str(job.proc.pid), "/T", "/F"], capture_output=True, check=False)
@@ -622,15 +804,31 @@ class CoderJobs:
             prompt = job.followup + ("\n\nIMAGENS (olhe com Read):\n" + "\n".join(job.images) if job.images else "") + \
                 "\n\nContinue o trabalho seguindo as mesmas regras de comunicação (PRÉVIA, PERGUNTA, RELATÓRIO, RESUMO)."
         else:
-            prompt = build_prompt(job.kind, job.request, job.folder, job.images)
-        job.followup = ""
+            if job.kind in ("projeto", "editar") and not job.decisoes:
+                job.add("Pensando em como vai ser…", "info")
+                try:
+                    job.decisoes = ck.decidir(job.request, str(job.folder), job.kind)
+                except Exception as exc:  # noqa: BLE001 - sem cota do Gemini o trabalho segue sem a direção dela
+                    logger.info("CODER_DECIDIR_FALHOU reason=%s", type(exc).__name__)
+                if job.decisoes:
+                    job.decidiu(job.decisoes)
+                    self.on_change(job)
+                if job.state == "cancelado":
+                    return
+            prompt = build_prompt(job.kind, job.request, job.folder, job.images, ck.decisao_texto(job.decisoes))
+            brief = project_brief(job.folder) if job.folder != Path.home() else ""
+            if brief:
+                prompt += "\n\nO QUE JÁ FOI FEITO AQUI ANTES:\n" + brief
+        enviado, job.followup = job.followup, ""
         cfg = load_config()
-        job.effort = cfg["nivel"]
+        job.effort = "low" if job.auto else cfg["nivel"]
+        modelo = job.modelo_reserva or cfg["modelo"]
         cmd = [*self.claude_cmd, "-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions",
-               "--effort", cfg["nivel"], *(["--model", cfg["modelo"]] if cfg["modelo"] else []),
+               "--effort", job.effort, *(["--model", modelo] if modelo else []),
                *(["--resume", job.session] if resume else [])]
         env = {**os.environ, "CLAUDE_CODE_ENTRYPOINT": "kira"}
-        env.pop("KIRA_INTERNAL_TOKEN", None)
+        for k in ("KIRA_INTERNAL_TOKEN", "CLAUDECODE", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):  # sempre a conta logada, nunca uma chave paga à parte
+            env.pop(k, None)
         result_text = ""
         try:
             job.proc = subprocess.Popen(cmd, cwd=str(job.folder), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -645,7 +843,14 @@ class CoderJobs:
                     continue
                 if event.get("session_id"):
                     job.session = str(event["session_id"])
+                if event.get("type") == "rate_limit_event":
+                    ck.anotar_uso(event)
+                    if job.auto and ck.uso().get("h5", 0) > 0.75:  # a ideia era dela; a cota é dele
+                        job.error = f"parei para não gastar o limite de código do {kira_user_name()}"
+                        subprocess.run(["taskkill", "/PID", str(job.proc.pid), "/T", "/F"], capture_output=True, check=False)
+                    continue
                 if event.get("type") == "result":
+                    job.custo += float(event.get("total_cost_usd") or 0)
                     result_text = str(event.get("result") or "")
                     if event.get("is_error"):
                         job.error = _short(result_text or "deu erro no meio", 200)
@@ -662,7 +867,21 @@ class CoderJobs:
             job.error = f"não consegui começar ({type(exc).__name__})"
         if job.state == "cancelado":
             return
+        if job.error and self._contorna(job, enviado):
+            return
         question = self._question(result_text)
+        if question and not job.error and job.respondidas < 4:  # detalhe ela mesma decide; só leva a ele o que é dele
+            try:
+                minha = ck.responder(job.request, question, ck.decisao_texto(job.decisoes))
+            except Exception:  # noqa: BLE001
+                minha = ""
+            if minha or job.auto:
+                job.respondidas += 1
+                job.add(f"Pensei: {question}", "info")
+                job.add(f"Decidi: {minha or 'vou pelo caminho mais simples e seguro'}", "fala")
+                job.followup = f"RESPOSTA: {minha or 'Escolha o caminho mais simples e seguro; se depender do dono, deixe de fora.'}"
+                self._relaunch(job)
+                return
         if question and not job.error:
             # dúvida: a Kira pergunta por voz; a resposta continua esta mesma sessão (reply)
             job.question, job.state = question, "esperando"
@@ -673,6 +892,8 @@ class CoderJobs:
             self.on_change(job)
             self._next_in_queue()
             return
+        if not job.error and self._revisar(job):
+            return
         job.summary = self._summary(result_text)
         job.report = self._report(result_text)
         job.finished = time.time()
@@ -681,12 +902,82 @@ class CoderJobs:
         job.save()
         if job.restore:
             self._log_for_undo(job)
-        if job.kind in ("projeto", "editar", "entender") and job.folder != Path.home():
+        for e in job.etapas:
+            e["feita"] = e["feita"] or job.state == "pronto"
+        if job.folder != Path.home():
             remember_project(job.folder, job.session, job.request, job.summary, job.report)
         logger.info("CODER_JOB_DONE id=%s kind=%s state=%s secs=%.0f", job.id, job.kind, job.state, job.finished - job.started)
-        self._announce(job)
+        if job.ao_terminar:  # ideia dela: quem confere, desfaz ou aplica é services/aperfeicoar.py
+            job.ao_terminar(job)
+        else:
+            self._announce(job)
         self.on_change(job)
         self._next_in_queue()
+
+    def _relaunch(self, job: Job) -> None:
+        """Continua a MESMA conversa (resposta dela, revisão, outro modelo) sem passar pela fila."""
+        self.on_change(job)
+        threading.Thread(target=self._run, args=(job,), name=f"kira-coder-{job.id}", daemon=True).start()
+
+    def _contorna(self, job: Job, enviado: str) -> bool:
+        """Erro que dá para resolver sozinha: outro modelo, conversa perdida, cota que volta. True = já cuidou."""
+        tipo, frase = ck.erro_do_programa(job.error)
+        if tipo == "modelo" and (outro := self._reserva(job)):
+            logger.info("CODER_MODELO_RESERVA de=%s para=%s", job.modelo_reserva or load_config()["modelo"], outro)
+            job.modelo_reserva, job.error, job.followup = outro, "", enviado
+            self._relaunch(job)
+            return True
+        if tipo == "sessao" and job.session:
+            job.session, job.error, job.followup = "", "", ""
+            self._relaunch(job)
+            return True
+        if tipo == "limite":
+            volta = ck.volta_em()
+            volta = volta if volta > time.time() else time.time() + 3600
+            job.state, job.volta, job.followup = "pausado", volta + 60, enviado or ("Continue de onde parou." if job.session else "")
+            hora = time.strftime("%H:%M", time.localtime(volta))
+            job.add(f"Cheguei no limite de trabalho de código por agora. Continuo sozinha às {hora}.", "info")
+            job.save()
+            if not job.auto:
+                self._say(job, f"Chefe, cheguei no limite de trabalho de código por agora. Guardei tudo e continuo {job.title} sozinha às {hora}.")
+            self._depois(volta + 60 - time.time(), job)
+            self.on_change(job)
+            self._next_in_queue()
+            return True
+        if tipo:
+            job.error = frase
+        return False
+
+    def _revisar(self, job: Job) -> bool:
+        """Ela OLHA o que ficou pronto antes de entregar; se viu defeito, manda consertar (no máximo 2 vezes)."""
+        if job.kind not in ("projeto", "editar"):
+            return False
+        try:
+            pagina = ck.pagina_do_projeto(job.folder, job.started)
+            foto = ck.fotografar(pagina, DATA / f"{job.id}.png") if pagina else None
+            if not foto:
+                return False
+            job.foto = str(foto)
+            if job.revisoes >= 2:
+                return False
+            job.add("Olhando como ficou, antes de te mostrar…", "info")
+            self.on_change(job)
+            r = ck.conferir(job.request, ck.decisao_texto(job.decisoes), foto)
+        except Exception as exc:  # noqa: BLE001 - sem olhos agora: entrega o que foi testado
+            logger.info("CODER_REVISAO_FALHOU reason=%s", type(exc).__name__)
+            return False
+        job.revisoes += 1
+        ruim = r["consertar"] and (r.get("atende") is False or float(r.get("bonito") or 0) < 7.5)
+        logger.info("CODER_REVISAO id=%s vez=%d nota=%s consertar=%d", job.id, job.revisoes, r.get("bonito"), len(r["consertar"]))
+        if not ruim or job.state == "cancelado":
+            job.add("Conferi e gostei do resultado.", "fala")
+            return False
+        for x in r["consertar"][:2]:
+            job.add(f"Não gostei: {x}", "fala")
+        job.followup = ("REVISÃO (abri a página e olhei; conserte só isto, sem mudar o resto, e olhe de novo):\n- " + "\n- ".join(r["consertar"]) +
+                        "\nNo fim, repita o RELATÓRIO completo do trabalho todo e o RESUMO.")
+        self._relaunch(job)
+        return True
 
     def _next_in_queue(self) -> None:
         with self.lock:
@@ -734,13 +1025,31 @@ class CoderJobs:
             if part.get("type") == "text":
                 text = str(part.get("text") or "")
                 if "PRÉVIA:" in text:  # como vai ficar: vai em destaque no painel
-                    job.preview = _short(_clean_voice(text.split("PRÉVIA:", 1)[1].split("\n\n")[0]), 500)
+                    job.preview = _short(_clean_voice(re.split(r"\n\n|ETAPAS:|FEITAS?:", text.split("PRÉVIA:", 1)[1].strip())[0]), 500)
                     text = text.split("PRÉVIA:", 1)[0]
+                m = re.search(r"ETAPAS:\s*(.+)", text)
+                if m:
+                    novas = [_short(_clean_voice(re.sub(r"^\s*\d+[.)]\s*", "", x)), 70) for x in m.group(1).split("|") if x.strip()][:7]
+                    if len(novas) > 1:
+                        feitas = {e["txt"] for e in job.etapas if e["feita"]}
+                        job.etapas = [{"txt": x, "feita": x in feitas} for x in novas]
+                for num in re.findall(r"FEITAS?:\s*([\d, e]+)", text):
+                    for i in re.findall(r"\d+", num):
+                        if 1 <= int(i) <= len(job.etapas):
+                            for e in job.etapas[:int(i)]:  # as anteriores também: ela às vezes pula o aviso de uma
+                                e["feita"] = True
+                text = re.sub(r"^.*(ETAPAS:|FEITAS?:).*$", "", text, flags=re.M)
                 text = text.split("RELATÓRIO:")[0].split("RESUMO:")[0]
                 for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
                     if len(sentence.strip()) > 3:
                         job.add(sentence, "fala")
             elif part.get("type") == "tool_use":
+                if part.get("name") not in ("Read", "Grep", "Glob"):
+                    job.tocados |= {x.replace("\\", "/").split("/")[-1] for x in re.findall(r"[\w./\\:-]+\.\w{1,5}", json.dumps(part.get("input") or {}, ensure_ascii=False))}
+                alvo = str((part.get("input") or {}).get("file_path") or "")
+                if alvo and part.get("name") in ("Write", "Edit", "MultiEdit"):
+                    nome = Path(alvo).name
+                    job.arquivos[nome] = "novo" if part["name"] == "Write" and job.arquivos.get(nome) != "mexi" else "mexi"
                 line = describe_tool(str(part.get("name") or ""), part.get("input") or {})
                 if line:
                     job.add(line, "passo")

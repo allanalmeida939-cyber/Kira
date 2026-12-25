@@ -19,7 +19,7 @@ from services.local_request import is_local_request
 logger = logging.getLogger("kira.app.brain")
 
 ACTIONS = ("conversas", "documentos", "ler_documentos", "anotar", "estrategia", "curiosidade", "refletir",
-           "opiniao", "vontade", "pensar", "esquecer", "o_que_sabe", "pasta", "vida", "vida_pausar", "vida_ligar", "vida_papel", "vida_tirar", "vida_sugerir", "mostrar", "sala", "sala_parar", "sala_ligar", "instalar_ligar", "instalar_parar")
+           "opiniao", "vontade", "pensar", "esquecer", "o_que_sabe", "pasta", "vida", "vida_pausar", "vida_ligar", "vida_papel", "vida_tirar", "vida_sugerir", "melhorias", "melhorias_ajustar", "mostrar", "sala", "sala_parar", "sala_ligar", "instalar_ligar", "instalar_parar")
 FIRST_INDEX_DELAY_S = 90.0
 INDEX_EVERY_S = 600.0
 MAX_ANSWER = 3500
@@ -60,6 +60,11 @@ async def answer(brain: Brain, action: str, text: str, vida: Any = None) -> dict
             return {"ok": False, "summary": "Minha vida própria não está ligada agora."}
         await asyncio.to_thread(vida.instalar_pode, action == "instalar_ligar")
         return {"ok": True, "summary": "Pode instalar programas grátis e conferidos por conta própria." if action == "instalar_ligar" else "Combinado: você não instala nada por conta própria."}
+    if action.startswith("melhorias"):  # ela mudando a si mesma (services/aperfeicoar.py)
+        ap = getattr(vida, "aperfeicoar", None)
+        if ap is None:
+            return {"ok": False, "summary": "Ainda não consigo mexer em mim mesma por aqui."}
+        return {"ok": True, "summary": await asyncio.to_thread(ap.configurar, text) if action == "melhorias_ajustar" else ap.contar()}
     if action.startswith("vida"):  # 2026-12-24: a vida própria dela (services/vida.py)
         if vida is None:
             return {"ok": False, "summary": "Minha vida própria não está ligada agora."}

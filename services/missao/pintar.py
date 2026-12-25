@@ -19,6 +19,7 @@ from services.kira_user import kira_user_name  # instalador: nome escolhido pelo
 
 import ctypes
 import json
+import logging
 import math
 import re
 import time
@@ -29,6 +30,8 @@ import mss
 from PIL import Image
 
 from . import agir, tela
+
+log = logging.getLogger("kira.missao.pintar")
 
 _u = ctypes.windll.user32
 PLANOS = Path(__file__).resolve().parents[2] / "memory" / "local" / "vida"
@@ -343,7 +346,7 @@ def desenhar(spec_txt: str, verifica_esc=None) -> str:
             p.limpar()
         l, t, r, b = p.tela_branca
         W, H = r - l, b - t
-        prop = float(spec.get("proporcao") or 0) or (W / max(1, H))
+        prop = _num(spec.get("proporcao"), 0.0) or (W / max(1, H))
         margem = 0.04
         aw, ah = W * (1 - 2 * margem), H * (1 - 2 * margem)
         if aw / ah > prop:
@@ -356,9 +359,64 @@ def desenhar(spec_txt: str, verifica_esc=None) -> str:
             return ox + float(x) * aw / 1000.0, oy + float(y) * ah / 1000.0
 
         feitas = 0
-        for f in formas[:min(240, int(spec.get("max") or 120))]:
+        puladas = 0  # 2026-12-25: forma com número/tipo errado é pulada, não derruba o desenho todo
+        for f in formas[:min(240, int(_num(spec.get("max"), 120.0) or 120))]:
             if verifica_esc and verifica_esc():
                 return f"parado pelo {kira_user_name()} depois de {feitas} formas"
+            try:
+                if _forma(p, f, M, aw, ah):
+                    feitas += 1
+            except (TypeError, ValueError, AttributeError, KeyError, ZeroDivisionError) as exc:
+                puladas += 1
+                log.warning("forma pulada (%s): %r", exc, f if isinstance(f, dict) else type(f).__name__)
+        pintadas = 0
+        for s in pintura[:300]:
+            if verifica_esc and verifica_esc():
+                return f"parado pelo {kira_user_name()} ({feitas} formas, {pintadas} traços)"
+            if not isinstance(s, dict):
+                continue
+            try:
+                pts = [M(x, y) for x, y in _pontos(s.get("traco") or s.get("pontos") or "")]
+                if not pts:
+                    continue
+                p.pincelar(
+                    [(int(a), int(c)) for a, c in pts],
+                    _hex(s.get("cor") or "#000000"),
+                    tipo=s.get("ferramenta") or s.get("pincel") or "pincel",
+                    tam=s.get("tamanho") or s.get("tam") or 3,
+                    passes=s.get("passes") or s.get("repetir") or 1,
+                )
+            except (TypeError, ValueError, AttributeError, KeyError, ZeroDivisionError) as exc:
+                puladas += 1
+                log.warning("traço pulado (%s)", exc)
+                continue
+            pintadas += 1
+        extra = f", {puladas} com erro puladas" if puladas else ""
+        if pintadas and feitas:
+            return f"ok ({feitas} formas + {pintadas} traços de pincel/spray{extra})"
+        if pintadas:
+            return f"ok ({pintadas} traços de pincel/spray{extra})"
+        if not feitas and puladas:
+            return f"FALHOU: todas as {puladas} formas tinham números errados"
+        return f"ok ({feitas} formas desenhadas{extra})"
+    except RuntimeError as exc:
+        return f"FALHOU: {exc}"
+    except (TypeError, ValueError, ZeroDivisionError) as exc:
+        log.warning("desenho falhou: %s", exc)
+        return f"FALHOU: erro de conversão no desenho ({exc})"
+
+
+def _num(v, padrao: float) -> float:
+    try:
+        return float(v) if v not in (None, "") else padrao
+    except (TypeError, ValueError):
+        return padrao
+
+
+def _forma(p, f, M, aw, ah) -> bool:
+    """Desenha UMA forma; True se desenhou. Erros de tipo/conversão sobem para quem chamou pular só ela."""
+    if True:
+        if True:
             tipo = str(f.get("forma") or "").lower()
             rgb = _hex(f.get("cor") or "#000000")
             if tipo in ("retangulo", "retângulo"):
@@ -401,30 +459,5 @@ def desenhar(spec_txt: str, verifica_esc=None) -> str:
                     for poly in _faixa(pts, esp):
                         p.poligono_cheio(poly, rgb)
             else:
-                continue
-            feitas += 1
-        # pintura à mão (spray/pincel): traços por cima, para degradês de verdade (cor sobre cor), rostos, paisagens
-        pintadas = 0
-        for s in pintura[:300]:
-            if verifica_esc and verifica_esc():
-                return f"parado pelo {kira_user_name()} ({feitas} formas, {pintadas} traços)"
-            if not isinstance(s, dict):
-                continue
-            pts = [M(x, y) for x, y in _pontos(s.get("traco") or s.get("pontos") or "")]
-            if not pts:
-                continue
-            p.pincelar(
-                [(int(a), int(c)) for a, c in pts],
-                _hex(s.get("cor") or "#000000"),
-                tipo=s.get("ferramenta") or s.get("pincel") or "pincel",
-                tam=s.get("tamanho") or s.get("tam") or 3,
-                passes=s.get("passes") or s.get("repetir") or 1,
-            )
-            pintadas += 1
-        if pintadas and feitas:
-            return f"ok ({feitas} formas + {pintadas} traços de pincel/spray)"
-        if pintadas:
-            return f"ok ({pintadas} traços de pincel/spray)"
-        return f"ok ({feitas} formas desenhadas)"
-    except RuntimeError as exc:
-        return f"FALHOU: {exc}"
+                return False
+            return True

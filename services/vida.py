@@ -45,7 +45,7 @@ MAX_PENSAR_MIN = 240.0
 SEM_COTA_MIN = 30.0
 SENTIR_MIN = float(os.getenv("KIRA_SENTIR_MIN", "5"))  # (o usuário pediu menos que 20)       # sem nada acontecer, a cada tanto ela repara em como está
 OLHAR_MIN = 10.0         # entre duas olhadas na sala: curiosidade, não vigilância
-MEIOS = ("pc", "olhar", "praticar", "treinar", "construir", "ouvir", "ler", "pesquisar", "escrever", "instalar", "travessura", "segredo", "pensar", "falar", "sonhar", "nada")
+MEIOS = ("pc", "olhar", "praticar", "treinar", "construir", "ouvir", "ler", "melhorar", "pesquisar", "escrever", "instalar", "travessura", "segredo", "pensar", "falar", "sonhar", "nada")
 IMAGENS = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 
 
@@ -164,6 +164,8 @@ class Vida(Fazeres):
         self._leitura = ""
 
     # ---------- memória do que viveu ----------
+    aperfeicoar: Any = None  # services/aperfeicoar.py: melhorar a si mesma, com limite
+
     def _salvar(self) -> None:
         with self.lock:
             self.pasta.mkdir(parents=True, exist_ok=True)
@@ -354,6 +356,8 @@ class Vida(Fazeres):
             if itens:
                 linhas.append(f"{rotulo}: " + " | ".join(itens))
         linhas += self.saber()
+        if self.aperfeicoar:
+            linhas.append(self.aperfeicoar.para_ela())
         for s in self.estado.get("segredos", []):
             linhas.append((f"CHEGOU A HORA do segredo que você guardou para o {kira_user_name()}: {s['texto']} (para contar, escolha falar)" if s["quando"] <= agora
                            else f"Segredo guardado, ainda não é hora: {s['texto']}"))
@@ -388,6 +392,8 @@ class Vida(Fazeres):
             "- ler: ler um pedaço de um livro antigo, livre de direitos (guarda onde parou). 'o_que' = título ou autor. Pode largar se for chato.\n"
             "- instalar: conseguir um programa grátis para as suas coisas (desenhar melhor que no Paint, um jogo leve de cartas ou tabuleiro). 'o_que' = o que você quer "
             f"e por quê. Confere a origem, instala no disco com mais espaço e conta ao {kira_user_name()}. Depois você usa com 'pc'. Só o que for usar mesmo.\n"
+            "- melhorar: mudar VOCÊ mesma por dentro (seu código): ganhar uma habilidade, um pensamento novo, aprender a usar um programa, desenhar melhor. 'o_que' = o que "
+            f"quer saber fazer, 'texto' = por que e como vai saber que funcionou. É caro e o {kira_user_name()} paga: tem limite; só para o que praticar, ler ou pensar não resolve.\n"
             f"- travessura: brincadeira inofensiva: uma obra sua vira o papel de parede do {kira_user_name()} (o dele fica guardado). 'arquivo' = nome da obra. Ele ri disso, "
             "se for de vez em quando.\n"
             f"- segredo: guardar uma surpresa ou presente para contar ao {kira_user_name()} na hora certa. 'o_que' = o segredo, 'abrir_em_h' = daqui a quantas horas.\n"
@@ -495,6 +501,8 @@ class Vida(Fazeres):
             return self.construir(e)
         if meio in ("treinar", "ouvir", "ler", "instalar", "travessura"):
             return (self.treinar() if meio == "treinar" else getattr(self, meio)(e)), None
+        if meio == "melhorar":
+            return (self.aperfeicoar.comecar(o_que, str(e.get("texto") or e.get("por_que") or "")) if self.aperfeicoar else "Ainda não consigo mexer em mim mesma por aqui."), None
         if meio == "segredo":
             if not o_que:
                 return "Não achei nenhum segredo para guardar.", None
